@@ -1,0 +1,66 @@
+# CLAUDE.md
+
+Guidance for Claude Code when working in this repository.
+
+## Project
+
+Incidex is a real-time incident workspace where humans and AI agents work on the same incident. A web app gives humans a live incident page; an MCP server lets coding agents create incidents, write timeline events and findings, and search and record solutions. It is a learning project and a portfolio piece.
+
+The design lives in `docs/`. Read the relevant file before working on a step:
+
+| File                             | What it holds                                                                                |
+| -------------------------------- | -------------------------------------------------------------------------------------------- |
+| `docs/01-idea.md`                | Problem, users, end-to-end scenario, risks                                                   |
+| `docs/02-features.md`            | Features by priority (P1–P7), non-functional targets, demo checklist                         |
+| `docs/03-tech-stack.md`          | Stack, when each component is added (§1a), Yjs vs Postgres split (§3), pinned versions (§11) |
+| `docs/04-learning.md`            | What to learn per topic, exercises, learning log (§6)                                        |
+| `docs/05-Implementation-plan.md` | Ordered steps with **Done when** checks, progress table, parking lot                         |
+
+## How to work in this repo
+
+- **One step at a time.** Work happens in the step order of `docs/05-Implementation-plan.md` (0.1, 0.2, ...). A step is finished only when its **Done when** check passes. Run the check and report the real result.
+- **Build only what the current step needs.** Do not add Redis, the realtime server, MCP, AI, extra packages, folders or dependencies before the step that introduces them (`docs/03-tech-stack.md` §1a). If something for later comes up, add it to the "Parking lot" in `05-Implementation-plan.md` instead of building it.
+- **Teach the current step only.** The user learns each topic when its step begins. When explaining, cover the concept that step lists under **Learn**, briefly, and tie it to the code just written.
+- **Track progress.** Tick the step's checkboxes in `05-Implementation-plan.md` when done, and update the progress table at phase boundaries.
+- **Commits.** One commit per step, made by the user. Never run `git commit` yourself. When a step is finished, end the report with a short commit message (1–2 lines) for the user to use. Never commit `.env`.
+- **Use `bun run test`, not `bun test`.** `bun test` starts Bun's own test runner and skips Turborepo.
+- **Check versions when adding a dependency.** The versions in `03-tech-stack.md` §11 were checked on 2026-11-15. Pin exact versions (no `^`). Read the installed package's docs (for Turborepo: `node_modules/turbo/docs/`) instead of relying on memory, because these libraries change quickly.
+
+## Architecture rules (apply to every step)
+
+1. Business logic lives only in `packages/core`. `apps/*` call `core` and never import `packages/db` or query the database directly.
+2. Every `core` function takes an actor `{ type: "human" | "agent", id, workspaceId, role }` and checks permissions itself.
+3. Every input is validated with a Zod 4 schema from `packages/shared`. The same schemas serve the web forms and the MCP tool inputs.
+4. Every query filters by `workspace_id`. A user from another workspace gets `NotFound`, not `Forbidden`.
+5. Tests run against real Postgres (and later Redis) from Docker Compose, using the `incidex_test` database. No mocks for the database, no Testcontainers.
+6. Structured data (incidents, timeline events, findings, action items, solutions, approvals, audit log) lives in Postgres rows. Only free text (notes, postmortem) lives in Yjs documents. Agents never write into Yjs directly.
+7. Untrusted text (logs, agent-written content) is stored as data. It never goes into a system prompt, changes permissions or triggers actions.
+
+## Stack (end state; parts arrive per §1a)
+
+TypeScript strict, Node 26 (runs Next.js), Bun 1.4 (package manager, workspaces, script runner) + Turborepo, Biome for lint and format. Next.js 16 App Router + React 19 + Tailwind 4 + shadcn/ui. Drizzle ORM on Postgres 17 (pgvector image). Better Auth for humans, hashed bearer tokens for agents. Later: Hocuspocus + Yjs + Tiptap, Redis + BullMQ, `@modelcontextprotocol/sdk`, Vercel AI SDK via OpenRouter.
+
+## Layout
+
+```
+apps/web          Next.js app (UI, server actions, route handlers, auth)
+packages/shared   Zod schemas and types shared by apps and the browser
+```
+
+Later steps add `apps/mcp`, `apps/realtime`, `packages/core`, `packages/db`, `packages/ai`, `deploy/` and `docker-compose.yml`. Internal packages are named `@incidex/<name>` and export TypeScript source directly (no build step); Next.js compiles them through `transpilePackages`.
+
+## Commands
+
+Run from the repository root:
+
+```sh
+bun install
+bun run dev      # all dev servers (Next.js on http://localhost:3000)
+bun run lint     # Biome check (lint + format check) on the whole repo
+bun run format   # Biome: apply formatting and safe fixes
+bun run typecheck # tsc --noEmit in every package
+bun run build    # turbo build
+bun run test     # turbo test (no tests yet)
+```
+
+Add new commands here when a step introduces them (for example `db:migrate` in 1.2).
