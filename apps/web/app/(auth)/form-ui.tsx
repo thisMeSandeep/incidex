@@ -9,12 +9,14 @@ export function Field({
   name,
   type = "text",
   autoComplete,
+  defaultValue,
   error,
 }: {
   label: string;
   name: string;
   type?: string;
   autoComplete?: string;
+  defaultValue?: string;
   error?: string;
 }) {
   const errorId = `${name}-error`;
@@ -25,6 +27,7 @@ export function Field({
         name={name}
         type={type}
         autoComplete={autoComplete}
+        defaultValue={defaultValue}
         aria-invalid={Boolean(error)}
         aria-describedby={error ? errorId : undefined}
         className="rounded-md border border-zinc-300 bg-transparent px-3 py-2 font-normal aria-invalid:border-red-500 dark:border-zinc-700"
@@ -65,7 +68,8 @@ export function FormError({ message }: { message?: string }) {
   );
 }
 
-export function GithubButton() {
+/** `next` is where to land after GitHub sends the user back (already made safe). */
+export function GithubButton({ next }: { next: string }) {
   const [error, setError] = useState<string>();
   const [pending, setPending] = useState(false);
 
@@ -75,7 +79,7 @@ export function GithubButton() {
     // Redirects the browser to GitHub; on return, Better Auth creates or links the user.
     const result = await authClient.signIn.social({
       provider: "github",
-      callbackURL: `${window.location.origin}/home`,
+      callbackURL: `${window.location.origin}${next}`,
     });
     if (result.error) {
       setPending(false);

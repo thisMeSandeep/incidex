@@ -38,6 +38,8 @@ The design lives in `docs/`. Read the relevant file before working on a step:
 5. Tests run against real Postgres (and later Redis) from Docker Compose, using the `incidex_test` database. No mocks for the database, no Testcontainers.
 6. Structured data (incidents, timeline events, findings, action items, solutions, approvals, audit log) lives in Postgres rows. Only free text (notes, postmortem) lives in Yjs documents. Agents never write into Yjs directly.
 7. Untrusted text (logs, agent-written content) is stored as data. It never goes into a system prompt, changes permissions or triggers actions.
+8. Queries live only in `packages/core/src/data/`, which `core` does not export. A data function takes an executor (the pool or a transaction) first, and a `workspaceId` unless it is a user-level lookup. It has no actor, no permission checks and no Zod, and returns rows or `undefined`. Services (`packages/core/src/services/`) own the actor, input validation, permission check, transaction and typed errors.
+9. Better Auth handles identity only (users, sessions, logins). Workspaces, members and invitations are our tables, written only through `core` services.
 
 ## Stack (end state; parts arrive per §1a)
 
@@ -47,12 +49,15 @@ TypeScript strict, Node 26 (runs Next.js), Bun 1.4 (package manager, workspaces,
 
 ```
 apps/web          Next.js app (UI, server actions, route handlers, auth)
+apps/web/actions  Server actions, one file per domain (workspaces.ts, members.ts, ...), named <coreService>Action
 packages/shared   Zod schemas and types shared by apps and the browser
-packages/core     Service layer. So far: Better Auth config (src/auth.ts), env checks, the one DB pool
+packages/core     Service layer: services/ (actor, permissions, transactions), data/ (queries), auth.ts (Better Auth), email/
 packages/db       Drizzle schema, migrations, client, seed and test helpers (only packages/core may import it)
 docker/postgres   Init scripts for local Postgres (creates incidex_test)
 docker-compose.yml  Local Postgres (pgvector image), port 5432 on localhost only
 ```
+
+Server actions: every export of a `"use server"` file is a public HTTP endpoint, so those files export only actions. Each action re-checks the session (`requireUser` / `requireActorFromForm` from `lib/session.ts`), calls one `core` service, and returns an `ActionState`. Helpers go in `lib/`, never in `actions/`.
 
 Later steps add `apps/mcp`, `apps/realtime`, `packages/ai` and `deploy/`. Internal packages are named `@incidex/<name>` and export TypeScript source directly (no build step); Next.js compiles them through `transpilePackages`.
 
@@ -69,7 +74,7 @@ bun run lint     # Biome check (lint + format check) on the whole repo
 bun run format   # Biome: apply formatting and safe fixes
 bun run typecheck # tsc --noEmit in every package
 bun run build    # turbo build
-bun run test     # turbo test: Vitest against incidex_test (migrated first, tables emptied per test file)
+bun run test     # turbo test, one package at a time (they share incidex_test): Vitest, migrated first, tables emptied per test file
 bun run db:generate -- --name <what>  # write a migration from packages/db/src/schema.ts
 bun run db:migrate   # apply migrations to the dev database (DATABASE_URL)
 bun run db:seed      # demo workspace 'acme' with members, incidents, action items (safe to re-run)

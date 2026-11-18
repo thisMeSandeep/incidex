@@ -1,4 +1,5 @@
-import { drizzle } from "drizzle-orm/node-postgres";
+import { drizzle, type NodePgQueryResultHKT } from "drizzle-orm/node-postgres";
+import type { PgDatabase } from "drizzle-orm/pg-core";
 import { Pool } from "pg";
 import * as schema from "./schema";
 
@@ -39,3 +40,9 @@ export function createDb(
 }
 
 export type Db = ReturnType<typeof createDb>["db"];
+
+/**
+ * Anything that can run a query: the pool's `db` or a transaction `tx`. Data functions take
+ * this, so the calling service decides whether they run inside a transaction.
+ */
+export type Executor = PgDatabase<NodePgQueryResultHKT, typeof schema>;

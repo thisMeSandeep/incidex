@@ -2,6 +2,8 @@ import { getSessionCookie } from "better-auth/cookies";
 import { type NextRequest, NextResponse } from "next/server";
 
 const PUBLIC_PATHS = new Set(["/", "/sign-in", "/sign-up"]);
+// Invite links are opened by people who may not have an account yet.
+const PUBLIC_PREFIXES = ["/invite/"];
 
 /**
  * Optimistic check: a visitor with no session cookie at all is sent to log in before any
@@ -13,8 +15,13 @@ const PUBLIC_PATHS = new Set(["/", "/sign-in", "/sign-up"]);
  */
 export function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl;
-  if (!PUBLIC_PATHS.has(pathname) && !getSessionCookie(request)) {
-    return NextResponse.redirect(new URL("/sign-in", request.url));
+  const isPublic =
+    PUBLIC_PATHS.has(pathname) ||
+    PUBLIC_PREFIXES.some((p) => pathname.startsWith(p));
+  if (!isPublic && !getSessionCookie(request)) {
+    const signIn = new URL("/sign-in", request.url);
+    signIn.searchParams.set("next", pathname);
+    return NextResponse.redirect(signIn);
   }
   return NextResponse.next();
 }

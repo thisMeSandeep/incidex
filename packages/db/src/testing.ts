@@ -30,6 +30,7 @@ export async function migrateTestDb(): Promise<void> {
 const tables = [
   schema.actionItems,
   schema.incidents,
+  schema.invitations,
   schema.members,
   schema.workspaces,
   schema.sessions,

@@ -14,6 +14,7 @@ import {
   text,
   timestamp,
   unique,
+  uniqueIndex,
   uuid,
 } from "drizzle-orm/pg-core";
 
@@ -113,6 +114,8 @@ export const verifications = pgTable(
   (t) => [index("verifications_identifier_idx").on(t.identifier)],
 );
 
+// --- Ours: written only by packages/core services (CLAUDE.md rules 8 and 9) ----------------
+
 export const workspaces = pgTable("workspaces", {
   id: id(),
   name: text("name").notNull(),
@@ -131,7 +134,7 @@ export const members = pgTable(
     userId: uuid("user_id")
       .notNull()
       .references(() => users.id, { onDelete: "cascade" }),
-    // text + CHECK, not an enum: Better Auth writes this column as a string.
+    // text + CHECK (the same list as invitations.role and MEMBER_ROLES in @incidex/shared).
     role: text("role").notNull(),
     createdAt: timestamps.createdAt,
   },
@@ -143,6 +146,45 @@ export const members = pgTable(
       "members_role_check",
       sql`${t.role} IN ('admin', 'responder', 'viewer')`,
     ),
+  ],
+);
+
+/**
+ * An invite to join a workspace. The email link carries a random token; only its SHA-256
+ * hash is stored here, so a leaked database cannot be turned into working invite links.
+ */
+export const invitations = pgTable(
+  "invitations",
+  {
+    id: id(),
+    workspaceId: uuid("workspace_id")
+      .notNull()
+      .references(() => workspaces.id, { onDelete: "cascade" }),
+    // Stored lower-case; only this address can accept.
+    email: text("email").notNull(),
+    role: text("role").notNull(),
+    tokenHash: text("token_hash").notNull().unique(),
+    invitedByUserId: uuid("invited_by_user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    acceptedAt: timestamp("accepted_at", { withTimezone: true }),
+    revokedAt: timestamp("revoked_at", { withTimezone: true }),
+    createdAt: timestamps.createdAt,
+  },
+  (t) => [
+    check(
+      "invitations_role_check",
+      sql`${t.role} IN ('admin', 'responder', 'viewer')`,
+    ),
+    check(
+      "invitations_accepted_or_revoked",
+      sql`${t.acceptedAt} IS NULL OR ${t.revokedAt} IS NULL`,
+    ),
+    // At most one open invite per address and workspace.
+    uniqueIndex("invitations_one_open_per_email")
+      .on(t.workspaceId, t.email)
+      .where(sql`${t.acceptedAt} IS NULL AND ${t.revokedAt} IS NULL`),
   ],
 );
 
