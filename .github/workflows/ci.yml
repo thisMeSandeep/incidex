@@ -22,9 +22,30 @@ env:
 jobs:
   check:
     # Shown as the check name next to each commit on GitHub.
-    name: Lint, typecheck, build
+    name: Lint, typecheck, test, build
     runs-on: ubuntu-latest
     timeout-minutes: 15
+
+    # Same image as docker-compose.yml. A service container starts before checkout, so it
+    # cannot run docker/postgres/init; POSTGRES_DB creates the test database directly.
+    services:
+      postgres:
+        image: pgvector/pgvector:0.8.7-pg17-bookworm
+        env:
+          POSTGRES_USER: incidex
+          POSTGRES_PASSWORD: incidex
+          POSTGRES_DB: incidex_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U incidex -d incidex_test"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+
+    env:
+      TEST_DATABASE_URL: postgres://incidex:incidex@localhost:5432/incidex_test
+
     steps:
       # Actions are pinned to a commit SHA: a tag can be moved, a SHA cannot.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -51,4 +72,6 @@ jobs:
       - run: bun install --frozen-lockfile
       - run: bun run lint
       - run: bun run typecheck
+      # Migrates incidex_test (Vitest globalSetup), then runs every package's tests.
+      - run: bun run test
       - run: bun run build

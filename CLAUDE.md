@@ -15,6 +15,7 @@ The design lives in `docs/`. Read the relevant file before working on a step:
 | `docs/03-tech-stack.md`           | Stack, when each component is added (§1a), Yjs vs Postgres split (§3), pinned versions (§11)   |
 | `docs/04-learning.md`             | What to learn per topic, exercises, learning log (§6)                                          |
 | `docs/05-Implementation-plan.md`  | Ordered steps with **Done when** checks, progress table, parking lot                           |
+| `docs/06-data-model.md`           | Tables, columns, constraints and indexes with reasons; ER diagram; list-page queries in SQL    |
 | `learning/system-design/LEARN.md` | System design: capacity estimate (10k users, 1k online), decisions and their reasons, diagrams |
 
 ## How to work in this repo
@@ -47,11 +48,12 @@ TypeScript strict, Node 26 (runs Next.js), Bun 1.4 (package manager, workspaces,
 ```
 apps/web          Next.js app (UI, server actions, route handlers, auth)
 packages/shared   Zod schemas and types shared by apps and the browser
+packages/db       Drizzle schema, migrations, client, seed and test helpers (only packages/core may import it)
 docker/postgres   Init scripts for local Postgres (creates incidex_test)
 docker-compose.yml  Local Postgres (pgvector image), port 5432 on localhost only
 ```
 
-Later steps add `apps/mcp`, `apps/realtime`, `packages/core`, `packages/db`, `packages/ai` and `deploy/`. Internal packages are named `@incidex/<name>` and export TypeScript source directly (no build step); Next.js compiles them through `transpilePackages`.
+Later steps add `apps/mcp`, `apps/realtime`, `packages/core`, `packages/ai` and `deploy/`. Internal packages are named `@incidex/<name>` and export TypeScript source directly (no build step); Next.js compiles them through `transpilePackages`.
 
 ## Commands
 
@@ -66,9 +68,15 @@ bun run lint     # Biome check (lint + format check) on the whole repo
 bun run format   # Biome: apply formatting and safe fixes
 bun run typecheck # tsc --noEmit in every package
 bun run build    # turbo build
-bun run test     # turbo test (no tests yet)
+bun run test     # turbo test: Vitest against incidex_test (migrated first, tables emptied per test file)
+bun run db:generate -- --name <what>  # write a migration from packages/db/src/schema.ts
+bun run db:migrate   # apply migrations to the dev database (DATABASE_URL)
+bun run db:seed      # demo workspace 'acme' with members, incidents, action items (safe to re-run)
+bun run db:studio    # Drizzle Studio: browse and edit the dev database at https://local.drizzle.studio
 docker compose down           # stop Postgres, keep data
 docker compose down -v        # stop and DELETE data (re-runs docker/postgres/init on next start)
 ```
 
-Add new commands here when a step introduces them (for example `db:migrate` in 1.2).
+Add new commands here when a step introduces them.
+
+After `db:generate`, read the SQL before migrating. Drizzle cannot write `ON DELETE SET NULL (column)`, so composite keys that clear one column are hand-edited in the migration (see `docs/06-data-model.md` §4).
