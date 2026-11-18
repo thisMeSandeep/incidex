@@ -3,6 +3,7 @@ import { randomUUIDv7 } from "node:crypto";
 import { INCIDENT_STATUSES, SEVERITIES } from "@incidex/shared";
 import { type SQL, sql } from "drizzle-orm";
 import {
+  boolean,
   check,
   customType,
   date,
@@ -38,16 +39,79 @@ const tsvector = customType<{ data: string }>({ dataType: () => "tsvector" });
 export const incidentStatus = pgEnum("incident_status", INCIDENT_STATUSES);
 export const incidentSeverity = pgEnum("incident_severity", SEVERITIES);
 
-// --- Owned by Better Auth from step 1.3/1.4 -----------------------------------------------
-// Only the columns our own queries use. Better Auth adds its columns (email_verified, image,
-// logo, ...) and its other tables (session, account, verification, invitation) in 1.3/1.4.
-
+// --- Owned by Better Auth ------------------------------------------------------------------
 export const users = pgTable("users", {
   id: id(),
   name: text("name").notNull(),
   email: text("email").notNull().unique(),
-  createdAt: timestamps.createdAt,
+  emailVerified: boolean("email_verified").notNull().default(false),
+  image: text("image"),
+  ...timestamps,
 });
+
+/** A logged-in browser. The cookie holds `token`; deleting the row logs that browser out. */
+export const sessions = pgTable(
+  "sessions",
+  {
+    id: id(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    token: text("token").notNull().unique(),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    ipAddress: text("ip_address"),
+    userAgent: text("user_agent"),
+    ...timestamps,
+  },
+  (t) => [index("sessions_user_id_idx").on(t.userId)],
+);
+
+/**
+ * A way to log in: provider "credential" holds the password hash; "github" links a GitHub
+ * account. One user can have several.
+ */
+export const accounts = pgTable(
+  "accounts",
+  {
+    id: id(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    providerId: text("provider_id").notNull(),
+    // The user's id at the provider (for "credential", the user's own id).
+    accountId: text("account_id").notNull(),
+    password: text("password"),
+    accessToken: text("access_token"),
+    refreshToken: text("refresh_token"),
+    idToken: text("id_token"),
+    accessTokenExpiresAt: timestamp("access_token_expires_at", {
+      withTimezone: true,
+    }),
+    refreshTokenExpiresAt: timestamp("refresh_token_expires_at", {
+      withTimezone: true,
+    }),
+    scope: text("scope"),
+    ...timestamps,
+  },
+  (t) => [
+    index("accounts_user_id_idx").on(t.userId),
+    // One GitHub account can belong to only one Incidex user.
+    unique("accounts_provider_account_key").on(t.providerId, t.accountId),
+  ],
+);
+
+/** Short-lived tokens: email verification, password reset, OAuth state. */
+export const verifications = pgTable(
+  "verifications",
+  {
+    id: id(),
+    identifier: text("identifier").notNull(),
+    value: text("value").notNull(),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    ...timestamps,
+  },
+  (t) => [index("verifications_identifier_idx").on(t.identifier)],
+);
 
 export const workspaces = pgTable("workspaces", {
   id: id(),

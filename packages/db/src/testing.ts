@@ -32,6 +32,9 @@ const tables = [
   schema.incidents,
   schema.members,
   schema.workspaces,
+  schema.sessions,
+  schema.accounts,
+  schema.verifications,
   schema.users,
 ];
 

@@ -48,12 +48,13 @@ TypeScript strict, Node 26 (runs Next.js), Bun 1.4 (package manager, workspaces,
 ```
 apps/web          Next.js app (UI, server actions, route handlers, auth)
 packages/shared   Zod schemas and types shared by apps and the browser
+packages/core     Service layer. So far: Better Auth config (src/auth.ts), env checks, the one DB pool
 packages/db       Drizzle schema, migrations, client, seed and test helpers (only packages/core may import it)
 docker/postgres   Init scripts for local Postgres (creates incidex_test)
 docker-compose.yml  Local Postgres (pgvector image), port 5432 on localhost only
 ```
 
-Later steps add `apps/mcp`, `apps/realtime`, `packages/core`, `packages/ai` and `deploy/`. Internal packages are named `@incidex/<name>` and export TypeScript source directly (no build step); Next.js compiles them through `transpilePackages`.
+Later steps add `apps/mcp`, `apps/realtime`, `packages/ai` and `deploy/`. Internal packages are named `@incidex/<name>` and export TypeScript source directly (no build step); Next.js compiles them through `transpilePackages`.
 
 ## Commands
 
