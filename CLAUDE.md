@@ -8,13 +8,14 @@ Incidex is a real-time incident workspace where humans and AI agents work on the
 
 The design lives in `docs/`. Read the relevant file before working on a step:
 
-| File                             | What it holds                                                                                |
-| -------------------------------- | -------------------------------------------------------------------------------------------- |
-| `docs/01-idea.md`                | Problem, users, end-to-end scenario, risks                                                   |
-| `docs/02-features.md`            | Features by priority (P1–P7), non-functional targets, demo checklist                         |
-| `docs/03-tech-stack.md`          | Stack, when each component is added (§1a), Yjs vs Postgres split (§3), pinned versions (§11) |
-| `docs/04-learning.md`            | What to learn per topic, exercises, learning log (§6)                                        |
-| `docs/05-Implementation-plan.md` | Ordered steps with **Done when** checks, progress table, parking lot                         |
+| File                              | What it holds                                                                                  |
+| --------------------------------- | ---------------------------------------------------------------------------------------------- |
+| `docs/01-idea.md`                 | Problem, users, end-to-end scenario, risks                                                     |
+| `docs/02-features.md`             | Features by priority (P1–P7), non-functional targets, demo checklist                           |
+| `docs/03-tech-stack.md`           | Stack, when each component is added (§1a), Yjs vs Postgres split (§3), pinned versions (§11)   |
+| `docs/04-learning.md`             | What to learn per topic, exercises, learning log (§6)                                          |
+| `docs/05-Implementation-plan.md`  | Ordered steps with **Done when** checks, progress table, parking lot                           |
+| `learning/system-design/LEARN.md` | System design: capacity estimate (10k users, 1k online), decisions and their reasons, diagrams |
 
 ## How to work in this repo
 
