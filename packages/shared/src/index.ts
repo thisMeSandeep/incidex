@@ -167,6 +167,8 @@ const incidentTitleSchema = z
 
 const incidentDescriptionSchema = z
   .string()
+  // Browsers submit text areas with \r\n line breaks, agents with \n: store one kind.
+  .overwrite((s) => s.replace(/\r\n?/g, "\n"))
   .trim()
   .max(
     INCIDENT_DESCRIPTION_MAX,

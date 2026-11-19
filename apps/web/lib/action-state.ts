@@ -5,6 +5,20 @@ export interface ActionState {
   ok?: string;
   error?: string;
   fieldErrors?: Record<string, string>;
+  /**
+   * What was submitted, returned on failure. React resets a form after its action runs, so
+   * inputs use these as defaultValue to keep what the person typed.
+   */
+  values?: Record<string, string>;
+}
+
+/** The text fields of a form, to send back with an error (files and hidden ids excluded). */
+export function formValues(formData: FormData): Record<string, string> {
+  const values: Record<string, string> = {};
+  for (const [key, value] of formData) {
+    if (typeof value === "string" && !key.startsWith("$")) values[key] = value;
+  }
+  return values;
 }
 
 /**
@@ -13,11 +27,25 @@ export interface ActionState {
  */
 export function toActionState(error: unknown): ActionState {
   if (error instanceof ValidationFailed) {
+    // "form" is an error about the whole input (e.g. "Nothing to change"), not one field.
+    const { form, ...fieldErrors } = error.fieldErrors;
     return {
-      error: "Check the highlighted fields.",
-      fieldErrors: error.fieldErrors,
+      error: form ?? "Check the highlighted fields.",
+      // Left out when empty: forms test `state.fieldErrors` to choose which message to show.
+      fieldErrors:
+        Object.keys(fieldErrors).length > 0 ? fieldErrors : undefined,
     };
   }
   if (error instanceof CoreError) return { error: error.message };
   throw error;
+}
+
+/** Equal once line breaks are normalized (browsers may send \r\n for what was stored as \n). */
+export function sameText(
+  a: FormDataEntryValue,
+  b: FormDataEntryValue,
+): boolean {
+  const norm = (v: FormDataEntryValue) =>
+    typeof v === "string" ? v.replace(/\r\n?/g, "\n") : v;
+  return norm(a) === norm(b);
 }

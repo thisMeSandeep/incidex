@@ -71,6 +71,15 @@ describe("createIncident", () => {
     expect(created.startedAt.getTime()).toBe(startedAt.getTime());
   });
 
+  it("stores one kind of line break, whatever the client sent", async () => {
+    const { responder } = await team();
+    const created = await createIncident(
+      responder,
+      incident({ description: "line one\r\nline two\rline three\n" }),
+    );
+    expect(created.description).toBe("line one\nline two\nline three");
+  });
+
   it("a viewer cannot open an incident", async () => {
     const { viewer } = await team();
     await expect(createIncident(viewer, incident())).rejects.toBeInstanceOf(

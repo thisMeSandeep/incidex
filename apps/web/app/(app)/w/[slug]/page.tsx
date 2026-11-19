@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { Suspense } from "react";
 import { requireWorkspace } from "@/lib/session";
 
@@ -21,7 +22,10 @@ async function Overview({ params }: { params: Promise<{ slug: string }> }) {
         </p>
       )}
       <p className="text-sm text-zinc-500">
-        Your role: {actor.role}. Incidents arrive in step 1.6.
+        Your role: {actor.role}.{" "}
+        <Link href={`/w/${slug}/incidents`} className="underline">
+          Go to incidents
+        </Link>
       </p>
     </main>
   );

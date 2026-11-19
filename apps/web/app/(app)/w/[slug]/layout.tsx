@@ -26,6 +26,9 @@ async function WorkspaceNav({ params }: { params: Promise<{ slug: string }> }) {
       <Link href={`/w/${slug}`} className="hover:underline">
         Overview
       </Link>
+      <Link href={`/w/${slug}/incidents`} className="hover:underline">
+        Incidents
+      </Link>
       <Link href={`/w/${slug}/members`} className="hover:underline">
         Members
       </Link>
