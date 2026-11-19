@@ -49,3 +49,23 @@ export function sameText(
     typeof v === "string" ? v.replace(/\r\n?/g, "\n") : v;
   return norm(a) === norm(b);
 }
+
+/**
+ * The given fields that the form sent and changed. A form that also carries
+ * `original_<field>` (the value it loaded) has that field skipped when it is unchanged, so
+ * saving one field never writes back a stale copy of another that someone edited since.
+ */
+export function changedFields(
+  formData: FormData,
+  fields: readonly string[],
+): Record<string, FormDataEntryValue> {
+  const changes: Record<string, FormDataEntryValue> = {};
+  for (const field of fields) {
+    const value = formData.get(field);
+    if (value === null) continue;
+    const original = formData.get(`original_${field}`);
+    if (original !== null && sameText(original, value)) continue;
+    changes[field] = value;
+  }
+  return changes;
+}

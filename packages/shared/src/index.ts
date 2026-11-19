@@ -256,3 +256,80 @@ export const listIncidentsSchema = z.object({
 });
 
 export type ListIncidentsInput = z.input<typeof listIncidentsSchema>;
+
+// --- Action items -------------------------------------------------------------------------
+
+export const ACTION_ITEM_TITLE_MAX = 200;
+
+const actionItemTitleSchema = z
+  .string("Enter a title")
+  .trim()
+  .min(1, "Enter a title")
+  .max(
+    ACTION_ITEM_TITLE_MAX,
+    `Title must be at most ${ACTION_ITEM_TITLE_MAX} characters`,
+  );
+
+/**
+ * A calendar day, "2026-11-19" (no time, so no time zone). z.iso.date() rejects impossible
+ * days like 2026-02-30; the year range catches typos like 0226 or 20266.
+ */
+const dueDateSchema = z.iso
+  .date("Enter a valid date")
+  .refine((d) => d >= "2000-01-01" && d <= "2100-12-31", {
+    message: "Enter a date between 2000 and 2100",
+  });
+
+/** "" (a form's empty field or "nobody" option) means "none": clears the value. */
+const blankToNull = (value: unknown) => (value === "" ? null : value);
+
+export const actionItemIdSchema = z.object({
+  actionItemId: z.uuid("Unknown action item"),
+});
+
+export type ActionItemIdInput = z.infer<typeof actionItemIdSchema>;
+
+export const createActionItemSchema = z.object({
+  incidentId: z.uuid("Unknown incident"),
+  title: actionItemTitleSchema,
+  ownerId: z.preprocess(
+    blankToNull,
+    z.uuid("Unknown member").nullable().optional(),
+  ),
+  dueDate: z.preprocess(blankToNull, dueDateSchema.nullable().optional()),
+});
+
+export type CreateActionItemInput = z.input<typeof createActionItemSchema>;
+
+/** Only the fields present are changed; null (or "") clears the owner or the due date. */
+export const updateActionItemSchema = z
+  .object({
+    actionItemId: z.uuid("Unknown action item"),
+    title: actionItemTitleSchema.optional(),
+    ownerId: z.preprocess(
+      blankToNull,
+      z.uuid("Unknown member").nullable().optional(),
+    ),
+    dueDate: z.preprocess(blankToNull, dueDateSchema.nullable().optional()),
+  })
+  .refine(
+    ({ actionItemId: _, ...changes }) =>
+      Object.values(changes).some((v) => v !== undefined),
+    "Nothing to change",
+  );
+
+export type UpdateActionItemInput = z.input<typeof updateActionItemSchema>;
+
+/**
+ * Done or not done, said explicitly. Not a toggle: a double click (or an agent retrying)
+ * sends the same value twice and gets the same result, instead of flipping it back.
+ */
+export const setActionItemDoneSchema = z.object({
+  actionItemId: z.uuid("Unknown action item"),
+  done: z.preprocess(
+    (v) => (v === "true" ? true : v === "false" ? false : v),
+    z.boolean("done must be true or false"),
+  ),
+});
+
+export type SetActionItemDoneInput = z.input<typeof setActionItemDoneSchema>;

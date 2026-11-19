@@ -1,5 +1,5 @@
-import { incidents, members } from "@incidex/db";
-import { and, eq, sql } from "drizzle-orm";
+import { incidents } from "@incidex/db";
+import { sql } from "drizzle-orm";
 import { describe, expect, it } from "vitest";
 import type { Actor } from "../src/actor";
 import { getDb } from "../src/db";
@@ -11,7 +11,13 @@ import {
   updateIncident,
 } from "../src/incidents/service";
 import { changeMemberRole, removeMember } from "../src/members/service";
-import { addMember, makeUser, makeWorkspace } from "./helpers";
+import {
+  addMember,
+  holdDemotion,
+  makeUser,
+  makeWorkspace,
+  stillPendingAfter,
+} from "./helpers";
 
 /** A workspace with one member of each role. */
 async function team() {
@@ -494,48 +500,19 @@ describe("incident commander", () => {
   });
 
   it("an assignment waits for a demotion in progress, then refuses the new viewer", async () => {
-    // Deterministic version of the race: this test plays the admin demoting the responder,
-    // holding the uncommitted role change while the assignment starts. Without the share
-    // lock, the assignment would read the old role ("responder") and go ahead, leaving a
-    // viewer in command once both commit.
+    // Without the share lock, the assignment would read the old role ("responder") and go
+    // ahead, leaving a viewer in command once both commit.
     const { responder, admin, workspace } = await team();
     const { id } = await createIncident(admin, incident());
 
-    let changed!: () => void;
-    const roleChanged = new Promise<void>((resolve) => {
-      changed = resolve;
-    });
-    let release!: () => void;
-    const released = new Promise<void>((resolve) => {
-      release = resolve;
-    });
-    const demotion = getDb().transaction(async (tx) => {
-      await tx
-        .update(members)
-        .set({ role: "viewer" })
-        .where(
-          and(
-            eq(members.workspaceId, workspace.id),
-            eq(members.userId, responder.id),
-          ),
-        );
-      changed();
-      await released;
-    });
-    await roleChanged;
-
-    let settled = false;
+    const demotion = await holdDemotion(workspace.id, responder.id);
     const assignment = updateIncident(admin, {
       incidentId: id,
       commanderId: responder.id,
-    }).finally(() => {
-      settled = true;
     });
-    await new Promise((resolve) => setTimeout(resolve, 200));
-    expect(settled).toBe(false); // waiting on the member row, not racing ahead
+    expect(await stillPendingAfter(assignment)).toBe(true);
 
-    release();
-    await demotion;
+    await demotion.commit();
     expect(await fieldErrors(assignment)).toHaveProperty("commanderId");
     expect(
       (await getIncident(admin, { incidentId: id })).commanderId,

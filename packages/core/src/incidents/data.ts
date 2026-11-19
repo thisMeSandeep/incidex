@@ -179,3 +179,18 @@ export async function clearCommander(
       ),
     );
 }
+
+/** Whether the incident exists in this workspace (before adding things to it). */
+export async function incidentExists(
+  db: Executor,
+  workspaceId: string,
+  incidentId: string,
+) {
+  const [row] = await db
+    .select({ id: incidents.id })
+    .from(incidents)
+    .where(
+      and(eq(incidents.workspaceId, workspaceId), eq(incidents.id, incidentId)),
+    );
+  return Boolean(row);
+}

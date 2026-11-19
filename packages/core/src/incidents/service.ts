@@ -6,8 +6,8 @@ import {
 } from "@incidex/shared";
 import { type Actor, assertCan } from "../actor";
 import { getDb } from "../db";
-import { Forbidden, NotFound, ValidationFailed } from "../errors";
-import * as membersData from "../members/data";
+import { Forbidden, NotFound } from "../errors";
+import { lockAssignee } from "../members/service";
 import { parse } from "../validate";
 import { decodeCursor, encodeCursor } from "./cursor";
 import * as incidentsData from "./data";
@@ -94,24 +94,7 @@ export async function updateIncident(actor: Actor, input: unknown) {
 
   await getDb().transaction(async (tx) => {
     if (commanderId) {
-      // Locked until commit: the commander cannot be removed or demoted to viewer between
-      // this check and the update below.
-      const member = await membersData.findMembershipForShare(
-        tx,
-        actor.workspaceId,
-        commanderId,
-      );
-      if (!member) {
-        throw new ValidationFailed({
-          commanderId: "The commander must be a member of this workspace.",
-        });
-      }
-      if (member.role === "viewer") {
-        throw new ValidationFailed({
-          commanderId:
-            "A viewer can't be commander. Make them a responder first.",
-        });
-      }
+      await lockAssignee(tx, actor.workspaceId, commanderId, "commanderId");
     }
     const updated = await incidentsData.updateIncident(
       tx,

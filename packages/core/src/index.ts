@@ -1,4 +1,11 @@
 // The public API of core. Data functions (src/data) are deliberately not exported.
+export {
+  createActionItem,
+  deleteActionItem,
+  listActionItems,
+  setActionItemDone,
+  updateActionItem,
+} from "./action-items/service";
 export { type Action, type Actor, can } from "./actor";
 export { getAuth, getSessionUser, type SessionUser } from "./auth";
 export {

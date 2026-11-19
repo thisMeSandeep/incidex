@@ -1,10 +1,22 @@
-import { can, getIncident, listMembers, NotFound } from "@incidex/core";
+import {
+  can,
+  getIncident,
+  listActionItems,
+  listMembers,
+  NotFound,
+} from "@incidex/core";
 import { INCIDENT_STATUSES, SEVERITIES } from "@incidex/shared";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
+import {
+  deleteActionItemAction,
+  setActionItemDoneAction,
+} from "@/actions/action-items";
+import { ActionForm } from "@/components/action-form";
 import { LocalTime } from "@/components/local-time";
 import { requireWorkspace } from "@/lib/session";
+import { AddActionItemForm, EditActionItemForm } from "./action-item-forms";
 import { DetailsForm, FieldSelect } from "./controls";
 
 export default function IncidentPage({
@@ -35,9 +47,13 @@ async function Incident({
   // The UI hides controls a role cannot use; core refuses them anyway.
   const canWrite = can(actor, "incidents.write");
   const canCommand = can(actor, "incidents.command");
-  const commanders = canCommand
-    ? (await listMembers(actor)).filter((m) => m.role !== "viewer")
-    : [];
+  const canEditItems = can(actor, "actionItems.write");
+  const [items, members] = await Promise.all([
+    listActionItems(actor, { incidentId: incident.id }),
+    canCommand || canEditItems ? listMembers(actor) : Promise.resolve([]),
+  ]);
+  // Who can be given work: commanders and action-item owners (06-data-model.md §7.2).
+  const assignable = members.filter((m) => m.role !== "viewer");
   const ids = { slug, incidentId: incident.id };
 
   return (
@@ -114,7 +130,7 @@ async function Incident({
               value={incident.commanderId ?? ""}
               options={[
                 { value: "", label: "Nobody" },
-                ...commanders.map((m) => ({
+                ...assignable.map((m) => ({
                   value: m.userId,
                   label: m.userId === actor.id ? `${m.name} (me)` : m.name,
                 })),
@@ -138,6 +154,74 @@ async function Incident({
           </p>
         </section>
       )}
+
+      <section className="flex flex-col gap-3">
+        <h2 className="font-medium">Action items</h2>
+        {items.length === 0 ? (
+          <p className="text-sm text-zinc-500">No action items yet.</p>
+        ) : (
+          <ul className="divide-y divide-zinc-200 rounded-md border border-zinc-200 dark:divide-zinc-800 dark:border-zinc-800">
+            {items.map((item) => (
+              <li key={item.id} className="flex flex-col gap-1 p-3 text-sm">
+                <div className="flex flex-wrap items-center gap-3">
+                  <span
+                    className={`min-w-48 flex-1 break-words ${item.doneAt ? "text-zinc-400 line-through" : ""}`}
+                  >
+                    {item.title}
+                  </span>
+                  <span className="text-zinc-500">
+                    {item.ownerName ?? "No owner"}
+                    {item.dueDate && ` · due ${item.dueDate}`}
+                  </span>
+                  {canEditItems && (
+                    <>
+                      {/* Sends done=true or done=false, never "toggle": a double click is harmless. */}
+                      <ActionForm
+                        action={setActionItemDoneAction}
+                        hidden={{
+                          slug,
+                          actionItemId: item.id,
+                          done: item.doneAt ? "false" : "true",
+                        }}
+                        label={item.doneAt ? "Reopen" : "Done"}
+                        variant="secondary"
+                      />
+                      <ActionForm
+                        action={deleteActionItemAction}
+                        hidden={{ slug, actionItemId: item.id }}
+                        label="Delete"
+                        variant="danger"
+                        confirm={`Delete "${item.title}"?`}
+                      />
+                    </>
+                  )}
+                </div>
+                {canEditItems && (
+                  <details>
+                    <summary className="cursor-pointer text-zinc-500">
+                      Edit
+                    </summary>
+                    {/* Remounts when the item changes, so the form shows the saved values. */}
+                    <EditActionItemForm
+                      key={item.updatedAt.toISOString()}
+                      slug={slug}
+                      item={item}
+                      owners={assignable}
+                    />
+                  </details>
+                )}
+              </li>
+            ))}
+          </ul>
+        )}
+        {canEditItems && (
+          <AddActionItemForm
+            slug={slug}
+            incidentId={incident.id}
+            owners={assignable}
+          />
+        )}
+      </section>
     </main>
   );
 }

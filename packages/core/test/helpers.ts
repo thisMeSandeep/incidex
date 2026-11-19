@@ -1,6 +1,7 @@
 import { randomUUIDv7 } from "node:crypto";
 import { members, users } from "@incidex/db";
 import type { MemberRole } from "@incidex/shared";
+import { and, eq } from "drizzle-orm";
 import type { SessionUser } from "../src/auth";
 import { getDb } from "../src/db";
 import { devOutbox } from "../src/email/mailer";
@@ -57,4 +58,53 @@ export function lastInviteToken(email: string): string {
   const token = mail?.text.match(/\/invite\/([A-Za-z0-9_-]+)/)?.[1];
   if (!token) throw new Error(`no invite email to ${email}`);
   return token;
+}
+
+/**
+ * Plays an admin demoting `userId` to viewer: changes the role in its own transaction and
+ * holds it uncommitted until `release()`. Lets a test start a call while the demotion is in
+ * flight, to prove the call waits for it (a deterministic version of the race).
+ */
+export async function holdDemotion(workspaceId: string, userId: string) {
+  let changed!: () => void;
+  const roleChanged = new Promise<void>((resolve) => {
+    changed = resolve;
+  });
+  let release!: () => void;
+  const released = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const done = getDb().transaction(async (tx) => {
+    await tx
+      .update(members)
+      .set({ role: "viewer" })
+      .where(
+        and(eq(members.workspaceId, workspaceId), eq(members.userId, userId)),
+      );
+    changed();
+    await released;
+  });
+  await roleChanged;
+  return {
+    /** Commits the demotion and waits for it. */
+    commit: async () => {
+      release();
+      await done;
+    },
+  };
+}
+
+/** Whether `promise` is still pending after `ms` (i.e. blocked, not racing ahead). */
+export async function stillPendingAfter(promise: Promise<unknown>, ms = 200) {
+  let settled = false;
+  promise.then(
+    () => {
+      settled = true;
+    },
+    () => {
+      settled = true;
+    },
+  );
+  await new Promise((resolve) => setTimeout(resolve, ms));
+  return !settled;
 }

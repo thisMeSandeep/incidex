@@ -4,9 +4,10 @@ import {
   type MemberRole,
   removeMemberSchema,
 } from "@incidex/shared";
+import * as actionItemsData from "../action-items/data";
 import { type Actor, assertCan } from "../actor";
 import { getDb } from "../db";
-import { Conflict, Forbidden, NotFound } from "../errors";
+import { Conflict, Forbidden, NotFound, ValidationFailed } from "../errors";
 import * as incidentsData from "../incidents/data";
 import { parse } from "../validate";
 import * as membersData from "./data";
@@ -19,7 +20,7 @@ export async function listMembers(actor: Actor) {
 /**
  * Changes a member's role. The last admin cannot be demoted, even when two admins demote
  * each other at the same moment (see `guardAdmins`). A member demoted to viewer stops being
- * commander of any incident.
+ * commander of any incident and owner of any action item.
  */
 export async function changeMemberRole(actor: Actor, input: unknown) {
   const { userId, role } = parse(changeMemberRoleSchema, input);
@@ -32,9 +33,11 @@ export async function changeMemberRole(actor: Actor, input: unknown) {
     });
     if (target.role !== role) {
       await membersData.updateMemberRole(tx, actor.workspaceId, userId, role);
-      // Viewers cannot command incidents (06-data-model.md §7.2), so they stop commanding.
+      // Viewers cannot be given work (06-data-model.md §7.2): they stop commanding
+      // incidents and owning action items.
       if (role === "viewer") {
         await incidentsData.clearCommander(tx, actor.workspaceId, userId);
+        await actionItemsData.clearOwner(tx, actor.workspaceId, userId);
       }
     }
   });
@@ -105,4 +108,36 @@ async function guardAdmins(
     );
   }
   return target;
+}
+
+/**
+ * Checks that `userId` can be given work in the workspace (incident commander, action-item
+ * owner): a member who is a responder or admin (docs/06-data-model.md §7.2). Internal to core.
+ *
+ * Holds a share lock on the member row until the transaction ends, so the person cannot be
+ * removed or demoted to viewer between this check and the assignment. A demotion running at
+ * the same moment waits for the assignment, then clears it; or the assignment waits for the
+ * demotion and is refused here.
+ */
+export async function lockAssignee(
+  tx: Executor,
+  workspaceId: string,
+  userId: string,
+  field: string,
+) {
+  const member = await membersData.findMembershipForShare(
+    tx,
+    workspaceId,
+    userId,
+  );
+  if (!member) {
+    throw new ValidationFailed({
+      [field]: "Choose a member of this workspace.",
+    });
+  }
+  if (member.role === "viewer") {
+    throw new ValidationFailed({
+      [field]: "A viewer can't be assigned work. Make them a responder first.",
+    });
+  }
 }

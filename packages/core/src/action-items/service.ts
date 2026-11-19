@@ -1,0 +1,120 @@
+import {
+  actionItemIdSchema,
+  createActionItemSchema,
+  incidentIdSchema,
+  setActionItemDoneSchema,
+  updateActionItemSchema,
+} from "@incidex/shared";
+import { type Actor, assertCan } from "../actor";
+import { getDb } from "../db";
+import { Forbidden, NotFound } from "../errors";
+import * as incidentsData from "../incidents/data";
+import { lockAssignee } from "../members/service";
+import { parse } from "../validate";
+import * as actionItemsData from "./data";
+
+// Same role rules as incidents (docs/06-data-model.md §7.1): everyone in the workspace reads
+// them, admins and responders change them. Items on a resolved incident can still be added
+// and changed: follow-up work usually starts after resolution.
+
+/** An incident's action items, oldest first. An unknown incident is NotFound, not []. */
+export async function listActionItems(actor: Actor, input: unknown) {
+  assertCan(actor, "incidents.read");
+  const parsed = incidentIdSchema.safeParse(input);
+  if (!parsed.success) throw new NotFound("Incident");
+  const { incidentId } = parsed.data;
+
+  const db = getDb();
+  if (
+    !(await incidentsData.incidentExists(db, actor.workspaceId, incidentId))
+  ) {
+    throw new NotFound("Incident");
+  }
+  return actionItemsData.listActionItems(db, actor.workspaceId, incidentId);
+}
+
+export async function createActionItem(actor: Actor, input: unknown) {
+  const { incidentId, title, ownerId, dueDate } = parse(
+    createActionItemSchema,
+    input,
+  );
+  assertCan(actor, "actionItems.write");
+  // created_by_user_id points at users. Agents get their own author column in step 2.1.
+  if (actor.type !== "human") {
+    throw new Forbidden("Only people can add action items for now.");
+  }
+
+  const id = await getDb().transaction(async (tx) => {
+    if (
+      !(await incidentsData.incidentExists(tx, actor.workspaceId, incidentId))
+    ) {
+      throw new NotFound("Incident");
+    }
+    if (ownerId) await lockAssignee(tx, actor.workspaceId, ownerId, "ownerId");
+    const row = await actionItemsData.insertActionItem(tx, {
+      workspaceId: actor.workspaceId,
+      incidentId,
+      title,
+      ownerId: ownerId ?? null,
+      dueDate: dueDate ?? null,
+      createdByUserId: actor.id,
+    });
+    return row.id;
+  });
+  return mustFind(actor, id);
+}
+
+/** Changes the fields given and leaves the others alone (like updateIncident). */
+export async function updateActionItem(actor: Actor, input: unknown) {
+  const { actionItemId, ...changes } = parse(updateActionItemSchema, input);
+  assertCan(actor, "actionItems.write");
+
+  await getDb().transaction(async (tx) => {
+    if (changes.ownerId) {
+      await lockAssignee(tx, actor.workspaceId, changes.ownerId, "ownerId");
+    }
+    const updated = await actionItemsData.updateActionItem(
+      tx,
+      actor.workspaceId,
+      actionItemId,
+      changes,
+    );
+    if (!updated) throw new NotFound("Action item");
+  });
+  return mustFind(actor, actionItemId);
+}
+
+/** Marks done or not done. Sending the same value twice is harmless (no toggle). */
+export async function setActionItemDone(actor: Actor, input: unknown) {
+  const { actionItemId, done } = parse(setActionItemDoneSchema, input);
+  assertCan(actor, "actionItems.write");
+  const updated = await actionItemsData.setActionItemDone(
+    getDb(),
+    actor.workspaceId,
+    actionItemId,
+    done,
+  );
+  if (!updated) throw new NotFound("Action item");
+  return mustFind(actor, actionItemId);
+}
+
+export async function deleteActionItem(actor: Actor, input: unknown) {
+  const { actionItemId } = parse(actionItemIdSchema, input);
+  assertCan(actor, "actionItems.write");
+  const deleted = await actionItemsData.deleteActionItem(
+    getDb(),
+    actor.workspaceId,
+    actionItemId,
+  );
+  if (!deleted) throw new NotFound("Action item");
+}
+
+async function mustFind(actor: Actor, actionItemId: string) {
+  const item = await actionItemsData.findActionItem(
+    getDb(),
+    actor.workspaceId,
+    actionItemId,
+  );
+  if (!item) throw new NotFound("Action item");
+  return item;
+}

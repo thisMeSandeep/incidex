@@ -5,8 +5,8 @@ import { refresh } from "next/cache";
 import { redirect } from "next/navigation";
 import {
   type ActionState,
+  changedFields,
   formValues,
-  sameText,
   toActionState,
 } from "@/lib/action-state";
 import { requireActorFromForm } from "@/lib/session";
@@ -45,25 +45,13 @@ const EDITABLE = [
   "commanderId",
 ] as const;
 
-/**
- * Saves the fields the form sent, and only those that changed: a form that also carries
- * `original_<field>` (the value it loaded) skips the field when it is unchanged. Otherwise
- * saving a title would also write back a description someone else edited since the page
- * loaded.
- */
+/** Saves the fields the form sent, and only those that changed (see changedFields). */
 export async function updateIncidentAction(
   _state: ActionState,
   formData: FormData,
 ): Promise<ActionState> {
   const actor = await requireActorFromForm(formData);
-  const changes: Record<string, FormDataEntryValue> = {};
-  for (const field of EDITABLE) {
-    const value = formData.get(field);
-    if (value === null) continue;
-    const original = formData.get(`original_${field}`);
-    if (original !== null && sameText(original, value)) continue;
-    changes[field] = value;
-  }
+  const changes = changedFields(formData, EDITABLE);
   if (Object.keys(changes).length === 0) return { ok: "No changes." };
 
   try {

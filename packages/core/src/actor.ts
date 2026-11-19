@@ -20,6 +20,8 @@ const PERMISSIONS = {
   "incidents.write": ["admin", "responder"],
   // Assign or take the commander role.
   "incidents.command": ["admin", "responder"],
+  // Create, edit, complete, delete action items (reading them is incidents.read).
+  "actionItems.write": ["admin", "responder"],
   "members.read": ["admin", "responder", "viewer"],
   "members.manage": ["admin"], // invite, revoke invites, change roles, remove members
   "workspace.leave": ["admin", "responder", "viewer"],
