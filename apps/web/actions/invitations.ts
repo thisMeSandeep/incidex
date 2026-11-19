@@ -3,6 +3,7 @@
 import {
   acceptInvitation,
   inviteMember,
+  resendInvitation,
   revokeInvitation,
 } from "@incidex/core";
 import { refresh } from "next/cache";
@@ -22,6 +23,22 @@ export async function inviteMemberAction(
     });
     refresh();
     return { ok: `Invite sent to ${invite.email}.` };
+  } catch (error) {
+    return toActionState(error);
+  }
+}
+
+export async function resendInvitationAction(
+  _state: ActionState,
+  formData: FormData,
+): Promise<ActionState> {
+  const actor = await requireActorFromForm(formData);
+  try {
+    const invite = await resendInvitation(actor, {
+      invitationId: formData.get("invitationId"),
+    });
+    refresh();
+    return { ok: `Sent a new link to ${invite.email}.` };
   } catch (error) {
     return toActionState(error);
   }

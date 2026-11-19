@@ -55,6 +55,11 @@ export const signInSchema = z.object({
 
 export type SignInInput = z.infer<typeof signInSchema>;
 
+/** "Send a new confirmation link": only the address. */
+export const resendVerificationSchema = z.object({
+  email: z.email("Enter a valid email address"),
+});
+
 // --- Workspaces, members, invitations -----------------------------------------------------
 
 /** Human roles in a workspace, most to least powerful. Agents are not members. */

@@ -1,7 +1,8 @@
 import { getSessionCookie } from "better-auth/cookies";
 import { type NextRequest, NextResponse } from "next/server";
 
-const PUBLIC_PATHS = new Set(["/", "/sign-in", "/sign-up"]);
+// /verify-email: confirmation links land there, often in a browser with no session.
+const PUBLIC_PATHS = new Set(["/", "/sign-in", "/sign-up", "/verify-email"]);
 // Invite links are opened by people who may not have an account yet.
 const PUBLIC_PREFIXES = ["/invite/"];
 

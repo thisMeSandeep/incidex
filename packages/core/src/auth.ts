@@ -7,9 +7,27 @@ import { betterAuth } from "better-auth";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
 import { createElement } from "react";
 import { getDb } from "./db";
-import { sendEmail } from "./email/mailer";
+import { type Email, EmailNotSent, sendEmail } from "./email/mailer";
 import { AlreadyRegisteredEmail, VerifyEmail } from "./email/templates";
 import { authEnv } from "./env";
+
+/**
+ * Auth emails never throw, even when Resend is down after retries (sendEmail logs that).
+ * Better Auth answers "check your inbox" the same way whether or not an account exists; on
+ * POST /send-verification-email an error from here would reach the client only for a real,
+ * unconfirmed account, revealing that it exists. The person recovers by pressing "Resend
+ * email", or by logging in, which sends a fresh link.
+ */
+async function sendAuthEmail(email: Email): Promise<void> {
+  try {
+    await sendEmail(email);
+  } catch (error) {
+    // EmailNotSent is already logged by the mailer. Anything else (a template bug) is not.
+    if (!(error instanceof EmailNotSent)) {
+      console.error(`${email.kind} email failed before sending`, error);
+    }
+  }
+}
 
 function createAuth() {
   const {
@@ -44,9 +62,10 @@ function createAuth() {
       // inbox" response (so the form does not reveal which addresses exist). The real owner
       // gets this email instead of a confirmation.
       onExistingUserSignUp: async ({ user }) => {
-        await sendEmail({
+        await sendAuthEmail({
           to: user.email,
           subject: "You already have an Incidex account",
+          kind: "already-registered",
           react: createElement(AlreadyRegisteredEmail, {
             name: user.name,
             url: `${BETTER_AUTH_URL}/sign-in`,
@@ -60,10 +79,13 @@ function createAuth() {
       sendOnSignIn: true,
       autoSignInAfterVerification: true,
       expiresIn: 60 * 60 * 24, // 24 hours
+      // Also sent by POST /api/auth/send-verification-email ("Resend email" in the UI),
+      // which Better Auth rate-limits to 3 per minute per IP.
       sendVerificationEmail: async ({ user, url }) => {
-        await sendEmail({
+        await sendAuthEmail({
           to: user.email,
           subject: "Confirm your email for Incidex",
+          kind: "verify-email",
           react: createElement(VerifyEmail, { name: user.name, url }),
         });
       },

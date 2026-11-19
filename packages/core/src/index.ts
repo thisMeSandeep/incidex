@@ -6,6 +6,7 @@ export {
   CoreError,
   Forbidden,
   NotFound,
+  Unavailable,
   ValidationFailed,
 } from "./errors";
 export {
@@ -15,6 +16,7 @@ export {
   inviteMember,
   listMyInvitations,
   listPendingInvitations,
+  resendInvitation,
   revokeInvitation,
 } from "./services/invitations";
 export {

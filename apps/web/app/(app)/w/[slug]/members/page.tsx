@@ -1,6 +1,9 @@
 import { can, listMembers, listPendingInvitations } from "@incidex/core";
 import { Suspense } from "react";
-import { revokeInvitationAction } from "@/actions/invitations";
+import {
+  resendInvitationAction,
+  revokeInvitationAction,
+} from "@/actions/invitations";
 import { leaveWorkspaceAction, removeMemberAction } from "@/actions/members";
 import { ActionForm } from "@/components/action-form";
 import { requireWorkspace } from "@/lib/session";
@@ -85,7 +88,7 @@ async function Members({ params }: { params: Promise<{ slug: string }> }) {
           {pending.length > 0 && (
             <>
               <h3 className="text-sm font-medium text-zinc-600 dark:text-zinc-400">
-                Pending invites
+                Open invites
               </h3>
               <ul className="divide-y divide-zinc-200 rounded-md border border-zinc-200 dark:divide-zinc-800 dark:border-zinc-800">
                 {pending.map((invite) => (
@@ -95,11 +98,25 @@ async function Members({ params }: { params: Promise<{ slug: string }> }) {
                   >
                     <span className="min-w-48 flex-1">
                       {invite.email} · {invite.role}
+                      {invite.expired && (
+                        <span className="ml-2 rounded bg-amber-100 px-1.5 py-0.5 text-xs text-amber-800 dark:bg-amber-950 dark:text-amber-300">
+                          Expired
+                        </span>
+                      )}
                       <span className="block text-zinc-500">
-                        Invited by {invite.invitedBy}, expires{" "}
+                        Invited by {invite.invitedBy},{" "}
+                        {invite.expired ? "expired" : "expires"}{" "}
                         {invite.expiresAt.toISOString().slice(0, 10)}
                       </span>
                     </span>
+                    {/* A new link and a fresh 7 days: for "I never got it" and expired invites. */}
+                    <ActionForm
+                      action={resendInvitationAction}
+                      hidden={{ slug, invitationId: invite.id }}
+                      label="Resend"
+                      pendingLabel="Sending…"
+                      variant="secondary"
+                    />
                     <ActionForm
                       action={revokeInvitationAction}
                       hidden={{ slug, invitationId: invite.id }}

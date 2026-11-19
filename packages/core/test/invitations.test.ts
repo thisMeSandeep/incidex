@@ -1,15 +1,16 @@
 import { invitations } from "@incidex/db";
 import { eq } from "drizzle-orm";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import { getDb } from "../src/db";
-import { devOutbox } from "../src/email/mailer";
-import { Conflict, Forbidden, NotFound } from "../src/errors";
+import { devOutbox, setEmailTransportForTests } from "../src/email/mailer";
+import { Conflict, Forbidden, NotFound, Unavailable } from "../src/errors";
 import {
   acceptInvitation,
   getInvitationPreview,
   inviteMember,
   listMyInvitations,
   listPendingInvitations,
+  resendInvitation,
   revokeInvitation,
 } from "../src/services/invitations";
 import { changeMemberRole } from "../src/services/members";
@@ -219,6 +220,154 @@ describe("who may invite", () => {
     const fresh = await getWorkspaceContext(bo, workspace.slug);
     await expect(
       inviteMember(fresh.actor, { email: "w@test.local", role: "viewer" }),
+    ).rejects.toBeInstanceOf(Forbidden);
+  });
+});
+
+/** Resend answering 503 to every attempt (retries included). */
+function emailServiceDown() {
+  setEmailTransportForTests(async () => ({
+    ok: false,
+    error: {
+      name: "internal_server_error",
+      statusCode: 503,
+      message: "down",
+    },
+  }));
+}
+
+describe("when the invite email cannot be sent", () => {
+  afterEach(() => setEmailTransportForTests());
+
+  it("refuses with Unavailable and leaves no invite behind", async () => {
+    const admin = await makeUser("Ola");
+    const { actor } = await makeWorkspace(admin);
+    emailServiceDown();
+
+    await expect(
+      inviteMember(actor, { email: "nobody@test.local", role: "viewer" }),
+    ).rejects.toBeInstanceOf(Unavailable);
+
+    expect(await listPendingInvitations(actor)).toEqual([]);
+  });
+
+  it("re-inviting during an outage keeps the earlier invite and its link working", async () => {
+    const admin = await makeUser("Pia");
+    const { actor } = await makeWorkspace(admin);
+    const guest = await makeUser("Quin");
+    const first = await inviteMember(actor, {
+      email: guest.email,
+      role: "viewer",
+    });
+    const firstToken = lastInviteToken(guest.email);
+
+    emailServiceDown();
+    await expect(
+      inviteMember(actor, { email: guest.email, role: "admin" }),
+    ).rejects.toBeInstanceOf(Unavailable);
+
+    const pending = await listPendingInvitations(actor);
+    expect(pending.map((p) => [p.id, p.role])).toEqual([[first.id, "viewer"]]);
+    expect((await getInvitationPreview(firstToken)).status).toBe("pending");
+  });
+});
+
+describe("resending an invite", () => {
+  afterEach(() => setEmailTransportForTests());
+
+  it("emails a new link with a fresh expiry; the old link stops working", async () => {
+    const admin = await makeUser("Rae");
+    const { actor } = await makeWorkspace(admin);
+    const guest = await makeUser("Sol");
+    const { id } = await inviteMember(actor, {
+      email: guest.email,
+      role: "responder",
+    });
+    const oldToken = lastInviteToken(guest.email);
+
+    await resendInvitation(actor, { invitationId: id });
+
+    const newToken = lastInviteToken(guest.email);
+    expect(newToken).not.toBe(oldToken);
+    await expect(getInvitationPreview(oldToken)).rejects.toBeInstanceOf(
+      NotFound,
+    );
+    expect(await getInvitationPreview(newToken)).toMatchObject({
+      id,
+      role: "responder",
+      status: "pending",
+    });
+  });
+
+  it("revives an expired invite: it is listed as expired, and pending again after resending", async () => {
+    const admin = await makeUser("Tia");
+    const { actor } = await makeWorkspace(admin);
+    const guest = await makeUser("Uma");
+    const { id } = await inviteMember(actor, {
+      email: guest.email,
+      role: "viewer",
+    });
+    await getDb()
+      .update(invitations)
+      .set({ expiresAt: new Date(Date.now() - 1000) })
+      .where(eq(invitations.id, id));
+    expect(await listPendingInvitations(actor)).toMatchObject([
+      { id, expired: true },
+    ]);
+
+    await resendInvitation(actor, { invitationId: id });
+
+    expect(await listPendingInvitations(actor)).toMatchObject([
+      { id, expired: false },
+    ]);
+    const joined = await acceptInvitation(guest, { invitationId: id });
+    expect(joined.slug).not.toBe("");
+  });
+
+  it("during an outage: Unavailable, and the old link still works", async () => {
+    const admin = await makeUser("Vik");
+    const { actor } = await makeWorkspace(admin);
+    const guest = await makeUser("Wes");
+    const { id } = await inviteMember(actor, {
+      email: guest.email,
+      role: "viewer",
+    });
+    const oldToken = lastInviteToken(guest.email);
+
+    emailServiceDown();
+    await expect(
+      resendInvitation(actor, { invitationId: id }),
+    ).rejects.toBeInstanceOf(Unavailable);
+
+    expect(await getInvitationPreview(oldToken)).toMatchObject({
+      id,
+      status: "pending",
+    });
+  });
+
+  it("follows the same rules as other invite actions", async () => {
+    const admin = await makeUser("Xan");
+    const { actor, workspace } = await makeWorkspace(admin);
+    const guest = await makeUser("Yui");
+    const { id } = await inviteMember(actor, {
+      email: guest.email,
+      role: "responder",
+    });
+
+    // Another workspace's admin: the invite does not exist for them.
+    const outsider = await makeWorkspace(await makeUser("Zed"));
+    await expect(
+      resendInvitation(outsider.actor, { invitationId: id }),
+    ).rejects.toBeInstanceOf(NotFound);
+
+    // An accepted invite cannot be resent; a responder cannot resend at all.
+    await acceptInvitation(guest, { invitationId: id });
+    await expect(
+      resendInvitation(actor, { invitationId: id }),
+    ).rejects.toMatchObject({ reason: "INVITATION_ACCEPTED" });
+    const responder = await getWorkspaceContext(guest, workspace.slug);
+    await expect(
+      resendInvitation(responder.actor, { invitationId: id }),
     ).rejects.toBeInstanceOf(Forbidden);
   });
 });

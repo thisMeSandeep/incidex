@@ -26,6 +26,14 @@ export class ValidationFailed extends CoreError {
   }
 }
 
+/**
+ * A service we depend on (email) kept failing after retries. Nothing was changed, and the
+ * same request can be sent again later.
+ */
+export class Unavailable extends CoreError {
+  readonly code = "UNAVAILABLE";
+}
+
 /** The request is valid but clashes with the current state (last admin, slug taken, ...). */
 export class Conflict extends CoreError {
   readonly code = "CONFLICT";

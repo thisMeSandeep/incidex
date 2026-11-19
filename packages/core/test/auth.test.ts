@@ -2,16 +2,18 @@
 // must look identical to a new sign-up (no account enumeration) while emailing the real owner.
 import { users } from "@incidex/db";
 import { eq, sql } from "drizzle-orm";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { getAuth } from "../src/auth";
 import { getDb } from "../src/db";
-import { devOutbox } from "../src/email/mailer";
+import { devOutbox, setEmailTransportForTests } from "../src/email/mailer";
 
 const PASSWORD = "correct horse battery";
 
+const CALLBACK = "http://localhost:3000/verify-email?next=%2Fhome";
+
 async function signUp(email: string, name = "Someone") {
   const response = await getAuth().api.signUpEmail({
-    body: { name, email, password: PASSWORD },
+    body: { name, email, password: PASSWORD, callbackURL: CALLBACK },
     asResponse: true,
   });
   return {
@@ -107,5 +109,110 @@ describe("sign-up with email and password", () => {
     expect(((await response.json()) as { code?: string }).code).toBe(
       "EMAIL_NOT_VERIFIED",
     );
+  });
+});
+
+function emailServiceDown() {
+  setEmailTransportForTests(async () => ({
+    ok: false,
+    error: { name: "application_error", statusCode: null, message: "down" },
+  }));
+}
+
+/** The confirmation link in the last email to `email`. */
+function lastVerifyLink(email: string): string {
+  const link = mailsTo(email)
+    .at(-1)
+    ?.text.match(/https?:\/\/\S+\/api\/auth\/verify-email\?\S+/)?.[0];
+  if (!link) throw new Error(`no confirmation email to ${email}`);
+  return link;
+}
+
+/** Opens a link the way a browser would; returns where it redirects. */
+async function open(link: string) {
+  const response = await getAuth().handler(new Request(link));
+  return new URL(response.headers.get("location") ?? "", link);
+}
+
+async function resendVerification(email: string) {
+  const response = await getAuth().api.sendVerificationEmail({
+    body: { email, callbackURL: CALLBACK },
+    asResponse: true,
+  });
+  return { status: response.status, body: await response.json() };
+}
+
+async function isVerified(email: string) {
+  const [row] = await getDb()
+    .select({ verified: users.emailVerified })
+    .from(users)
+    .where(eq(users.email, email));
+  return row?.verified;
+}
+
+describe("when the email service is down", () => {
+  afterEach(() => setEmailTransportForTests());
+
+  it("sign-up still answers normally, so the person can ask for the email again later", async () => {
+    emailServiceDown();
+    const result = await signUp("outage@test.local", "Outage");
+    expect(result.status).toBe(200);
+    expect(result.setsSessionCookie).toBe(false);
+    expect(await userCount("outage@test.local")).toBe(1);
+
+    setEmailTransportForTests();
+    await resendVerification("outage@test.local");
+    expect(mailsTo("outage@test.local")).toHaveLength(1);
+  });
+
+  it("resending answers the same for real, unknown and outage cases (no account enumeration)", async () => {
+    await signUp("waiting@test.local", "Waiting");
+
+    const real = await resendVerification("waiting@test.local");
+    const unknown = await resendVerification("never-signed-up@test.local");
+    emailServiceDown();
+    const duringOutage = await resendVerification("waiting@test.local");
+
+    for (const result of [real, unknown, duringOutage]) {
+      expect(result).toEqual({ status: 200, body: { status: true } });
+    }
+  });
+});
+
+describe("confirmation links", () => {
+  afterEach(() => vi.useRealTimers());
+
+  it("a resent link confirms the address and lands on the callback page with no error", async () => {
+    const email = "resend-me@test.local";
+    await signUp(email, "Resend Me");
+    await resendVerification(email);
+    expect(mailsTo(email)).toHaveLength(2);
+
+    const landed = await open(lastVerifyLink(email));
+
+    expect(landed.pathname).toBe("/verify-email");
+    expect(landed.searchParams.get("error")).toBeNull();
+    expect(landed.searchParams.get("next")).toBe("/home");
+    expect(await isVerified(email)).toBe(true);
+  });
+
+  it("an expired link lands on the callback page with TOKEN_EXPIRED; a new link works", async () => {
+    const email = "slow-reader@test.local";
+    await signUp(email, "Slow Reader");
+    const oldLink = lastVerifyLink(email);
+
+    // 25 hours later: past the 24-hour expiry.
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(Date.now() + 25 * 60 * 60 * 1000);
+
+    const landed = await open(oldLink);
+    expect(landed.pathname).toBe("/verify-email");
+    expect(landed.searchParams.get("error")).toBe("TOKEN_EXPIRED");
+    expect(await isVerified(email)).toBe(false);
+
+    await resendVerification(email);
+    const fresh = await open(lastVerifyLink(email));
+    expect(fresh.searchParams.get("error")).toBeNull();
+    expect(await isVerified(email)).toBe(true);
   });
 });

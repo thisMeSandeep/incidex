@@ -7,10 +7,10 @@ import * as invitationsData from "../data/invitations";
 import * as membersData from "../data/members";
 import * as workspacesData from "../data/workspaces";
 import { getDb } from "../db";
-import { sendEmail } from "../email/mailer";
+import { EmailNotSent, sendEmail } from "../email/mailer";
 import { InviteEmail } from "../email/templates";
 import { authEnv } from "../env";
-import { Conflict, Forbidden, NotFound } from "../errors";
+import { Conflict, Forbidden, NotFound, Unavailable } from "../errors";
 import { parse } from "./validate";
 
 const INVITE_TTL_MS = 7 * 24 * 60 * 60 * 1000;
@@ -20,24 +20,53 @@ function hashToken(token: string): string {
   return createHash("sha256").update(token).digest("hex");
 }
 
+/** A new random link token. 32 bytes: not guessable, and URL-safe in base64url. */
+function newToken(): string {
+  return randomBytes(32).toString("base64url");
+}
+
+function sendInviteEmail(invite: {
+  email: string;
+  role: string;
+  token: string;
+  inviterName: string;
+  workspaceName: string;
+}) {
+  const { email, role, token, inviterName, workspaceName } = invite;
+  return sendEmail({
+    to: email,
+    subject: `${inviterName} invited you to ${workspaceName} on Incidex`,
+    kind: "invite",
+    react: createElement(InviteEmail, {
+      inviterName,
+      workspaceName,
+      role,
+      url: `${authEnv().BETTER_AUTH_URL}/invite/${token}`,
+    }),
+  });
+}
+
 /**
  * Invites an email address with a role and emails the link. A new invite to the same
- * address replaces the open one. The email is sent after the transaction commits, so a
- * rolled-back invite never produces an email.
+ * address replaces the open one.
+ *
+ * The email is sent after the transaction commits, so a rolled-back invite never produces an
+ * email (and no transaction stays open while Resend is slow). If the email cannot be sent,
+ * the invite is undone and the one it replaced is restored, so the admin's view matches what
+ * the invitee received, and an earlier link that may be sitting in their inbox keeps working.
  */
 export async function inviteMember(actor: Actor, input: unknown) {
   const { email, role } = parse(inviteMemberSchema, input);
   assertCan(actor, "members.manage");
 
-  // 32 random bytes: not guessable, and URL-safe in base64url.
-  const token = randomBytes(32).toString("base64url");
+  const token = newToken();
 
-  const { invitation, inviterName, workspaceName } = await getDb().transaction(
-    async (tx) => {
+  const { invitation, replacedId, inviterName, workspaceName } =
+    await getDb().transaction(async (tx) => {
       if (await membersData.isEmailMember(tx, actor.workspaceId, email)) {
         throw new Conflict("ALREADY_MEMBER", `${email} is already a member.`);
       }
-      await invitationsData.revokeOpenInvitationForEmail(
+      const replacedId = await invitationsData.revokeOpenInvitationForEmail(
         tx,
         actor.workspaceId,
         email,
@@ -56,30 +85,119 @@ export async function inviteMember(actor: Actor, input: unknown) {
       );
       return {
         invitation,
+        replacedId,
         inviterName: preview?.invitedBy ?? "A teammate",
         workspaceName: preview?.workspaceName ?? "a workspace",
       };
-    },
-  );
+    });
 
-  const url = `${authEnv().BETTER_AUTH_URL}/invite/${token}`;
-  await sendEmail({
-    to: email,
-    subject: `${inviterName} invited you to ${workspaceName} on Incidex`,
-    react: createElement(InviteEmail, {
-      inviterName,
-      workspaceName,
-      role,
-      url,
-    }),
-  });
+  try {
+    await sendInviteEmail({ email, role, token, inviterName, workspaceName });
+  } catch (error) {
+    // Compensate: the commit already happened, so undo it with a second write.
+    await getDb().transaction(async (tx) => {
+      await invitationsData.revokeInvitation(
+        tx,
+        actor.workspaceId,
+        invitation.id,
+      );
+      if (replacedId) {
+        await invitationsData.restoreInvitation(
+          tx,
+          actor.workspaceId,
+          replacedId,
+        );
+      }
+    });
+    if (error instanceof EmailNotSent) {
+      throw new Unavailable(
+        `We couldn't send the invite email to ${email}, so no invite was created. Try again in a few minutes.`,
+      );
+    }
+    throw error;
+  }
 
   return { id: invitation.id, email, role };
 }
 
+/**
+ * Emails an open invite again with a new link and a fresh 7-day expiry (also for expired
+ * invites). The old link stops working: only the token's hash is stored, so the old link
+ * cannot be sent again. If the email cannot be sent, the old link is put back.
+ */
+export async function resendInvitation(actor: Actor, input: unknown) {
+  const { invitationId } = parse(invitationIdSchema, input);
+  assertCan(actor, "members.manage");
+
+  const db = getDb();
+  const invite = await invitationsData.findInvitation(
+    db,
+    actor.workspaceId,
+    invitationId,
+  );
+  if (!invite) throw new NotFound("Invitation");
+  const status = statusOf(invite);
+  if (status === "accepted" || status === "revoked") {
+    throw new Conflict(
+      `INVITATION_${status.toUpperCase()}`,
+      `This invite has already been ${status}.`,
+    );
+  }
+
+  const token = newToken();
+  const swapped = await invitationsData.replaceInvitationToken(
+    db,
+    actor.workspaceId,
+    invite.id,
+    invite.tokenHash,
+    {
+      tokenHash: hashToken(token),
+      expiresAt: new Date(Date.now() + INVITE_TTL_MS),
+    },
+  );
+  if (!swapped) {
+    throw new Conflict(
+      "INVITATION_CHANGED",
+      "This invite changed while you were resending it. Refresh the page and try again.",
+    );
+  }
+
+  try {
+    await sendInviteEmail({
+      email: invite.email,
+      role: invite.role,
+      token,
+      inviterName: invite.invitedBy,
+      workspaceName: invite.workspaceName,
+    });
+  } catch (error) {
+    await invitationsData.replaceInvitationToken(
+      db,
+      actor.workspaceId,
+      invite.id,
+      hashToken(token),
+      { tokenHash: invite.tokenHash, expiresAt: invite.expiresAt },
+    );
+    if (error instanceof EmailNotSent) {
+      throw new Unavailable(
+        `We couldn't send the email to ${invite.email}. Nothing was changed; try again in a few minutes.`,
+      );
+    }
+    throw error;
+  }
+
+  return { id: invite.id, email: invite.email };
+}
+
+/** Open invites (pending and expired), for the admin's list. */
 export async function listPendingInvitations(actor: Actor) {
   assertCan(actor, "members.manage");
-  return invitationsData.listPendingInvitations(getDb(), actor.workspaceId);
+  const rows = await invitationsData.listOpenInvitations(
+    getDb(),
+    actor.workspaceId,
+  );
+  const now = Date.now();
+  return rows.map((r) => ({ ...r, expired: r.expiresAt.getTime() <= now }));
 }
 
 export async function revokeInvitation(actor: Actor, input: unknown) {

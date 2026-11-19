@@ -5,8 +5,10 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { type SubmitEvent, useState } from "react";
 import { authClient } from "@/lib/auth-client";
+import { verifyEmailCallbackURL } from "@/lib/auth-urls";
 import { safeNext } from "@/lib/safe-next";
 import { Field, FormError, GithubButton, SubmitButton } from "../form-ui";
+import { ResendVerification } from "../resend-verification";
 
 export function SignUpForm() {
   const params = useSearchParams();
@@ -35,8 +37,8 @@ export function SignUpForm() {
     setPending(true);
     const { error } = await authClient.signUp.email({
       ...parsed.data,
-      // Where the confirmation link lands, already logged in.
-      callbackURL: `${window.location.origin}${next}`,
+      // Where the confirmation link lands: /verify-email, then `next`, logged in.
+      callbackURL: verifyEmailCallbackURL(next),
     });
     setPending(false);
     if (error) {
@@ -59,6 +61,26 @@ export function SignUpForm() {
           We sent a confirmation link to <strong>{sentTo}</strong>. Open it to
           finish creating your account. It expires in 24 hours.
         </p>
+        <div className="flex flex-col gap-2 text-sm text-zinc-600 dark:text-zinc-400">
+          <p className="font-medium text-zinc-900 dark:text-zinc-100">
+            No email?
+          </p>
+          <p>
+            It can take a minute or two. Check your spam folder, then send it
+            again.
+          </p>
+          <ResendVerification email={sentTo} next={next} justSent />
+          <p>
+            Wrong address?{" "}
+            <button
+              type="button"
+              onClick={() => setSentTo(undefined)}
+              className="font-medium underline"
+            >
+              Sign up again
+            </button>
+          </p>
+        </div>
       </>
     );
   }
