@@ -12,9 +12,9 @@ import {
   listPendingInvitations,
   resendInvitation,
   revokeInvitation,
-} from "../src/services/invitations";
-import { changeMemberRole } from "../src/services/members";
-import { getWorkspaceContext } from "../src/services/workspaces";
+} from "../src/invitations/service";
+import { changeMemberRole } from "../src/members/service";
+import { getWorkspaceContext } from "../src/workspaces/service";
 import { lastInviteToken, makeUser, makeWorkspace } from "./helpers";
 
 describe("inviting and accepting", () => {

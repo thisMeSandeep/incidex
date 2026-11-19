@@ -10,6 +10,12 @@ export {
   ValidationFailed,
 } from "./errors";
 export {
+  createIncident,
+  getIncident,
+  listIncidents,
+  updateIncident,
+} from "./incidents/service";
+export {
   acceptInvitation,
   getInvitationPreview,
   type InvitationStatus,
@@ -18,15 +24,15 @@ export {
   listPendingInvitations,
   resendInvitation,
   revokeInvitation,
-} from "./services/invitations";
+} from "./invitations/service";
 export {
   changeMemberRole,
   leaveWorkspace,
   listMembers,
   removeMember,
-} from "./services/members";
+} from "./members/service";
 export {
   createWorkspace,
   getWorkspaceContext,
   listMyWorkspaces,
-} from "./services/workspaces";
+} from "./workspaces/service";

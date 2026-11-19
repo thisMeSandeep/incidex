@@ -17,6 +17,26 @@ export async function findMembership(
   return row ? { ...row, role: row.role as MemberRole } : undefined;
 }
 
+/**
+ * Like findMembership, but holds a share lock on the member row until the transaction ends.
+ * Removing the member or changing their role waits until then, so a check like "the new
+ * commander is a responder" stays true until the assignment commits.
+ */
+export async function findMembershipForShare(
+  tx: Executor,
+  workspaceId: string,
+  userId: string,
+) {
+  const [row] = await tx
+    .select({ role: members.role })
+    .from(members)
+    .where(
+      and(eq(members.workspaceId, workspaceId), eq(members.userId, userId)),
+    )
+    .for("share");
+  return row ? { role: row.role as MemberRole } : undefined;
+}
+
 export function listMembers(db: Executor, workspaceId: string) {
   return (
     db

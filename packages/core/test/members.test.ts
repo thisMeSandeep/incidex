@@ -8,14 +8,14 @@ import {
   acceptInvitation,
   getInvitationPreview,
   inviteMember,
-} from "../src/services/invitations";
+} from "../src/invitations/service";
 import {
   changeMemberRole,
   leaveWorkspace,
   listMembers,
   removeMember,
-} from "../src/services/members";
-import { getWorkspaceContext } from "../src/services/workspaces";
+} from "../src/members/service";
+import { getWorkspaceContext } from "../src/workspaces/service";
 import { lastInviteToken, makeUser, makeWorkspace } from "./helpers";
 
 /** A workspace with `ana` (admin) plus the given members, joined through real invites. */

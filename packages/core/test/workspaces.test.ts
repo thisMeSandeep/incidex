@@ -4,7 +4,7 @@ import {
   createWorkspace,
   getWorkspaceContext,
   listMyWorkspaces,
-} from "../src/services/workspaces";
+} from "../src/workspaces/service";
 import { makeUser, makeWorkspace } from "./helpers";
 
 describe("createWorkspace", () => {

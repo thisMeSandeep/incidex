@@ -1,0 +1,181 @@
+// Incident queries (CLAUDE.md rule 8): SQL only, no actor, no permission checks. Every
+// function filters by workspace_id.
+import { type Executor, incidents, users } from "@incidex/db";
+import type { IncidentStatus, Severity } from "@incidex/shared";
+import { and, desc, eq, inArray, type SQL, sql } from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
+import type { Cursor } from "./cursor";
+
+const commander = alias(users, "commander");
+const creator = alias(users, "creator");
+
+/** started_at as fixed-format UTC text with microseconds, for the page cursor. */
+const startedAtCursor = sql<string>`to_char(${incidents.startedAt} AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`;
+
+export async function insertIncident(
+  db: Executor,
+  values: {
+    workspaceId: string;
+    title: string;
+    description: string;
+    severity: Severity;
+    startedAt: Date;
+    createdByUserId: string;
+  },
+) {
+  const [row] = await db
+    .insert(incidents)
+    .values(values)
+    .returning({ id: incidents.id });
+  if (!row) throw new Error("insert into incidents returned no row");
+  return row;
+}
+
+/** One incident with the names the detail page shows. */
+export async function findIncident(
+  db: Executor,
+  workspaceId: string,
+  incidentId: string,
+) {
+  const [row] = await db
+    .select({
+      id: incidents.id,
+      title: incidents.title,
+      description: incidents.description,
+      severity: incidents.severity,
+      status: incidents.status,
+      commanderId: incidents.commanderId,
+      commanderName: commander.name,
+      createdByUserId: incidents.createdByUserId,
+      createdByName: creator.name,
+      startedAt: incidents.startedAt,
+      resolvedAt: incidents.resolvedAt,
+      createdAt: incidents.createdAt,
+      updatedAt: incidents.updatedAt,
+    })
+    .from(incidents)
+    .leftJoin(commander, eq(commander.id, incidents.commanderId))
+    .innerJoin(creator, eq(creator.id, incidents.createdByUserId))
+    .where(
+      and(eq(incidents.workspaceId, workspaceId), eq(incidents.id, incidentId)),
+    );
+  return row;
+}
+
+/**
+ * docs/06-data-model.md §5, query 2: one page of a workspace's incidents, newest first.
+ * Returns up to `limit` rows, each with its cursor.
+ */
+export function listIncidents(
+  db: Executor,
+  workspaceId: string,
+  filters: {
+    statuses?: IncidentStatus[];
+    severities?: Severity[];
+    search?: string;
+    after?: Cursor;
+    limit: number;
+  },
+) {
+  const conditions: SQL[] = [eq(incidents.workspaceId, workspaceId)];
+  if (filters.statuses?.length) {
+    conditions.push(inArray(incidents.status, filters.statuses));
+  }
+  if (filters.severities?.length) {
+    conditions.push(inArray(incidents.severity, filters.severities));
+  }
+  if (filters.search) {
+    // websearch_to_tsquery accepts anything people type and never raises a syntax error.
+    // A search of only stop words ("the", "a") parses to an empty query, which matches no
+    // row; numnode() = 0 detects that, and the search is ignored instead.
+    const query = sql`websearch_to_tsquery('english', ${filters.search})`;
+    conditions.push(
+      sql`(numnode(${query}) = 0 OR ${incidents.search} @@ ${query})`,
+    );
+  }
+  if (filters.after) {
+    // Row comparison: rows strictly after the cursor in (started_at DESC, id DESC) order.
+    conditions.push(
+      sql`(${incidents.startedAt}, ${incidents.id}) < (${filters.after.startedAt}::timestamptz, ${filters.after.id}::uuid)`,
+    );
+  }
+
+  return db
+    .select({
+      id: incidents.id,
+      title: incidents.title,
+      severity: incidents.severity,
+      status: incidents.status,
+      commanderId: incidents.commanderId,
+      commanderName: commander.name,
+      startedAt: incidents.startedAt,
+      resolvedAt: incidents.resolvedAt,
+      cursorStartedAt: startedAtCursor,
+    })
+    .from(incidents)
+    .leftJoin(commander, eq(commander.id, incidents.commanderId))
+    .where(and(...conditions))
+    .orderBy(desc(incidents.startedAt), desc(incidents.id))
+    .limit(filters.limit);
+}
+
+/**
+ * Changes only the fields given. Returns the id, or undefined if no incident matched.
+ *
+ * resolved_at follows status in the same statement, so the CHECK that ties them together
+ * always holds: set when the incident becomes resolved (and kept if it already was), cleared
+ * when it is reopened. GREATEST keeps it from landing before started_at, which may be up to
+ * a minute in the future (clock skew allowed at creation).
+ */
+export async function updateIncident(
+  db: Executor,
+  workspaceId: string,
+  incidentId: string,
+  changes: {
+    title?: string;
+    description?: string;
+    severity?: Severity;
+    status?: IncidentStatus;
+    commanderId?: string | null;
+  },
+) {
+  const { status, ...rest } = changes;
+  const [row] = await db
+    .update(incidents)
+    .set({
+      ...rest,
+      ...(status && {
+        status,
+        resolvedAt:
+          status === "resolved"
+            ? sql`CASE WHEN ${incidents.status} = 'resolved' THEN ${incidents.resolvedAt} ELSE GREATEST(now(), ${incidents.startedAt}) END`
+            : null,
+      }),
+      updatedAt: sql`now()`,
+    })
+    .where(
+      and(eq(incidents.workspaceId, workspaceId), eq(incidents.id, incidentId)),
+    )
+    .returning({ id: incidents.id });
+  return row?.id;
+}
+
+/**
+ * Removes a user as commander of every incident in the workspace (when they become a
+ * viewer, who may not command). Leaving the workspace does the same through the foreign key.
+ */
+export async function clearCommander(
+  db: Executor,
+  workspaceId: string,
+  userId: string,
+) {
+  await db
+    .update(incidents)
+    .set({ commanderId: null, updatedAt: sql`now()` })
+    .where(
+      and(
+        eq(incidents.workspaceId, workspaceId),
+        eq(incidents.commanderId, userId),
+      ),
+    );
+}

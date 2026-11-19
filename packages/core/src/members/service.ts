@@ -5,11 +5,11 @@ import {
   removeMemberSchema,
 } from "@incidex/shared";
 import { type Actor, assertCan } from "../actor";
-import * as membersData from "../data/members";
 import { getDb } from "../db";
 import { Conflict, Forbidden, NotFound } from "../errors";
-
-import { parse } from "./validate";
+import * as incidentsData from "../incidents/data";
+import { parse } from "../validate";
+import * as membersData from "./data";
 
 export async function listMembers(actor: Actor) {
   assertCan(actor, "members.read");
@@ -18,7 +18,8 @@ export async function listMembers(actor: Actor) {
 
 /**
  * Changes a member's role. The last admin cannot be demoted, even when two admins demote
- * each other at the same moment (see `guardAdmins`).
+ * each other at the same moment (see `guardAdmins`). A member demoted to viewer stops being
+ * commander of any incident.
  */
 export async function changeMemberRole(actor: Actor, input: unknown) {
   const { userId, role } = parse(changeMemberRoleSchema, input);
@@ -31,6 +32,10 @@ export async function changeMemberRole(actor: Actor, input: unknown) {
     });
     if (target.role !== role) {
       await membersData.updateMemberRole(tx, actor.workspaceId, userId, role);
+      // Viewers cannot command incidents (06-data-model.md §7.2), so they stop commanding.
+      if (role === "viewer") {
+        await incidentsData.clearCommander(tx, actor.workspaceId, userId);
+      }
     }
   });
 }

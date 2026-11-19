@@ -13,8 +13,13 @@ export interface Actor {
   role: MemberRole;
 }
 
-/** Role permissions, from docs/06-data-model.md §7.1. Step 1.5 adds incident actions. */
+/** Role permissions, from docs/06-data-model.md §7.1. Every cell is tested in actor.test.ts. */
 const PERMISSIONS = {
+  "incidents.read": ["admin", "responder", "viewer"],
+  // Create; edit title, description, severity, status.
+  "incidents.write": ["admin", "responder"],
+  // Assign or take the commander role.
+  "incidents.command": ["admin", "responder"],
   "members.read": ["admin", "responder", "viewer"],
   "members.manage": ["admin"], // invite, revoke invites, change roles, remove members
   "workspace.leave": ["admin", "responder", "viewer"],

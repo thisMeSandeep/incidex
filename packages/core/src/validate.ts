@@ -1,6 +1,6 @@
 import { firstFieldErrors } from "@incidex/shared";
 import type { z } from "zod";
-import { ValidationFailed } from "../errors";
+import { ValidationFailed } from "./errors";
 
 /** Parses service input with its shared schema (CLAUDE.md rule 3). */
 export function parse<T extends z.ZodType>(

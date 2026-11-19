@@ -1,12 +1,13 @@
 import { randomUUIDv7 } from "node:crypto";
-import { users } from "@incidex/db";
+import { members, users } from "@incidex/db";
+import type { MemberRole } from "@incidex/shared";
 import type { SessionUser } from "../src/auth";
 import { getDb } from "../src/db";
 import { devOutbox } from "../src/email/mailer";
 import {
   createWorkspace,
   getWorkspaceContext,
-} from "../src/services/workspaces";
+} from "../src/workspaces/service";
 
 /** A user row, as Better Auth would create it after sign-up and email confirmation. */
 export async function makeUser(
@@ -31,6 +32,23 @@ export async function makeWorkspace(admin: SessionUser) {
   const slug = `ws-${counter}-${randomUUIDv7().slice(-6)}`;
   await createWorkspace(admin, { name: `Workspace ${counter}`, slug });
   return getWorkspaceContext(admin, slug);
+}
+
+/**
+ * A new user who is already a member of the workspace with `role` (as if they had accepted
+ * an invite); returns their actor.
+ */
+export async function addMember(
+  workspace: { id: string; slug: string },
+  name: string,
+  role: MemberRole,
+) {
+  const user = await makeUser(name);
+  await getDb()
+    .insert(members)
+    .values({ workspaceId: workspace.id, userId: user.id, role });
+  const { actor } = await getWorkspaceContext(user, workspace.slug);
+  return { user, actor };
 }
 
 /** The token from the last invite email sent to `email` (dev outbox). */

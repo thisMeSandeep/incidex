@@ -1,11 +1,11 @@
 import { createWorkspaceSchema } from "@incidex/shared";
 import type { Actor } from "../actor";
 import type { SessionUser } from "../auth";
-import * as membersData from "../data/members";
-import * as workspacesData from "../data/workspaces";
 import { getDb } from "../db";
 import { Conflict, NotFound } from "../errors";
-import { parse } from "./validate";
+import * as membersData from "../members/data";
+import { parse } from "../validate";
+import * as workspacesData from "./data";
 
 /**
  * Creates a workspace and makes the user its first admin. User-level: there is no

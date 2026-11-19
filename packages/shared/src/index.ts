@@ -143,3 +143,114 @@ export const incidentStatusSchema = z.enum(INCIDENT_STATUSES, {
 });
 
 export type IncidentStatus = z.infer<typeof incidentStatusSchema>;
+
+export const INCIDENT_TITLE_MAX = 200;
+// Generous, since agents paste logs into descriptions, but bounded so one request cannot
+// store megabytes.
+export const INCIDENT_DESCRIPTION_MAX = 20_000;
+export const INCIDENT_PAGE_SIZE_MAX = 100;
+// Starting a little in the future is allowed, for clocks that disagree by a few seconds.
+const START_CLOCK_SKEW_MS = 60_000;
+
+/** "" (an empty form field) means "not given". */
+const blankToUndefined = (value: unknown) =>
+  value === "" || value === null ? undefined : value;
+
+const incidentTitleSchema = z
+  .string("Enter a title")
+  .trim()
+  .min(1, "Enter a title")
+  .max(
+    INCIDENT_TITLE_MAX,
+    `Title must be at most ${INCIDENT_TITLE_MAX} characters`,
+  );
+
+const incidentDescriptionSchema = z
+  .string()
+  .trim()
+  .max(
+    INCIDENT_DESCRIPTION_MAX,
+    `Description must be at most ${INCIDENT_DESCRIPTION_MAX} characters`,
+  );
+
+export const incidentIdSchema = z.object({
+  incidentId: z.uuid("Unknown incident"),
+});
+
+export type IncidentIdInput = z.infer<typeof incidentIdSchema>;
+
+export const createIncidentSchema = z.object({
+  title: incidentTitleSchema,
+  description: incidentDescriptionSchema.default(""),
+  severity: severitySchema,
+  // When it began, which can be before it was recorded. Not given: now. An ISO string (from
+  // agents and the browser) or a Date.
+  startedAt: z.preprocess(
+    blankToUndefined,
+    z.coerce
+      .date("Enter a valid start time")
+      .refine(
+        (d) => d.getTime() <= Date.now() + START_CLOCK_SKEW_MS,
+        "Start time can't be in the future",
+      )
+      .optional(),
+  ),
+});
+
+export type CreateIncidentInput = z.input<typeof createIncidentSchema>;
+
+/** Only the fields present are changed; the others keep their current value. */
+export const updateIncidentSchema = z
+  .object({
+    incidentId: z.uuid("Unknown incident"),
+    title: incidentTitleSchema.optional(),
+    description: incidentDescriptionSchema.optional(),
+    severity: severitySchema.optional(),
+    status: incidentStatusSchema.optional(),
+    // null (or "" from a form's "nobody" option) removes the commander.
+    commanderId: z.preprocess(
+      (v) => (v === "" ? null : v),
+      z.uuid("Unknown member").nullable().optional(),
+    ),
+  })
+  .refine(
+    ({ incidentId: _, ...changes }) =>
+      Object.values(changes).some((v) => v !== undefined),
+    "Nothing to change",
+  );
+
+export type UpdateIncidentInput = z.input<typeof updateIncidentSchema>;
+
+/** One value or several: `?status=a` and `?status=a&status=b` both work. */
+const oneOrMany = <T extends z.ZodType>(item: T) =>
+  z.preprocess(
+    (v) => (v === undefined || v === "" ? undefined : [v].flat()),
+    z.array(item).optional(),
+  );
+
+export const listIncidentsSchema = z.object({
+  status: oneOrMany(incidentStatusSchema),
+  severity: oneOrMany(severitySchema),
+  // Keyword search over title and description. Blank means no search.
+  q: z.preprocess(
+    blankToUndefined,
+    z
+      .string()
+      .trim()
+      .max(200, "Search must be at most 200 characters")
+      .optional(),
+  ),
+  // From the previous page's `nextCursor`.
+  cursor: z.preprocess(blankToUndefined, z.string().max(200).optional()),
+  limit: z.coerce
+    .number()
+    .int()
+    .min(1)
+    .max(
+      INCIDENT_PAGE_SIZE_MAX,
+      `limit must be at most ${INCIDENT_PAGE_SIZE_MAX}`,
+    )
+    .default(50),
+});
+
+export type ListIncidentsInput = z.input<typeof listIncidentsSchema>;
