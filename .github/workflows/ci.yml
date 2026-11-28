@@ -12,6 +12,7 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 # This workflow only reads the code, so its token gets read access only.
+# Deploying is a separate workflow (deploy.yml), run by hand while deploying is paused.
 permissions:
   contents: read
 

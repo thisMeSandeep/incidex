@@ -1,0 +1,100 @@
+name: Deploy
+
+# CD: deploys a commit to the VM. Setup: learning/deploy/LEARN.md.
+# "Run workflow" on the Actions page (workflow_dispatch) deploys the current main by hand.
+# Re-running an older Deploy run deploys that older commit again (going back to a release).
+#
+# Paused (2026-11-28): deploying is deferred, and the VM and its secrets do not exist yet, so
+# the automatic trigger is off (each green push would otherwise end in a red Deploy run).
+# To turn it back on, add this under `on:` — it starts when CI finishes on main, and the job's
+# `if:` below deploys only if CI passed, so a failing commit never reaches the VM:
+#
+#   workflow_run:
+#     workflows: [CI]
+#     types: [completed]
+#     branches: [main]
+on:
+  workflow_dispatch:
+
+# One deploy at a time, never cancelled half-way (it could stop between migrate and start).
+concurrency:
+  group: deploy
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  packages: write # push images to GitHub Container Registry
+
+env:
+  # The commit CI tested (workflow_run), or the current main (workflow_dispatch).
+  SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
+  IMAGE: ghcr.io/thismesandeep/incidex
+  VM: ${{ secrets.VM_USER }}@${{ secrets.VM_HOST }}
+
+jobs:
+  deploy:
+    name: Deploy to the VM
+    # workflow_run fires when CI finishes, passed or failed: deploy only a green push to main.
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push')
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ env.SHA }}
+          persist-credentials: false
+
+      # Tagged with the commit SHA, so every image says exactly which code it holds.
+      # GITHUB_TOKEN is created for this run and expires when it ends.
+      - name: Build and push the images
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          echo "$TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker build -f apps/web/Dockerfile -t "$IMAGE-web:$SHA" .
+          docker build -f packages/db/Dockerfile -t "$IMAGE-migrate:$SHA" .
+          docker push "$IMAGE-web:$SHA"
+          docker push "$IMAGE-migrate:$SHA"
+
+      # The VM's host key comes from a secret checked by hand once (not ssh-keyscan here,
+      # which would trust whatever machine answers at that address).
+      - name: Set up SSH
+        env:
+          SSH_KEY: ${{ secrets.VM_SSH_KEY }}
+          KNOWN_HOSTS: ${{ secrets.VM_KNOWN_HOSTS }}
+        run: |
+          mkdir -p ~/.ssh
+          echo "$SSH_KEY" > ~/.ssh/id_ed25519
+          chmod 600 ~/.ssh/id_ed25519
+          echo "$KNOWN_HOSTS" > ~/.ssh/known_hosts
+
+      # On the VM: record the new release in .env, pull it, migrate, start it and wait until
+      # its health check passes. Migrating first means the old code briefly runs on the new
+      # schema, so migrations must work with the previous release (CLAUDE.md).
+      - name: Deploy
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          scp docker-compose.prod.yml "$VM:incidex/docker-compose.yml"
+          echo "$TOKEN" | ssh "$VM" docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          ssh "$VM" bash -s -- "$SHA" <<'EOF'
+          set -euo pipefail
+          cd ~/incidex
+          sed -i "s/^IMAGE_TAG=.*/IMAGE_TAG=$1/" .env
+          docker compose pull web
+          docker compose run --rm migrate
+          docker compose up -d --wait web
+          docker image prune --all --force --filter "until=240h"
+          EOF
+
+      # The whole path a browser takes: DNS, firewall, Caddy and its certificate, the app.
+      - name: Check the site
+        env:
+          APP_HOST: ${{ vars.APP_HOST }}
+        run: |
+          curl --fail --silent --show-error --max-time 10 \
+            --retry 5 --retry-delay 5 --retry-all-errors \
+            "https://$APP_HOST/api/health"

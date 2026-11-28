@@ -1,0 +1,23 @@
+# What `docker build .` sends to the builder. Secrets first: a .env copied into any build
+# stage stays in that layer and in the build cache, even if the final image leaves it out.
+.env*
+**/.env*
+*.pem
+
+# Installed and built output: the image installs and builds its own.
+**/node_modules
+**/.next
+**/.turbo
+**/dist
+**/coverage
+**/*.tsbuildinfo
+
+# Not needed to build anything.
+.git
+.github
+.claude
+.agents
+docs
+learning
+docker-compose*.yml
+**/.DS_Store

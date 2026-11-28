@@ -16,6 +16,7 @@ export {
   Unavailable,
   ValidationFailed,
 } from "./errors";
+export { checkHealth, type Health } from "./health/service";
 export {
   createIncident,
   getIncident,

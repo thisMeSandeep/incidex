@@ -14,6 +14,7 @@ next-env.d.ts
 # env files (keep the example)
 .env*
 !.env.example
+!.env.production.example
 
 # logs
 *.log

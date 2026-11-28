@@ -6,28 +6,40 @@ import { z } from "zod";
 
 const databaseSchema = z.object({ DATABASE_URL: z.url() });
 
+/**
+ * An optional variable. Empty counts as unset: `NAME=` in a .env file and Docker Compose's
+ * `${NAME:-}` both pass "", which means "not configured", not "configured as nothing".
+ */
+function optional<T extends z.ZodType>(schema: T) {
+  return z.preprocess(
+    (value) => (value === "" ? undefined : value),
+    schema.optional(),
+  );
+}
+
 const authSchema = z.object({
   // Signs session cookies and encrypts OAuth tokens. Generate: openssl rand -base64 32
   BETTER_AUTH_SECRET: z.string().min(32),
   // The app's public origin, for example http://localhost:3000. Also used in email links.
   BETTER_AUTH_URL: z.url(),
   // GitHub login is turned on only when both are set.
-  GITHUB_CLIENT_ID: z.string().min(1).optional(),
-  GITHUB_CLIENT_SECRET: z.string().min(1).optional(),
+  GITHUB_CLIENT_ID: optional(z.string().min(1)),
+  GITHUB_CLIENT_SECRET: optional(z.string().min(1)),
 });
 
 const emailSchema = z.object({
   // Without these, emails are printed to the server console instead of sent (local dev).
-  RESEND_API_KEY: z.string().min(1).optional(),
+  RESEND_API_KEY: optional(z.string().min(1)),
   // A sender address on the domain verified in Resend: "invites@mail.example.com" or
   // "Incidex <invites@mail.example.com>". A bare domain is not an address.
-  EMAIL_FROM: z
-    .string()
-    .regex(
-      /^(?:[^<>]+<[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+>|[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+)$/,
-      'must be an address like invites@your-domain or "Incidex <invites@your-domain>"',
-    )
-    .optional(),
+  EMAIL_FROM: optional(
+    z
+      .string()
+      .regex(
+        /^(?:[^<>]+<[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+>|[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+)$/,
+        'must be an address like invites@your-domain or "Incidex <invites@your-domain>"',
+      ),
+  ),
 });
 
 function reader<T extends z.ZodType>(schema: T): () => z.output<T> {

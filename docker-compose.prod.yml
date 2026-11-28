@@ -1,0 +1,68 @@
+# Production stack. The Deploy workflow (.github/workflows/deploy.yml) copies this file to the VM as
+# ~/incidex/docker-compose.yml, next to ~/incidex/.env (see .env.production.example). So on
+# the VM, from ~/incidex: `docker compose ps`, `docker compose logs -f web`.
+# 127.0.0.1:3001. Never run `docker compose down -v` on the VM: -v deletes the database.
+name: incidex
+
+services:
+  web:
+    image: ghcr.io/thismesandeep/incidex-web:${IMAGE_TAG:?set IMAGE_TAG in .env}
+    restart: unless-stopped
+    init: true # a tiny PID 1 that passes on stop signals
+    ports:
+      # VM port 3001 → container port 3000, on 127.0.0.1 only: Caddy on the VM can connect,
+      # the internet cannot. Without "127.0.0.1:", Docker would also open 3001 on the public
+      # IP, ignoring ufw. Each app on the VM gets its own port (3001, 3002, ...).
+      - "127.0.0.1:3001:3000"
+    env_file: .env
+    environment:
+      DATABASE_URL: postgres://incidex:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@postgres:5432/incidex
+    depends_on:
+      postgres:
+        condition: service_healthy
+    # `docker compose up --wait` waits until this passes.
+    healthcheck:
+      # Quoted: unquoted, YAML would read the ": " in "? 0 : 1" as a key-value separator.
+      test:
+        [
+          "CMD",
+          "node",
+          "-e",
+          "fetch('http://127.0.0.1:3000/api/health').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))",
+        ]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 60s
+      start_interval: 2s
+
+  postgres:
+    image: pgvector/pgvector:0.8.7-pg17-bookworm
+    restart: unless-stopped
+    # No `ports`: only the containers in this file can reach it.
+    environment:
+      POSTGRES_USER: incidex
+      # Used only when the volume is first created; changing it later changes nothing.
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+      POSTGRES_DB: incidex
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U incidex -d incidex"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  # Runs once per deploy (`docker compose run --rm migrate`), then exits. The profile keeps
+  # `docker compose up` from starting it.
+  migrate:
+    image: ghcr.io/thismesandeep/incidex-migrate:${IMAGE_TAG:?set IMAGE_TAG in .env}
+    profiles: [tools]
+    environment:
+      DATABASE_URL: postgres://incidex:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@postgres:5432/incidex
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+volumes:
+  postgres-data:
