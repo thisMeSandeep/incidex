@@ -1,13 +1,17 @@
 // Incident queries (CLAUDE.md rule 8): SQL only, no actor, no permission checks. Every
 // function filters by workspace_id.
-import { type Executor, incidents, users } from "@incidex/db";
+import { agents, type Executor, incidents, users } from "@incidex/db";
 import type { IncidentStatus, Severity } from "@incidex/shared";
 import { and, desc, eq, inArray, type SQL, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
+import type { AuthorColumns } from "../actor";
 import type { Cursor } from "./cursor";
 
 const commander = alias(users, "commander");
-const creator = alias(users, "creator");
+// The author is a human or an agent (docs/06-data-model.md §4.5): one of these two joins
+// matches. Both are LEFT joins; an inner join would hide every row the other kind wrote.
+const creatorUser = alias(users, "creator_user");
+const creatorAgent = alias(agents, "creator_agent");
 
 /** started_at as fixed-format UTC text with microseconds, for the page cursor. */
 const startedAtCursor = sql<string>`to_char(${incidents.startedAt} AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`;
@@ -20,8 +24,7 @@ export async function insertIncident(
     description: string;
     severity: Severity;
     startedAt: Date;
-    createdByUserId: string;
-  },
+  } & AuthorColumns,
 ) {
   const [row] = await db
     .insert(incidents)
@@ -46,8 +49,11 @@ export async function findIncident(
       status: incidents.status,
       commanderId: incidents.commanderId,
       commanderName: commander.name,
-      createdByUserId: incidents.createdByUserId,
-      createdByName: creator.name,
+      createdByType: sql<
+        "human" | "agent"
+      >`CASE WHEN ${incidents.createdByAgentId} IS NULL THEN 'human' ELSE 'agent' END`,
+      createdById: sql<string>`coalesce(${incidents.createdByUserId}, ${incidents.createdByAgentId})`,
+      createdByName: sql<string>`coalesce(${creatorUser.name}, ${creatorAgent.name})`,
       startedAt: incidents.startedAt,
       resolvedAt: incidents.resolvedAt,
       createdAt: incidents.createdAt,
@@ -55,7 +61,14 @@ export async function findIncident(
     })
     .from(incidents)
     .leftJoin(commander, eq(commander.id, incidents.commanderId))
-    .innerJoin(creator, eq(creator.id, incidents.createdByUserId))
+    .leftJoin(creatorUser, eq(creatorUser.id, incidents.createdByUserId))
+    .leftJoin(
+      creatorAgent,
+      and(
+        eq(creatorAgent.workspaceId, incidents.workspaceId),
+        eq(creatorAgent.id, incidents.createdByAgentId),
+      ),
+    )
     .where(
       and(eq(incidents.workspaceId, workspaceId), eq(incidents.id, incidentId)),
     );

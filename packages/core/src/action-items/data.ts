@@ -2,6 +2,7 @@
 // function filters by workspace_id.
 import { actionItems, type Executor, users } from "@incidex/db";
 import { and, asc, eq, sql } from "drizzle-orm";
+import type { AuthorColumns } from "../actor";
 
 const columns = {
   id: actionItems.id,
@@ -24,8 +25,7 @@ export async function insertActionItem(
     title: string;
     ownerId: string | null;
     dueDate: string | null;
-    createdByUserId: string;
-  },
+  } & AuthorColumns,
 ) {
   const [row] = await db
     .insert(actionItems)

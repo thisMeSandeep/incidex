@@ -1,7 +1,8 @@
 import { randomUUIDv7 } from "node:crypto";
-import { members, users } from "@incidex/db";
+import { agents, members, users } from "@incidex/db";
 import type { MemberRole } from "@incidex/shared";
 import { and, eq } from "drizzle-orm";
+import type { Actor } from "../src/actor";
 import type { SessionUser } from "../src/auth";
 import { getDb } from "../src/db";
 import { devOutbox } from "../src/email/mailer";
@@ -50,6 +51,30 @@ export async function addMember(
     .values({ workspaceId: workspace.id, userId: user.id, role });
   const { actor } = await getWorkspaceContext(user, workspace.slug);
   return { user, actor };
+}
+
+/**
+ * An agent in the workspace and its actor. Inserted directly: agents are created through
+ * `core` from step 3.2 (token script) and 7.3 (management page). `role` stands in for the
+ * token scope (3.2 maps read → viewer, read_write → responder).
+ */
+export async function makeAgent(
+  workspace: { id: string },
+  createdByUserId: string,
+  name = `Agent ${randomUUIDv7().slice(-6)}`,
+  role: MemberRole = "responder",
+) {
+  const agent = { id: randomUUIDv7(), workspaceId: workspace.id, name };
+  await getDb()
+    .insert(agents)
+    .values({ ...agent, createdByUserId });
+  const actor: Actor = {
+    type: "agent",
+    id: agent.id,
+    workspaceId: workspace.id,
+    role,
+  };
+  return { agent, actor };
 }
 
 /** The token from the last invite email sent to `email` (dev outbox). */

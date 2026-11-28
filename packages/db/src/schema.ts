@@ -1,4 +1,4 @@
-// The phase 1 schema. Every table, column and index here is explained in docs/06-data-model.md.
+// The schema (phase 1, plus agents and authors from step 2.1). Every table, column and index here is explained in docs/06-data-model.md.
 import { randomUUIDv7 } from "node:crypto";
 import { INCIDENT_STATUSES, SEVERITIES } from "@incidex/shared";
 import { type SQL, sql } from "drizzle-orm";
@@ -188,6 +188,38 @@ export const invitations = pgTable(
   ],
 );
 
+/**
+ * A coding agent that works in one workspace (step 2.1). Not a user and not a member: an admin
+ * creates it and names it (3.2 script, 7.3 page), and it authenticates with a token (3.2).
+ * Rows it writes point at it through created_by_agent_id (docs/06-data-model.md §4.4).
+ */
+export const agents = pgTable(
+  "agents",
+  {
+    id: id(),
+    workspaceId: uuid("workspace_id")
+      .notNull()
+      .references(() => workspaces.id, { onDelete: "cascade" }),
+    // Given by the admin, never by the agent itself; shown as author, in presence and audit.
+    name: text("name").notNull(),
+    // The admin who set it up. No cascade, like incident authors.
+    createdByUserId: uuid("created_by_user_id")
+      .notNull()
+      .references(() => users.id),
+    createdAt: timestamps.createdAt,
+  },
+  (t) => [
+    // Adds no rule (id is already unique); it is the target of the composite author keys.
+    unique("agents_workspace_id_id_key").on(t.workspaceId, t.id),
+    // "Claude Code" and "claude code" cannot both exist in one workspace.
+    uniqueIndex("agents_workspace_name_key").on(
+      t.workspaceId,
+      sql`lower(${t.name})`,
+    ),
+    check("agents_name_check", sql`char_length(${t.name}) BETWEEN 1 AND 100`),
+  ],
+);
+
 // --- Ours ----------------------------------------------------------------------------------
 
 export const incidents = pgTable(
@@ -202,9 +234,9 @@ export const incidents = pgTable(
     severity: incidentSeverity("severity").notNull(),
     status: incidentStatus("status").notNull().default("investigating"),
     commanderId: uuid("commander_id"),
-    createdByUserId: uuid("created_by_user_id")
-      .notNull()
-      .references(() => users.id),
+    // The author: a human or an agent, exactly one of the two (incidents_one_author).
+    createdByUserId: uuid("created_by_user_id").references(() => users.id),
+    createdByAgentId: uuid("created_by_agent_id"),
     startedAt: timestamp("started_at", { withTimezone: true }).notNull(),
     resolvedAt: timestamp("resolved_at", { withTimezone: true }),
     ...timestamps,
@@ -223,6 +255,17 @@ export const incidents = pgTable(
       columns: [t.workspaceId, t.commanderId],
       foreignColumns: [members.workspaceId, members.userId],
     }).onDelete("set null"),
+    // The agent author belongs to the incident's workspace. NO ACTION (not RESTRICT): an
+    // agent with history cannot be deleted alone, but deleting the workspace removes both.
+    foreignKey({
+      name: "incidents_created_by_agent_fkey",
+      columns: [t.workspaceId, t.createdByAgentId],
+      foreignColumns: [agents.workspaceId, agents.id],
+    }),
+    check(
+      "incidents_one_author",
+      sql`num_nonnulls(${t.createdByUserId}, ${t.createdByAgentId}) = 1`,
+    ),
     check(
       "incidents_title_check",
       sql`char_length(${t.title}) BETWEEN 1 AND 200`,
@@ -257,9 +300,9 @@ export const actionItems = pgTable(
     ownerId: uuid("owner_id"),
     dueDate: date("due_date"),
     doneAt: timestamp("done_at", { withTimezone: true }),
-    createdByUserId: uuid("created_by_user_id")
-      .notNull()
-      .references(() => users.id),
+    // The author: a human or an agent, exactly one of the two (action_items_one_author).
+    createdByUserId: uuid("created_by_user_id").references(() => users.id),
+    createdByAgentId: uuid("created_by_agent_id"),
     ...timestamps,
   },
   (t) => [
@@ -274,6 +317,15 @@ export const actionItems = pgTable(
       columns: [t.workspaceId, t.ownerId],
       foreignColumns: [members.workspaceId, members.userId],
     }).onDelete("set null"),
+    foreignKey({
+      name: "action_items_created_by_agent_fkey",
+      columns: [t.workspaceId, t.createdByAgentId],
+      foreignColumns: [agents.workspaceId, agents.id],
+    }),
+    check(
+      "action_items_one_author",
+      sql`num_nonnulls(${t.createdByUserId}, ${t.createdByAgentId}) = 1`,
+    ),
     check(
       "action_items_title_check",
       sql`char_length(${t.title}) BETWEEN 1 AND 200`,

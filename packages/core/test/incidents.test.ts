@@ -14,6 +14,7 @@ import { changeMemberRole, removeMember } from "../src/members/service";
 import {
   addMember,
   holdDemotion,
+  makeAgent,
   makeUser,
   makeWorkspace,
   stillPendingAfter,
@@ -61,7 +62,8 @@ describe("createIncident", () => {
       status: "investigating",
       commanderId: null,
       resolvedAt: null,
-      createdByUserId: responderUser.id,
+      createdByType: "human",
+      createdById: responderUser.id,
       createdByName: "Responder",
     });
     expect(created.startedAt.getTime()).toBeGreaterThanOrEqual(before - 1000);
@@ -141,10 +143,43 @@ describe("createIncident", () => {
     expect(created.startedAt).toBeInstanceOf(Date);
   });
 
-  it("an agent actor is refused until agents can be authors (step 2.1)", async () => {
-    const { responder } = await team();
-    const agent: Actor = { ...responder, type: "agent" };
-    await expect(createIncident(agent, incident())).rejects.toBeInstanceOf(
+  it("an agent opens an incident; people see it, with the agent as author", async () => {
+    const { workspace, admin, viewer } = await team();
+    const { agent, actor } = await makeAgent(
+      workspace,
+      admin.id,
+      "Claude Code",
+    );
+
+    const created = await createIncident(actor, incident());
+    expect(created).toMatchObject({
+      createdByType: "agent",
+      createdById: agent.id,
+      createdByName: "Claude Code",
+    });
+
+    // Read by a human, in the list and on its own (an inner join on users would hide it).
+    expect(await getIncident(viewer, { incidentId: created.id })).toMatchObject(
+      { createdByType: "agent", createdByName: "Claude Code" },
+    );
+    const { items } = await listIncidents(viewer);
+    expect(items.map((i) => i.id)).toContain(created.id);
+
+    // Exactly one author column is set.
+    const [row] = await getDb()
+      .select({
+        userId: incidents.createdByUserId,
+        agentId: incidents.createdByAgentId,
+      })
+      .from(incidents)
+      .where(sql`${incidents.id} = ${created.id}`);
+    expect(row).toEqual({ userId: null, agentId: agent.id });
+  });
+
+  it("an agent whose scope maps to viewer cannot open one", async () => {
+    const { workspace, admin } = await team();
+    const { actor } = await makeAgent(workspace, admin.id, "Reader", "viewer");
+    await expect(createIncident(actor, incident())).rejects.toBeInstanceOf(
       Forbidden,
     );
   });
@@ -474,6 +509,20 @@ describe("incident commander", () => {
     expect(
       (await getIncident(responder, { incidentId: id })).commanderId,
     ).toBeNull();
+  });
+
+  it("cannot be an agent: agents are not members, whoever assigns them", async () => {
+    const { workspace, admin, responder } = await team();
+    const { actor: agent } = await makeAgent(workspace, admin.id);
+    const { id } = await createIncident(responder, incident());
+
+    for (const caller of [responder, agent]) {
+      expect(
+        await fieldErrors(
+          updateIncident(caller, { incidentId: id, commanderId: agent.id }),
+        ),
+      ).toHaveProperty("commanderId");
+    }
   });
 
   it("is cleared when they leave the workspace or are demoted to viewer", async () => {

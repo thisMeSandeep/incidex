@@ -81,7 +81,12 @@ async function Incident({
             </>
           )}
           <dt className="text-zinc-500">Opened by</dt>
-          <dd>{incident.createdByName}</dd>
+          <dd>
+            {incident.createdByName}
+            {incident.createdByType === "agent" && (
+              <span className="text-zinc-500"> (agent)</span>
+            )}
+          </dd>
           {!canWrite && (
             <>
               <dt className="text-zinc-500">Severity</dt>

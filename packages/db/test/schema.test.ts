@@ -6,6 +6,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createDb } from "../src/client";
 import {
   actionItems,
+  agents,
   incidents,
   members,
   users,
@@ -132,6 +133,135 @@ describe("removing a member", () => {
       .where(eq(actionItems.incidentId, incidentId));
     expect(incident).toMatchObject({ workspaceId: acme, commanderId: null });
     expect(item).toMatchObject({ workspaceId: acme, ownerId: null });
+  });
+});
+
+describe("authors: a human or an agent (step 2.1)", () => {
+  const acmeAgent = randomUUIDv7();
+  const betaAgent = randomUUIDv7();
+
+  beforeAll(async () => {
+    await db.insert(agents).values([
+      {
+        id: acmeAgent,
+        workspaceId: acme,
+        name: "Claude Code",
+        createdByUserId: ana,
+      },
+      {
+        id: betaAgent,
+        workspaceId: beta,
+        name: "Claude Code",
+        createdByUserId: bo,
+      },
+    ]);
+  });
+
+  it("accepts an agent author from the same workspace", async () => {
+    await db
+      .insert(incidents)
+      .values(
+        newIncident({ createdByUserId: null, createdByAgentId: acmeAgent }),
+      );
+  });
+
+  it("rejects a row with both authors or with none", async () => {
+    expect(
+      await violated(
+        db
+          .insert(incidents)
+          .values(newIncident({ createdByAgentId: acmeAgent })),
+      ),
+    ).toBe("incidents_one_author");
+    expect(
+      await violated(
+        db.insert(incidents).values(newIncident({ createdByUserId: null })),
+      ),
+    ).toBe("incidents_one_author");
+    expect(
+      await violated(
+        db.insert(actionItems).values({
+          workspaceId: acme,
+          incidentId,
+          title: "x",
+          createdByUserId: null,
+        }),
+      ),
+    ).toBe("action_items_one_author");
+  });
+
+  it("rejects an agent author from another workspace", async () => {
+    expect(
+      await violated(
+        db
+          .insert(incidents)
+          .values(
+            newIncident({ createdByUserId: null, createdByAgentId: betaAgent }),
+          ),
+      ),
+    ).toBe("incidents_created_by_agent_fkey");
+    expect(
+      await violated(
+        db.insert(actionItems).values({
+          workspaceId: acme,
+          incidentId,
+          title: "x",
+          createdByAgentId: betaAgent,
+        }),
+      ),
+    ).toBe("action_items_created_by_agent_fkey");
+  });
+
+  it("agent names are unique per workspace, ignoring case, and 1 to 100 characters", async () => {
+    const agent = (name: string) => ({
+      workspaceId: acme,
+      name,
+      createdByUserId: ana,
+    });
+    expect(await violated(db.insert(agents).values(agent("claude code")))).toBe(
+      "agents_workspace_name_key",
+    );
+    // (The same name in another workspace was inserted in beforeAll.)
+    expect(await violated(db.insert(agents).values(agent("")))).toBe(
+      "agents_name_check",
+    );
+    expect(
+      await violated(db.insert(agents).values(agent("x".repeat(101)))),
+    ).toBe("agents_name_check");
+  });
+
+  it("an agent with history cannot be deleted on its own", async () => {
+    expect(
+      await violated(db.delete(agents).where(eq(agents.id, acmeAgent))),
+    ).toBe("incidents_created_by_agent_fkey");
+  });
+
+  it("deleting a workspace removes its agents and their incidents together", async () => {
+    const gamma = randomUUIDv7();
+    const gammaAgent = randomUUIDv7();
+    await db
+      .insert(workspaces)
+      .values({ id: gamma, name: "Gamma", slug: "gamma" });
+    await db.insert(agents).values({
+      id: gammaAgent,
+      workspaceId: gamma,
+      name: "Bot",
+      createdByUserId: ana,
+    });
+    await db.insert(incidents).values(
+      newIncident({
+        workspaceId: gamma,
+        createdByUserId: null,
+        createdByAgentId: gammaAgent,
+      }),
+    );
+
+    // NO ACTION is checked at the end of the statement, after the cascade removed the
+    // incident too; RESTRICT would refuse this delete.
+    await db.delete(workspaces).where(eq(workspaces.id, gamma));
+    expect(
+      await db.select().from(agents).where(eq(agents.workspaceId, gamma)),
+    ).toEqual([]);
   });
 });
 

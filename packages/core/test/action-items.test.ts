@@ -6,13 +6,13 @@ import {
   setActionItemDone,
   updateActionItem,
 } from "../src/action-items/service";
-import type { Actor } from "../src/actor";
 import { Forbidden, NotFound, ValidationFailed } from "../src/errors";
 import { createIncident, updateIncident } from "../src/incidents/service";
 import { changeMemberRole, removeMember } from "../src/members/service";
 import {
   addMember,
   holdDemotion,
+  makeAgent,
   makeUser,
   makeWorkspace,
   stillPendingAfter,
@@ -93,15 +93,37 @@ describe("creating action items", () => {
     ).resolves.toMatchObject({ title: "Add a runbook" });
   });
 
-  it("refuses viewers and agents", async () => {
-    const { viewer, responder, incidentId } = await setup();
+  it("refuses viewers", async () => {
+    const { viewer, incidentId } = await setup();
     await expect(
       createActionItem(viewer, { incidentId, title: "x" }),
     ).rejects.toBeInstanceOf(Forbidden);
-    const agent: Actor = { ...responder, type: "agent" };
+  });
+
+  it("an agent adds one for a person; an agent cannot own one", async () => {
+    const { workspace, admin, responder, incidentId } = await setup();
+    const { actor: agent } = await makeAgent(workspace, admin.id);
+
     await expect(
-      createActionItem(agent, { incidentId, title: "x" }),
-    ).rejects.toBeInstanceOf(Forbidden);
+      createActionItem(agent, {
+        incidentId,
+        title: "Add a disk alert",
+        ownerId: responder.id,
+      }),
+    ).resolves.toMatchObject({
+      title: "Add a disk alert",
+      ownerId: responder.id,
+    });
+
+    expect(
+      await fieldErrors(
+        createActionItem(responder, {
+          incidentId,
+          title: "x",
+          ownerId: agent.id,
+        }),
+      ),
+    ).toHaveProperty("ownerId");
   });
 
   it("another workspace's incident, or an unknown one, is NotFound", async () => {

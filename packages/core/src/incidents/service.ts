@@ -4,9 +4,9 @@ import {
   listIncidentsSchema,
   updateIncidentSchema,
 } from "@incidex/shared";
-import { type Actor, assertCan } from "../actor";
+import { type Actor, assertCan, authorColumns } from "../actor";
 import { getDb } from "../db";
-import { Forbidden, NotFound } from "../errors";
+import { NotFound } from "../errors";
 import { lockAssignee } from "../members/service";
 import { parse } from "../validate";
 import { decodeCursor, encodeCursor } from "./cursor";
@@ -16,10 +16,6 @@ import * as incidentsData from "./data";
 export async function createIncident(actor: Actor, input: unknown) {
   const data = parse(createIncidentSchema, input);
   assertCan(actor, "incidents.write");
-  // created_by_user_id points at users. Agents get their own author column in step 2.1.
-  if (actor.type !== "human") {
-    throw new Forbidden("Only people can open incidents for now.");
-  }
 
   const db = getDb();
   const { id } = await incidentsData.insertIncident(db, {
@@ -28,7 +24,7 @@ export async function createIncident(actor: Actor, input: unknown) {
     description: data.description,
     severity: data.severity,
     startedAt: data.startedAt ?? new Date(),
-    createdByUserId: actor.id,
+    ...authorColumns(actor),
   });
   return mustFind(actor, id);
 }

@@ -1,8 +1,15 @@
-// Fills the dev database with one workspace, three people and a few incidents.
+// Fills the dev database with one workspace, three people, one agent and a few incidents.
 // Fixed IDs and ON CONFLICT DO NOTHING make it safe to run more than once.
 import { createDb } from "./client";
 import { loadRootEnv, requireEnv } from "./env";
-import { actionItems, incidents, members, users, workspaces } from "./schema";
+import {
+  actionItems,
+  agents,
+  incidents,
+  members,
+  users,
+  workspaces,
+} from "./schema";
 
 loadRootEnv();
 const { db, pool } = createDb(requireEnv("DATABASE_URL"), { max: 1 });
@@ -13,6 +20,7 @@ const ws = "019a0000-0000-7000-8000-000000000001";
 const ana = "019a0000-0000-7000-8000-0000000000a1";
 const bo = "019a0000-0000-7000-8000-0000000000b1";
 const cy = "019a0000-0000-7000-8000-0000000000c1";
+const claude = "019a0000-0000-7000-8000-0000000000d1"; // an agent, not a user
 
 await db.transaction(async (tx) => {
   await tx
@@ -34,6 +42,16 @@ await db.transaction(async (tx) => {
       { workspaceId: ws, userId: bo, role: "responder" },
       { workspaceId: ws, userId: cy, role: "viewer" },
     ])
+    .onConflictDoNothing();
+  // Inserted directly here; from step 3.2 agents are created through core with a token.
+  await tx
+    .insert(agents)
+    .values({
+      id: claude,
+      workspaceId: ws,
+      name: "Claude Code (demo)",
+      createdByUserId: ana,
+    })
     .onConflictDoNothing();
   await tx
     .insert(incidents)
@@ -72,6 +90,16 @@ await db.transaction(async (tx) => {
         startedAt: hoursAgo(30),
         resolvedAt: hoursAgo(28),
       },
+      {
+        id: "019a0000-0000-7000-8000-00000000f004",
+        workspaceId: ws,
+        title: "Nightly export job fails with ENOSPC",
+        description: "Found by the agent while running the test suite.",
+        severity: "SEV4",
+        status: "investigating",
+        createdByAgentId: claude,
+        startedAt: hoursAgo(1),
+      },
     ])
     .onConflictDoNothing();
   await tx
@@ -101,5 +129,5 @@ await db.transaction(async (tx) => {
 
 await pool.end();
 console.log(
-  "Seeded workspace 'acme' with 3 members, 3 incidents, 2 action items.",
+  "Seeded workspace 'acme' with 3 members, 1 agent, 4 incidents, 2 action items.",
 );

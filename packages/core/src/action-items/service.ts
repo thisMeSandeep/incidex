@@ -5,9 +5,9 @@ import {
   setActionItemDoneSchema,
   updateActionItemSchema,
 } from "@incidex/shared";
-import { type Actor, assertCan } from "../actor";
+import { type Actor, assertCan, authorColumns } from "../actor";
 import { getDb } from "../db";
-import { Forbidden, NotFound } from "../errors";
+import { NotFound } from "../errors";
 import * as incidentsData from "../incidents/data";
 import { lockAssignee } from "../members/service";
 import { parse } from "../validate";
@@ -39,10 +39,6 @@ export async function createActionItem(actor: Actor, input: unknown) {
     input,
   );
   assertCan(actor, "actionItems.write");
-  // created_by_user_id points at users. Agents get their own author column in step 2.1.
-  if (actor.type !== "human") {
-    throw new Forbidden("Only people can add action items for now.");
-  }
 
   const id = await getDb().transaction(async (tx) => {
     if (
@@ -57,7 +53,7 @@ export async function createActionItem(actor: Actor, input: unknown) {
       title,
       ownerId: ownerId ?? null,
       dueDate: dueDate ?? null,
-      createdByUserId: actor.id,
+      ...authorColumns(actor),
     });
     return row.id;
   });
