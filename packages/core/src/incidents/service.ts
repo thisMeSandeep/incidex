@@ -8,9 +8,11 @@ import { type Actor, assertCan, authorColumns } from "../actor";
 import { getDb } from "../db";
 import { NotFound } from "../errors";
 import { lockAssignee } from "../members/service";
+import * as timelineData from "../timeline-events/data";
 import { parse } from "../validate";
 import { decodeCursor, encodeCursor } from "./cursor";
 import * as incidentsData from "./data";
+import { assertStatusChange } from "./status";
 
 /** Opens an incident. It starts as `investigating`, with no commander. */
 export async function createIncident(actor: Actor, input: unknown) {
@@ -76,8 +78,9 @@ export async function listIncidents(actor: Actor, input: unknown = {}) {
  * fields at the same time never overwrite each other. On the same field, the later save
  * wins (decided in step 1.5; revisit with live updates in phase 4).
  *
- * Status changes are not restricted yet: any status can follow any other. Step 2.3 adds
- * the allowed transitions.
+ * A status change must be an allowed move from the status in the database (status.ts), and
+ * is written to the timeline in the same transaction, so it records who changed it and when
+ * (decided in step 2.3). The whole call is refused if the move is not allowed.
  */
 export async function updateIncident(actor: Actor, input: unknown) {
   const { incidentId, commanderId, ...fields } = parse(
@@ -89,9 +92,24 @@ export async function updateIncident(actor: Actor, input: unknown) {
   if (commanderId !== undefined) assertCan(actor, "incidents.command");
 
   await getDb().transaction(async (tx) => {
+    // Lock order: the member row (lockAssignee), then the incident row. A demotion locks in
+    // the same order (members, then incidents), so the two can never deadlock.
     if (commanderId) {
       await lockAssignee(tx, actor.workspaceId, commanderId, "commanderId");
     }
+
+    let statusChange: { from: string; to: string } | undefined;
+    if (fields.status !== undefined) {
+      const from = await incidentsData.lockIncidentStatus(
+        tx,
+        actor.workspaceId,
+        incidentId,
+      );
+      if (!from) throw new NotFound("Incident");
+      assertStatusChange(actor, from, fields.status);
+      if (from !== fields.status) statusChange = { from, to: fields.status };
+    }
+
     const updated = await incidentsData.updateIncident(
       tx,
       actor.workspaceId,
@@ -99,6 +117,17 @@ export async function updateIncident(actor: Actor, input: unknown) {
       { ...fields, commanderId },
     );
     if (!updated) throw new NotFound("Incident");
+
+    if (statusChange) {
+      await timelineData.insertTimelineEvent(tx, {
+        workspaceId: actor.workspaceId,
+        incidentId,
+        occurredAt: new Date(),
+        eventType: "action",
+        body: `Status changed from ${statusChange.from} to ${statusChange.to}.`,
+        ...authorColumns(actor),
+      });
+    }
   });
 
   return mustFind(actor, incidentId);

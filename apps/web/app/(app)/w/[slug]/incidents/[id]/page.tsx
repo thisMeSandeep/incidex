@@ -7,7 +7,7 @@ import {
   listTimelineEvents,
   NotFound,
 } from "@incidex/core";
-import { INCIDENT_STATUSES, SEVERITIES } from "@incidex/shared";
+import { SEVERITIES, statusChoices } from "@incidex/shared";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
@@ -124,7 +124,14 @@ async function Incident({
                 name="status"
                 label="Status"
                 value={incident.status}
-                options={INCIDENT_STATUSES.map((s) => ({ value: s, label: s }))}
+                // Only the moves allowed from the current status; core checks again.
+                options={statusChoices(incident.status).map((s) => ({
+                  value: s,
+                  label:
+                    incident.status === "resolved" && s === "investigating"
+                      ? "investigating (reopen)"
+                      : s,
+                }))}
               />
               <FieldSelect
                 key={`severity-${incident.severity}`}

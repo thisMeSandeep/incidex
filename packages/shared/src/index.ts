@@ -144,6 +144,30 @@ export const incidentStatusSchema = z.enum(INCIDENT_STATUSES, {
 
 export type IncidentStatus = z.infer<typeof incidentStatusSchema>;
 
+/**
+ * The status moves people with write access may make (docs/06-data-model.md §3.1, step 2.3).
+ * Free between the open statuses (forward, skipping, or back after a wrong guess); any open
+ * status can be resolved; a resolved incident can only be reopened as `investigating`.
+ * Staying on the same status is always fine (a no-op). Data only: `core` enforces it, with
+ * extra limits for agents.
+ */
+export const STATUS_TRANSITIONS: Record<
+  IncidentStatus,
+  readonly IncidentStatus[]
+> = {
+  investigating: ["identified", "mitigated", "resolved"],
+  identified: ["investigating", "mitigated", "resolved"],
+  mitigated: ["investigating", "identified", "resolved"],
+  resolved: ["investigating"],
+};
+
+/** The current status and the ones it may move to, in lifecycle order (for a status picker). */
+export function statusChoices(from: IncidentStatus): IncidentStatus[] {
+  return INCIDENT_STATUSES.filter(
+    (s) => s === from || STATUS_TRANSITIONS[from].includes(s),
+  );
+}
+
 export const INCIDENT_TITLE_MAX = 200;
 // Generous, since agents paste logs into descriptions, but bounded so one request cannot
 // store megabytes.

@@ -1,6 +1,6 @@
 "use server";
 
-import { createIncident, updateIncident } from "@incidex/core";
+import { Conflict, createIncident, updateIncident } from "@incidex/core";
 import { refresh } from "next/cache";
 import { redirect } from "next/navigation";
 import {
@@ -60,6 +60,9 @@ export async function updateIncidentAction(
       ...changes,
     });
   } catch (error) {
+    // The incident changed since the page loaded (e.g. someone resolved it): reload the page
+    // so it shows the current status and the moves allowed from it.
+    if (error instanceof Conflict) refresh();
     return { ...toActionState(error), values: formValues(formData) };
   }
   refresh();

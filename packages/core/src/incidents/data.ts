@@ -190,6 +190,26 @@ export async function clearCommander(
     );
 }
 
+/**
+ * The incident's current status, with the row locked until the transaction ends (FOR
+ * UPDATE), so a status change running at the same moment waits and then sees this one's
+ * result. Undefined if no incident matched.
+ */
+export async function lockIncidentStatus(
+  db: Executor,
+  workspaceId: string,
+  incidentId: string,
+) {
+  const [row] = await db
+    .select({ status: incidents.status })
+    .from(incidents)
+    .where(
+      and(eq(incidents.workspaceId, workspaceId), eq(incidents.id, incidentId)),
+    )
+    .for("update");
+  return row?.status;
+}
+
 /** Whether the incident exists in this workspace (before adding things to it). */
 export async function incidentExists(
   db: Executor,
