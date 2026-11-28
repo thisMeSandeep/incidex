@@ -29,6 +29,45 @@ export function authorColumns(actor: Actor) {
 
 export type AuthorColumns = ReturnType<typeof authorColumns>;
 
+/** The last-editor columns for a row this actor edits (`*_one_editor`). */
+export function editorColumns(actor: Actor) {
+  return actor.type === "human"
+    ? { updatedByUserId: actor.id, updatedByAgentId: null }
+    : { updatedByUserId: null, updatedByAgentId: actor.id };
+}
+
+export type EditorColumns = ReturnType<typeof editorColumns>;
+
+// --- Rules for agents that the role matrix cannot express (docs/06-data-model.md §7.2) ----
+
+/**
+ * Agents never delete (02-features.md, P2). People can, so a wrong agent entry can still be
+ * removed by a responder.
+ */
+export function assertMayDelete(actor: Actor, what: string): void {
+  if (actor.type === "agent") {
+    throw new Forbidden(
+      `Agents can't delete ${what}. Edit your own entry instead, or ask a person to delete it.`,
+    );
+  }
+}
+
+/**
+ * An agent edits only what it wrote. Changing a person's (or another agent's) text needs a
+ * human decision, which the approval queue brings in step 7.1. People may edit any row.
+ */
+export function assertMayEdit(
+  actor: Actor,
+  row: { createdByAgentId: string | null },
+  what: string,
+): void {
+  if (actor.type === "agent" && row.createdByAgentId !== actor.id) {
+    throw new Forbidden(
+      `An agent can only edit ${what} it wrote. Add a new one instead.`,
+    );
+  }
+}
+
 /** Role permissions, from docs/06-data-model.md §7.1. Every cell is tested in actor.test.ts. */
 const PERMISSIONS = {
   "incidents.read": ["admin", "responder", "viewer"],
@@ -38,6 +77,10 @@ const PERMISSIONS = {
   "incidents.command": ["admin", "responder"],
   // Create, edit, complete, delete action items (reading them is incidents.read).
   "actionItems.write": ["admin", "responder"],
+  // Add, edit, delete timeline events and findings (reading them is incidents.read). Agents
+  // have extra limits on top (assertMayEdit, assertMayDelete).
+  "timelineEvents.write": ["admin", "responder"],
+  "findings.write": ["admin", "responder"],
   "members.read": ["admin", "responder", "viewer"],
   "members.manage": ["admin"], // invite, revoke invites, change roles, remove members
   "workspace.leave": ["admin", "responder", "viewer"],

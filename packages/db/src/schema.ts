@@ -1,8 +1,16 @@
-// The schema (phase 1, plus agents and authors from step 2.1). Every table, column and index here is explained in docs/06-data-model.md.
+// The schema: phase 1, agents and authors (step 2.1), timeline events and findings (2.2).
+// Every table, column and index here is explained in docs/06-data-model.md.
 import { randomUUIDv7 } from "node:crypto";
-import { INCIDENT_STATUSES, SEVERITIES } from "@incidex/shared";
+import {
+  FINDING_CONFIDENCES,
+  FINDING_KINDS,
+  INCIDENT_STATUSES,
+  SEVERITIES,
+  TIMELINE_EVENT_TYPES,
+} from "@incidex/shared";
 import { type SQL, sql } from "drizzle-orm";
 import {
+  type AnyPgColumn,
   boolean,
   check,
   customType,
@@ -39,6 +47,74 @@ const tsvector = customType<{ data: string }>({ dataType: () => "tsvector" });
 // Enum values come from @incidex/shared, so the database, the Zod schemas and the UI share one list.
 export const incidentStatus = pgEnum("incident_status", INCIDENT_STATUSES);
 export const incidentSeverity = pgEnum("incident_severity", SEVERITIES);
+export const timelineEventType = pgEnum(
+  "timeline_event_type",
+  TIMELINE_EVENT_TYPES,
+);
+export const findingKind = pgEnum("finding_kind", FINDING_KINDS);
+export const findingConfidence = pgEnum(
+  "finding_confidence",
+  FINDING_CONFIDENCES,
+);
+
+// --- Authors and editors: a human or an agent (docs/06-data-model.md §4.5) ------------------
+// Two nullable keys, one per kind of writer. The agent key includes workspace_id, so a row can
+// only name an agent of its own workspace. NO ACTION (not RESTRICT): an agent with history
+// cannot be deleted alone, but deleting its workspace removes the agent and its rows together.
+
+/** Who wrote the row: exactly one is set (`<table>_one_author`). */
+const authorColumns = () => ({
+  createdByUserId: uuid("created_by_user_id").references(() => users.id),
+  createdByAgentId: uuid("created_by_agent_id"),
+});
+
+/** Who last edited the row: none until the first edit, then exactly one (`<table>_one_editor`). */
+const editorColumns = () => ({
+  updatedByUserId: uuid("updated_by_user_id").references(() => users.id),
+  updatedByAgentId: uuid("updated_by_agent_id"),
+});
+
+function authorConstraints(
+  table: string,
+  t: {
+    workspaceId: AnyPgColumn;
+    createdByUserId: AnyPgColumn;
+    createdByAgentId: AnyPgColumn;
+  },
+) {
+  return [
+    foreignKey({
+      name: `${table}_created_by_agent_fkey`,
+      columns: [t.workspaceId, t.createdByAgentId],
+      foreignColumns: [agents.workspaceId, agents.id],
+    }),
+    check(
+      `${table}_one_author`,
+      sql`num_nonnulls(${t.createdByUserId}, ${t.createdByAgentId}) = 1`,
+    ),
+  ];
+}
+
+function editorConstraints(
+  table: string,
+  t: {
+    workspaceId: AnyPgColumn;
+    updatedByUserId: AnyPgColumn;
+    updatedByAgentId: AnyPgColumn;
+  },
+) {
+  return [
+    foreignKey({
+      name: `${table}_updated_by_agent_fkey`,
+      columns: [t.workspaceId, t.updatedByAgentId],
+      foreignColumns: [agents.workspaceId, agents.id],
+    }),
+    check(
+      `${table}_one_editor`,
+      sql`num_nonnulls(${t.updatedByUserId}, ${t.updatedByAgentId}) <= 1`,
+    ),
+  ];
+}
 
 // --- Owned by Better Auth ------------------------------------------------------------------
 export const users = pgTable("users", {
@@ -234,9 +310,7 @@ export const incidents = pgTable(
     severity: incidentSeverity("severity").notNull(),
     status: incidentStatus("status").notNull().default("investigating"),
     commanderId: uuid("commander_id"),
-    // The author: a human or an agent, exactly one of the two (incidents_one_author).
-    createdByUserId: uuid("created_by_user_id").references(() => users.id),
-    createdByAgentId: uuid("created_by_agent_id"),
+    ...authorColumns(),
     startedAt: timestamp("started_at", { withTimezone: true }).notNull(),
     resolvedAt: timestamp("resolved_at", { withTimezone: true }),
     ...timestamps,
@@ -255,17 +329,7 @@ export const incidents = pgTable(
       columns: [t.workspaceId, t.commanderId],
       foreignColumns: [members.workspaceId, members.userId],
     }).onDelete("set null"),
-    // The agent author belongs to the incident's workspace. NO ACTION (not RESTRICT): an
-    // agent with history cannot be deleted alone, but deleting the workspace removes both.
-    foreignKey({
-      name: "incidents_created_by_agent_fkey",
-      columns: [t.workspaceId, t.createdByAgentId],
-      foreignColumns: [agents.workspaceId, agents.id],
-    }),
-    check(
-      "incidents_one_author",
-      sql`num_nonnulls(${t.createdByUserId}, ${t.createdByAgentId}) = 1`,
-    ),
+    ...authorConstraints("incidents", t),
     check(
       "incidents_title_check",
       sql`char_length(${t.title}) BETWEEN 1 AND 200`,
@@ -300,9 +364,7 @@ export const actionItems = pgTable(
     ownerId: uuid("owner_id"),
     dueDate: date("due_date"),
     doneAt: timestamp("done_at", { withTimezone: true }),
-    // The author: a human or an agent, exactly one of the two (action_items_one_author).
-    createdByUserId: uuid("created_by_user_id").references(() => users.id),
-    createdByAgentId: uuid("created_by_agent_id"),
+    ...authorColumns(),
     ...timestamps,
   },
   (t) => [
@@ -317,15 +379,7 @@ export const actionItems = pgTable(
       columns: [t.workspaceId, t.ownerId],
       foreignColumns: [members.workspaceId, members.userId],
     }).onDelete("set null"),
-    foreignKey({
-      name: "action_items_created_by_agent_fkey",
-      columns: [t.workspaceId, t.createdByAgentId],
-      foreignColumns: [agents.workspaceId, agents.id],
-    }),
-    check(
-      "action_items_one_author",
-      sql`num_nonnulls(${t.createdByUserId}, ${t.createdByAgentId}) = 1`,
-    ),
+    ...authorConstraints("action_items", t),
     check(
       "action_items_title_check",
       sql`char_length(${t.title}) BETWEEN 1 AND 200`,
@@ -335,5 +389,81 @@ export const actionItems = pgTable(
       t.incidentId,
       t.createdAt,
     ),
+  ],
+);
+
+/**
+ * What happened during an incident, and when (step 2.2). Written by people and agents;
+ * agents never delete (docs/06-data-model.md §4.6).
+ */
+export const timelineEvents = pgTable(
+  "timeline_events",
+  {
+    id: id(),
+    // A copy of the incident's workspace_id, kept correct by the composite key below.
+    workspaceId: uuid("workspace_id").notNull(),
+    incidentId: uuid("incident_id").notNull(),
+    // When it happened (not when it was typed); may be before the incident started.
+    occurredAt: timestamp("occurred_at", { withTimezone: true }).notNull(),
+    eventType: timelineEventType("event_type").notNull(),
+    body: text("body").notNull(),
+    ...authorColumns(),
+    ...editorColumns(),
+    ...timestamps,
+  },
+  (t) => [
+    foreignKey({
+      name: "timeline_events_incident_fkey",
+      columns: [t.workspaceId, t.incidentId],
+      foreignColumns: [incidents.workspaceId, incidents.id],
+    }).onDelete("cascade"),
+    ...authorConstraints("timeline_events", t),
+    ...editorConstraints("timeline_events", t),
+    check(
+      "timeline_events_body_check",
+      sql`char_length(${t.body}) BETWEEN 1 AND 5000`,
+    ),
+    // The timeline of one incident, in order; id breaks ties between equal times.
+    index("timeline_events_incident_idx").on(
+      t.workspaceId,
+      t.incidentId,
+      t.occurredAt,
+      t.id,
+    ),
+  ],
+);
+
+/**
+ * A claim about the cause: a hypothesis or the root cause, with confidence and evidence
+ * (step 2.2, docs/06-data-model.md §4.7).
+ */
+export const findings = pgTable(
+  "findings",
+  {
+    id: id(),
+    workspaceId: uuid("workspace_id").notNull(),
+    incidentId: uuid("incident_id").notNull(),
+    kind: findingKind("kind").notNull(),
+    statement: text("statement").notNull(),
+    confidence: findingConfidence("confidence").notNull(),
+    evidence: text("evidence").notNull().default(""),
+    ...authorColumns(),
+    ...editorColumns(),
+    ...timestamps,
+  },
+  (t) => [
+    foreignKey({
+      name: "findings_incident_fkey",
+      columns: [t.workspaceId, t.incidentId],
+      foreignColumns: [incidents.workspaceId, incidents.id],
+    }).onDelete("cascade"),
+    ...authorConstraints("findings", t),
+    ...editorConstraints("findings", t),
+    check(
+      "findings_statement_check",
+      sql`char_length(${t.statement}) BETWEEN 1 AND 1000`,
+    ),
+    check("findings_evidence_check", sql`char_length(${t.evidence}) <= 20000`),
+    index("findings_incident_idx").on(t.workspaceId, t.incidentId, t.createdAt),
   ],
 );

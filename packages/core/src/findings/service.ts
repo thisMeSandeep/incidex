@@ -1,0 +1,112 @@
+import {
+  addFindingSchema,
+  findingIdSchema,
+  incidentIdSchema,
+  updateFindingSchema,
+} from "@incidex/shared";
+import {
+  type Actor,
+  assertCan,
+  assertMayDelete,
+  assertMayEdit,
+  authorColumns,
+  editorColumns,
+} from "../actor";
+import { getDb } from "../db";
+import { NotFound } from "../errors";
+import * as incidentsData from "../incidents/data";
+import { parse } from "../validate";
+import * as findingsData from "./data";
+
+// A finding is a claim about the cause: a hypothesis, or the root cause, with how sure the
+// writer is and the evidence. Same role and agent rules as timeline events (§7.1, §7.2):
+// a person can correct an agent's finding; an agent edits only its own and never deletes.
+
+/** An incident's findings, oldest first. An unknown incident is NotFound, not []. */
+export async function listFindings(actor: Actor, input: unknown) {
+  assertCan(actor, "incidents.read");
+  const parsed = incidentIdSchema.safeParse(input);
+  if (!parsed.success) throw new NotFound("Incident");
+  const { incidentId } = parsed.data;
+
+  const db = getDb();
+  if (
+    !(await incidentsData.incidentExists(db, actor.workspaceId, incidentId))
+  ) {
+    throw new NotFound("Incident");
+  }
+  return findingsData.listFindings(db, actor.workspaceId, incidentId);
+}
+
+export async function addFinding(actor: Actor, input: unknown) {
+  const { incidentId, ...values } = parse(addFindingSchema, input);
+  assertCan(actor, "findings.write");
+
+  const id = await getDb().transaction(async (tx) => {
+    if (
+      !(await incidentsData.incidentExists(tx, actor.workspaceId, incidentId))
+    ) {
+      throw new NotFound("Incident");
+    }
+    const row = await findingsData.insertFinding(tx, {
+      workspaceId: actor.workspaceId,
+      incidentId,
+      ...values,
+      ...authorColumns(actor),
+    });
+    return row.id;
+  });
+  return mustFind(actor, id);
+}
+
+/**
+ * Changes the fields given (e.g. a hypothesis confirmed as the root cause) and records who
+ * edited it last, so a corrected agent finding shows the person who corrected it.
+ */
+export async function updateFinding(actor: Actor, input: unknown) {
+  const { findingId, ...changes } = parse(updateFindingSchema, input);
+  assertCan(actor, "findings.write");
+
+  const db = getDb();
+  if (actor.type === "agent") {
+    // The author never changes after insert, so this check cannot go stale before the update.
+    const row = await findingsData.findFindingAuthor(
+      db,
+      actor.workspaceId,
+      findingId,
+    );
+    if (!row) throw new NotFound("Finding");
+    assertMayEdit(actor, row, "findings");
+  }
+  const updated = await findingsData.updateFinding(
+    db,
+    actor.workspaceId,
+    findingId,
+    { ...changes, ...editorColumns(actor) },
+  );
+  if (!updated) throw new NotFound("Finding");
+  return mustFind(actor, findingId);
+}
+
+/** Deletes the finding for good (hard delete, decided in step 2.2). People only. */
+export async function deleteFinding(actor: Actor, input: unknown) {
+  const { findingId } = parse(findingIdSchema, input);
+  assertCan(actor, "findings.write");
+  assertMayDelete(actor, "findings");
+  const deleted = await findingsData.deleteFinding(
+    getDb(),
+    actor.workspaceId,
+    findingId,
+  );
+  if (!deleted) throw new NotFound("Finding");
+}
+
+async function mustFind(actor: Actor, findingId: string) {
+  const finding = await findingsData.findFinding(
+    getDb(),
+    actor.workspaceId,
+    findingId,
+  );
+  if (!finding) throw new NotFound("Finding");
+  return finding;
+}

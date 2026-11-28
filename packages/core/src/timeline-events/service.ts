@@ -1,0 +1,120 @@
+import {
+  addTimelineEventSchema,
+  incidentIdSchema,
+  timelineEventIdSchema,
+  updateTimelineEventSchema,
+} from "@incidex/shared";
+import {
+  type Actor,
+  assertCan,
+  assertMayDelete,
+  assertMayEdit,
+  authorColumns,
+  editorColumns,
+} from "../actor";
+import { getDb } from "../db";
+import { NotFound } from "../errors";
+import * as incidentsData from "../incidents/data";
+import { parse } from "../validate";
+import * as timelineData from "./data";
+
+// Everyone in the workspace reads the timeline; admins and responders write it
+// (docs/06-data-model.md §7.1). Agents add events and edit their own, and never delete
+// (§7.2). Events on a resolved incident can still be added and corrected.
+
+/** An incident's timeline, oldest first. An unknown incident is NotFound, not []. */
+export async function listTimelineEvents(actor: Actor, input: unknown) {
+  assertCan(actor, "incidents.read");
+  const parsed = incidentIdSchema.safeParse(input);
+  if (!parsed.success) throw new NotFound("Incident");
+  const { incidentId } = parsed.data;
+
+  const db = getDb();
+  if (
+    !(await incidentsData.incidentExists(db, actor.workspaceId, incidentId))
+  ) {
+    throw new NotFound("Incident");
+  }
+  return timelineData.listTimelineEvents(db, actor.workspaceId, incidentId);
+}
+
+export async function addTimelineEvent(actor: Actor, input: unknown) {
+  const { incidentId, occurredAt, eventType, body } = parse(
+    addTimelineEventSchema,
+    input,
+  );
+  assertCan(actor, "timelineEvents.write");
+
+  const id = await getDb().transaction(async (tx) => {
+    if (
+      !(await incidentsData.incidentExists(tx, actor.workspaceId, incidentId))
+    ) {
+      throw new NotFound("Incident");
+    }
+    const row = await timelineData.insertTimelineEvent(tx, {
+      workspaceId: actor.workspaceId,
+      incidentId,
+      occurredAt: occurredAt ?? new Date(),
+      eventType,
+      body,
+      ...authorColumns(actor),
+    });
+    return row.id;
+  });
+  return mustFind(actor, id);
+}
+
+/**
+ * Changes the fields given and leaves the others alone, so two people correcting different
+ * fields never overwrite each other. Records who edited it last.
+ */
+export async function updateTimelineEvent(actor: Actor, input: unknown) {
+  const { timelineEventId, ...changes } = parse(
+    updateTimelineEventSchema,
+    input,
+  );
+  assertCan(actor, "timelineEvents.write");
+
+  const db = getDb();
+  if (actor.type === "agent") {
+    // The author never changes after insert, so this check cannot go stale before the update.
+    const row = await timelineData.findTimelineEventAuthor(
+      db,
+      actor.workspaceId,
+      timelineEventId,
+    );
+    if (!row) throw new NotFound("Timeline event");
+    assertMayEdit(actor, row, "timeline events");
+  }
+  const updated = await timelineData.updateTimelineEvent(
+    db,
+    actor.workspaceId,
+    timelineEventId,
+    { ...changes, ...editorColumns(actor) },
+  );
+  if (!updated) throw new NotFound("Timeline event");
+  return mustFind(actor, timelineEventId);
+}
+
+/** Deletes the event for good (hard delete, decided in step 2.2). People only. */
+export async function deleteTimelineEvent(actor: Actor, input: unknown) {
+  const { timelineEventId } = parse(timelineEventIdSchema, input);
+  assertCan(actor, "timelineEvents.write");
+  assertMayDelete(actor, "timeline events");
+  const deleted = await timelineData.deleteTimelineEvent(
+    getDb(),
+    actor.workspaceId,
+    timelineEventId,
+  );
+  if (!deleted) throw new NotFound("Timeline event");
+}
+
+async function mustFind(actor: Actor, timelineEventId: string) {
+  const event = await timelineData.findTimelineEvent(
+    getDb(),
+    actor.workspaceId,
+    timelineEventId,
+  );
+  if (!event) throw new NotFound("Timeline event");
+  return event;
+}

@@ -2,7 +2,9 @@ import {
   can,
   getIncident,
   listActionItems,
+  listFindings,
   listMembers,
+  listTimelineEvents,
   NotFound,
 } from "@incidex/core";
 import { INCIDENT_STATUSES, SEVERITIES } from "@incidex/shared";
@@ -13,11 +15,15 @@ import {
   deleteActionItemAction,
   setActionItemDoneAction,
 } from "@/actions/action-items";
+import { deleteFindingAction } from "@/actions/findings";
+import { deleteTimelineEventAction } from "@/actions/timeline-events";
 import { ActionForm } from "@/components/action-form";
 import { LocalTime } from "@/components/local-time";
 import { requireWorkspace } from "@/lib/session";
 import { AddActionItemForm, EditActionItemForm } from "./action-item-forms";
 import { DetailsForm, FieldSelect } from "./controls";
+import { AddFindingForm, EditFindingForm } from "./finding-forms";
+import { AddTimelineEventForm, EditTimelineEventForm } from "./timeline-forms";
 
 export default function IncidentPage({
   params,
@@ -48,8 +54,12 @@ async function Incident({
   const canWrite = can(actor, "incidents.write");
   const canCommand = can(actor, "incidents.command");
   const canEditItems = can(actor, "actionItems.write");
-  const [items, members] = await Promise.all([
+  const canEditTimeline = can(actor, "timelineEvents.write");
+  const canEditFindings = can(actor, "findings.write");
+  const [items, events, findings, members] = await Promise.all([
     listActionItems(actor, { incidentId: incident.id }),
+    listTimelineEvents(actor, { incidentId: incident.id }),
+    listFindings(actor, { incidentId: incident.id }),
     canCommand || canEditItems ? listMembers(actor) : Promise.resolve([]),
   ]);
   // Who can be given work: commanders and action-item owners (06-data-model.md §7.2).
@@ -161,6 +171,114 @@ async function Incident({
       )}
 
       <section className="flex flex-col gap-3">
+        <h2 className="font-medium">Timeline</h2>
+        {events.length === 0 ? (
+          <p className="text-sm text-zinc-500">No events yet.</p>
+        ) : (
+          <ol className="divide-y divide-zinc-200 rounded-md border border-zinc-200 dark:divide-zinc-800 dark:border-zinc-800">
+            {events.map((event) => (
+              <li key={event.id} className="flex flex-col gap-1 p-3 text-sm">
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                  <span className="font-medium">
+                    <LocalTime value={event.occurredAt} />
+                  </span>
+                  <span className="rounded bg-zinc-100 px-1.5 text-xs dark:bg-zinc-800">
+                    {event.eventType}
+                  </span>
+                  <Writers row={event} />
+                  {canEditTimeline && (
+                    <ActionForm
+                      action={deleteTimelineEventAction}
+                      hidden={{ slug, timelineEventId: event.id }}
+                      label="Delete"
+                      variant="danger"
+                      confirm="Delete this event? This cannot be undone."
+                      className="ml-auto flex flex-col gap-2"
+                    />
+                  )}
+                </div>
+                {/* Plain text: whatever a person or agent wrote is shown, never run as HTML. */}
+                <p className="whitespace-pre-wrap break-words">{event.body}</p>
+                {canEditTimeline && (
+                  <details>
+                    <summary className="cursor-pointer text-zinc-500">
+                      Edit
+                    </summary>
+                    <EditTimelineEventForm
+                      key={event.updatedAt.toISOString()}
+                      slug={slug}
+                      event={event}
+                    />
+                  </details>
+                )}
+              </li>
+            ))}
+          </ol>
+        )}
+        {canEditTimeline && (
+          <AddTimelineEventForm slug={slug} incidentId={incident.id} />
+        )}
+      </section>
+
+      <section className="flex flex-col gap-3">
+        <h2 className="font-medium">Findings</h2>
+        {findings.length === 0 ? (
+          <p className="text-sm text-zinc-500">No findings yet.</p>
+        ) : (
+          <ul className="divide-y divide-zinc-200 rounded-md border border-zinc-200 dark:divide-zinc-800 dark:border-zinc-800">
+            {findings.map((finding) => (
+              <li key={finding.id} className="flex flex-col gap-1 p-3 text-sm">
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                  <span className="font-medium">
+                    {finding.kind === "root_cause"
+                      ? "Root cause"
+                      : "Hypothesis"}
+                  </span>
+                  <span className="text-zinc-500">
+                    {finding.confidence} confidence
+                  </span>
+                  <Writers row={finding} />
+                  {canEditFindings && (
+                    <ActionForm
+                      action={deleteFindingAction}
+                      hidden={{ slug, findingId: finding.id }}
+                      label="Delete"
+                      variant="danger"
+                      confirm="Delete this finding? This cannot be undone."
+                      className="ml-auto flex flex-col gap-2"
+                    />
+                  )}
+                </div>
+                <p className="whitespace-pre-wrap break-words">
+                  {finding.statement}
+                </p>
+                {finding.evidence && (
+                  <pre className="max-h-48 overflow-auto rounded bg-zinc-50 p-2 text-xs whitespace-pre-wrap break-words dark:bg-zinc-900">
+                    {finding.evidence}
+                  </pre>
+                )}
+                {canEditFindings && (
+                  <details>
+                    <summary className="cursor-pointer text-zinc-500">
+                      Edit
+                    </summary>
+                    <EditFindingForm
+                      key={finding.updatedAt.toISOString()}
+                      slug={slug}
+                      finding={finding}
+                    />
+                  </details>
+                )}
+              </li>
+            ))}
+          </ul>
+        )}
+        {canEditFindings && (
+          <AddFindingForm slug={slug} incidentId={incident.id} />
+        )}
+      </section>
+
+      <section className="flex flex-col gap-3">
         <h2 className="font-medium">Action items</h2>
         {items.length === 0 ? (
           <p className="text-sm text-zinc-500">No action items yet.</p>
@@ -228,5 +346,32 @@ async function Incident({
         )}
       </section>
     </main>
+  );
+}
+
+/** "by Claude Code (agent) · edited by Ana": who wrote a row and who changed it last. */
+function Writers({
+  row,
+}: {
+  row: {
+    createdByName: string;
+    createdByType: "human" | "agent";
+    updatedByName: string | null;
+    updatedByType: "human" | "agent" | null;
+  };
+}) {
+  const agent = <span className="text-zinc-400"> (agent)</span>;
+  return (
+    <span className="text-zinc-500">
+      by {row.createdByName}
+      {row.createdByType === "agent" && agent}
+      {row.updatedByName && (
+        <>
+          {" "}
+          · edited by {row.updatedByName}
+          {row.updatedByType === "agent" && agent}
+        </>
+      )}
+    </span>
   );
 }

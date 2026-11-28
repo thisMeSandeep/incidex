@@ -16,6 +16,12 @@ export {
   Unavailable,
   ValidationFailed,
 } from "./errors";
+export {
+  addFinding,
+  deleteFinding,
+  listFindings,
+  updateFinding,
+} from "./findings/service";
 export { checkHealth, type Health } from "./health/service";
 export {
   createIncident,
@@ -39,6 +45,12 @@ export {
   listMembers,
   removeMember,
 } from "./members/service";
+export {
+  addTimelineEvent,
+  deleteTimelineEvent,
+  listTimelineEvents,
+  updateTimelineEvent,
+} from "./timeline-events/service";
 export {
   createWorkspace,
   getWorkspaceContext,

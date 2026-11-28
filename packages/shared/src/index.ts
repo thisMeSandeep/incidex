@@ -333,3 +333,153 @@ export const setActionItemDoneSchema = z.object({
 });
 
 export type SetActionItemDoneInput = z.input<typeof setActionItemDoneSchema>;
+
+// --- Timeline events and findings (step 2.2) ----------------------------------------------
+
+/** One kind of line break (browsers send \r\n, agents \n), trimmed, between min and max. */
+const multilineText = (label: string, min: number, max: number) =>
+  z
+    .string(`Enter ${label}`)
+    .overwrite((s) => s.replace(/\r\n?/g, "\n"))
+    .trim()
+    .min(min, `Enter ${label}`)
+    .max(
+      max,
+      `${label[0]?.toUpperCase()}${label.slice(1)} must be at most ${max} characters`,
+    );
+
+/** An instant that has already happened (a minute of clock skew allowed). Blank: not given. */
+const pastInstant = (label: string) =>
+  z.preprocess(
+    blankToUndefined,
+    z.coerce
+      .date(`Enter a valid ${label}`)
+      .refine(
+        (d) => d.getTime() <= Date.now() + START_CLOCK_SKEW_MS,
+        `${label[0]?.toUpperCase()}${label.slice(1)} can't be in the future`,
+      )
+      .optional(),
+  );
+
+export const TIMELINE_EVENT_TYPES = [
+  "detection",
+  "action",
+  "finding",
+  "communication",
+] as const;
+
+export const timelineEventTypeSchema = z.enum(TIMELINE_EVENT_TYPES, {
+  error: `eventType must be one of ${TIMELINE_EVENT_TYPES.join(", ")}`,
+});
+
+export type TimelineEventType = z.infer<typeof timelineEventTypeSchema>;
+
+export const TIMELINE_EVENT_BODY_MAX = 5_000;
+
+const timelineEventBodySchema = multilineText(
+  "what happened",
+  1,
+  TIMELINE_EVENT_BODY_MAX,
+);
+
+export const timelineEventIdSchema = z.object({
+  timelineEventId: z.uuid("Unknown timeline event"),
+});
+
+export type TimelineEventIdInput = z.infer<typeof timelineEventIdSchema>;
+
+export const addTimelineEventSchema = z.object({
+  incidentId: z.uuid("Unknown incident"),
+  // When it happened, which can be before the incident started (the deploy that caused it).
+  // Not given: now. An ISO string (agents, and the browser after converting local time).
+  occurredAt: pastInstant("time"),
+  eventType: timelineEventTypeSchema,
+  body: timelineEventBodySchema,
+});
+
+export type AddTimelineEventInput = z.input<typeof addTimelineEventSchema>;
+
+/** Only the fields present are changed. A blank time means "unchanged", not "now". */
+export const updateTimelineEventSchema = z
+  .object({
+    timelineEventId: z.uuid("Unknown timeline event"),
+    occurredAt: pastInstant("time"),
+    eventType: timelineEventTypeSchema.optional(),
+    body: timelineEventBodySchema.optional(),
+  })
+  .refine(
+    ({ timelineEventId: _, ...changes }) =>
+      Object.values(changes).some((v) => v !== undefined),
+    "Nothing to change",
+  );
+
+export type UpdateTimelineEventInput = z.input<
+  typeof updateTimelineEventSchema
+>;
+
+/** What a finding claims: a possible cause, or the cause. */
+export const FINDING_KINDS = ["hypothesis", "root_cause"] as const;
+
+export const findingKindSchema = z.enum(FINDING_KINDS, {
+  error: `kind must be one of ${FINDING_KINDS.join(", ")}`,
+});
+
+export type FindingKind = z.infer<typeof findingKindSchema>;
+
+/** Three words, not a number: people agree on "high", not on 72 vs 75. */
+export const FINDING_CONFIDENCES = ["low", "medium", "high"] as const;
+
+export const findingConfidenceSchema = z.enum(FINDING_CONFIDENCES, {
+  error: `confidence must be one of ${FINDING_CONFIDENCES.join(", ")}`,
+});
+
+export type FindingConfidence = z.infer<typeof findingConfidenceSchema>;
+
+export const FINDING_STATEMENT_MAX = 1_000;
+// Log excerpts and links, so generous like an incident description.
+export const FINDING_EVIDENCE_MAX = 20_000;
+
+const findingStatementSchema = multilineText(
+  "the finding",
+  1,
+  FINDING_STATEMENT_MAX,
+);
+const findingEvidenceSchema = multilineText(
+  "evidence",
+  0,
+  FINDING_EVIDENCE_MAX,
+);
+
+export const findingIdSchema = z.object({
+  findingId: z.uuid("Unknown finding"),
+});
+
+export type FindingIdInput = z.infer<typeof findingIdSchema>;
+
+export const addFindingSchema = z.object({
+  incidentId: z.uuid("Unknown incident"),
+  kind: findingKindSchema,
+  statement: findingStatementSchema,
+  // Required, so an agent has to say how sure it is.
+  confidence: findingConfidenceSchema,
+  evidence: findingEvidenceSchema.default(""),
+});
+
+export type AddFindingInput = z.input<typeof addFindingSchema>;
+
+/** Only the fields present are changed; "" clears the evidence. */
+export const updateFindingSchema = z
+  .object({
+    findingId: z.uuid("Unknown finding"),
+    kind: findingKindSchema.optional(),
+    statement: findingStatementSchema.optional(),
+    confidence: findingConfidenceSchema.optional(),
+    evidence: findingEvidenceSchema.optional(),
+  })
+  .refine(
+    ({ findingId: _, ...changes }) =>
+      Object.values(changes).some((v) => v !== undefined),
+    "Nothing to change",
+  );
+
+export type UpdateFindingInput = z.input<typeof updateFindingSchema>;

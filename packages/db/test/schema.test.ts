@@ -1,14 +1,16 @@
 // Checks that the migrated database enforces the rules in docs/06-data-model.md.
 // These test the schema itself; business rules are tested in packages/core.
 import { randomUUIDv7 } from "node:crypto";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createDb } from "../src/client";
 import {
   actionItems,
   agents,
+  findings,
   incidents,
   members,
+  timelineEvents,
   users,
   workspaces,
 } from "../src/schema";
@@ -261,6 +263,152 @@ describe("authors: a human or an agent (step 2.1)", () => {
     await db.delete(workspaces).where(eq(workspaces.id, gamma));
     expect(
       await db.select().from(agents).where(eq(agents.workspaceId, gamma)),
+    ).toEqual([]);
+  });
+});
+
+describe("timeline events and findings (step 2.2)", () => {
+  const delta = randomUUIDv7();
+  const deltaUser = randomUUIDv7();
+  const deltaAgent = randomUUIDv7();
+  const epsilonAgent = randomUUIDv7();
+  const deltaIncident = randomUUIDv7();
+
+  const event = (
+    overrides: Partial<typeof timelineEvents.$inferInsert> = {},
+  ) => ({
+    workspaceId: delta,
+    incidentId: deltaIncident,
+    occurredAt: new Date(),
+    eventType: "action" as const,
+    body: "Restarted pods",
+    createdByUserId: deltaUser,
+    ...overrides,
+  });
+
+  beforeAll(async () => {
+    const epsilon = randomUUIDv7();
+    await db.insert(workspaces).values([
+      { id: delta, name: "Delta", slug: "delta" },
+      { id: epsilon, name: "Epsilon", slug: "epsilon" },
+    ]);
+    await db
+      .insert(users)
+      .values({ id: deltaUser, name: "Dee", email: "dee@test" });
+    await db.insert(agents).values([
+      {
+        id: deltaAgent,
+        workspaceId: delta,
+        name: "Bot",
+        createdByUserId: deltaUser,
+      },
+      {
+        id: epsilonAgent,
+        workspaceId: epsilon,
+        name: "Bot",
+        createdByUserId: deltaUser,
+      },
+    ]);
+    await db.insert(incidents).values(
+      newIncident({
+        id: deltaIncident,
+        workspaceId: delta,
+        createdByUserId: deltaUser,
+      }),
+    );
+  });
+
+  it("rejects an event whose workspace differs from its incident's", async () => {
+    expect(
+      await violated(
+        db.insert(timelineEvents).values(event({ workspaceId: acme })),
+      ),
+    ).toBe("timeline_events_incident_fkey");
+  });
+
+  it("rejects an empty body and a body over 5,000 characters", async () => {
+    for (const body of ["", "x".repeat(5_001)]) {
+      expect(
+        await violated(db.insert(timelineEvents).values(event({ body }))),
+      ).toBe("timeline_events_body_check");
+    }
+  });
+
+  it("allows no editor or one, never two", async () => {
+    await db.insert(timelineEvents).values(event());
+    await db
+      .insert(timelineEvents)
+      .values(event({ updatedByAgentId: deltaAgent }));
+    expect(
+      await violated(
+        db
+          .insert(timelineEvents)
+          .values(
+            event({ updatedByUserId: deltaUser, updatedByAgentId: deltaAgent }),
+          ),
+      ),
+    ).toBe("timeline_events_one_editor");
+  });
+
+  it("rejects an agent author or editor from another workspace", async () => {
+    expect(
+      await violated(
+        db
+          .insert(timelineEvents)
+          .values(
+            event({ createdByUserId: null, createdByAgentId: epsilonAgent }),
+          ),
+      ),
+    ).toBe("timeline_events_created_by_agent_fkey");
+    expect(
+      await violated(
+        db.insert(findings).values({
+          workspaceId: delta,
+          incidentId: deltaIncident,
+          kind: "hypothesis",
+          statement: "Pool exhausted",
+          confidence: "medium",
+          createdByUserId: deltaUser,
+          updatedByAgentId: epsilonAgent,
+        }),
+      ),
+    ).toBe("findings_updated_by_agent_fkey");
+  });
+
+  it("rejects a confidence outside low, medium, high (the enum)", async () => {
+    const insert = db.execute(
+      sql`INSERT INTO findings (id, workspace_id, incident_id, kind, statement, confidence, created_by_user_id)
+          VALUES (${randomUUIDv7()}, ${delta}, ${deltaIncident}, 'hypothesis', 'x', 'certain', ${deltaUser})`,
+    );
+    // Drizzle wraps the pg error; Postgres' own message is in `cause`.
+    const error = await insert.then(
+      () => undefined,
+      (e: { cause?: Error }) => e.cause,
+    );
+    expect(error?.message).toMatch(
+      /invalid input value for enum finding_confidence/,
+    );
+  });
+
+  it("deleting the workspace removes its incidents, events, findings and agents together", async () => {
+    await db.insert(findings).values({
+      workspaceId: delta,
+      incidentId: deltaIncident,
+      kind: "root_cause",
+      statement: "Pool exhausted",
+      confidence: "high",
+      createdByAgentId: deltaAgent,
+      updatedByAgentId: deltaAgent,
+    });
+    await db.delete(workspaces).where(eq(workspaces.id, delta));
+    expect(
+      await db
+        .select()
+        .from(timelineEvents)
+        .where(eq(timelineEvents.workspaceId, delta)),
+    ).toEqual([]);
+    expect(
+      await db.select().from(findings).where(eq(findings.workspaceId, delta)),
     ).toEqual([]);
   });
 });

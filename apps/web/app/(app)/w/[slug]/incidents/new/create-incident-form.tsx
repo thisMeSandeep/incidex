@@ -1,30 +1,19 @@
 "use client";
 
 import { SEVERITIES } from "@incidex/shared";
-import { useActionState, useState } from "react";
+import { useActionState } from "react";
 import { createIncidentAction } from "@/actions/incidents";
 import {
   buttonClasses,
   FormMessage,
   inputClass,
 } from "@/components/action-form";
-
-/** "2026-11-19T10:30" in the browser's time zone, as a datetime-local input expects. */
-function toLocalInput(iso: string): string {
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return "";
-  const pad = (n: number) => String(n).padStart(2, "0");
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
-}
+import { LocalDateTimeInput } from "@/components/local-datetime-input";
 
 export function CreateIncidentForm({ slug }: { slug: string }) {
   const [state, action, pending] = useActionState(createIncidentAction, {});
   const errors = state.fieldErrors ?? {};
   const values = state.values ?? {};
-
-  // The visible field is local time with no zone; the server only knows UTC. The browser
-  // converts it to an ISO instant, which is what gets submitted.
-  const [startedAt, setStartedAt] = useState(values.startedAt ?? "");
 
   return (
     <form action={action} className="flex max-w-xl flex-col gap-4">
@@ -58,19 +47,19 @@ export function CreateIncidentForm({ slug }: { slug: string }) {
         <FieldError message={errors.severity} />
       </label>
 
-      <label className="flex flex-col gap-1 text-sm font-medium">
+      <label
+        htmlFor="startedAt"
+        className="flex flex-col gap-1 text-sm font-medium"
+      >
         Started at (leave empty for now)
-        <input
-          type="datetime-local"
-          defaultValue={values.startedAt ? toLocalInput(values.startedAt) : ""}
-          onChange={(e) => {
-            const d = new Date(e.target.value);
-            setStartedAt(Number.isNaN(d.getTime()) ? "" : d.toISOString());
-          }}
-          aria-invalid={Boolean(errors.startedAt)}
-          className={inputClass}
+        {/* Local time in the browser, submitted as an ISO instant (the server knows only UTC). */}
+        <LocalDateTimeInput
+          id="startedAt"
+          name="startedAt"
+          defaultIso={values.startedAt}
+          label="Started at"
+          invalid={Boolean(errors.startedAt)}
         />
-        <input type="hidden" name="startedAt" value={startedAt} />
         <FieldError message={errors.startedAt} />
       </label>
 
