@@ -4,14 +4,16 @@ import {
   type Actor,
   addFinding,
   addTimelineEvent,
+  authenticateAgentToken,
   createActionItem,
+  createAgentToken,
   createIncident,
   NotFound,
+  revokeAgentToken,
   updateIncident,
 } from "@incidex/core";
 import {
   addMember,
-  deleteAgent,
   makeAgent,
   makeUser,
   makeWorkspace,
@@ -23,12 +25,11 @@ import { createServer } from "../src/server";
 let responder: Actor;
 let agent: Actor;
 let workspace: { id: string; slug: string };
-let adminId: string;
+let admin: Actor;
 
 beforeAll(async () => {
   const ana = await makeUser("Ana");
-  adminId = ana.id;
-  ({ workspace } = await makeWorkspace(ana));
+  ({ workspace, actor: admin } = await makeWorkspace(ana));
   responder = (await addMember(workspace, "Bo", "responder")).actor;
   agent = (await makeAgent(workspace, ana.id, "Claude Code", "viewer")).actor;
 });
@@ -231,19 +232,20 @@ describe("get_incident", () => {
 });
 
 describe("who is calling", () => {
-  test("the agent is looked up on every call, so a removed one loses access", async () => {
-    const { agent: temp, actor } = await makeAgent(workspace, adminId);
-    const { getAgentContext } = await import("@incidex/core");
+  test("the token is checked on every call, so a revoked one stops working", async () => {
+    const { token, id: tokenId } = await createAgentToken(admin, {
+      agentId: agent.id,
+      scope: "read",
+    });
     const client = await connect(
-      async () => (await getAgentContext({ agentId: temp.id })).actor,
+      async () => (await authenticateAgentToken(token)).actor,
     );
     expect((await call("list_incidents", {}, client)).isError).toBe(false);
 
-    await deleteAgent(actor.id);
-    expect(await call("list_incidents", {}, client)).toEqual({
-      text: "Agent not found",
-      isError: true,
-    });
+    await revokeAgentToken(admin, { tokenId });
+    const { text, isError } = await call("list_incidents", {}, client);
+    expect(isError).toBe(true);
+    expect(text).toMatch(/revoked/);
   });
 
   test("an unexpected error is logged, and its text never reaches the model", async () => {

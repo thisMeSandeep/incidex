@@ -3,12 +3,12 @@ import { Forbidden } from "./errors";
 
 /**
  * Who is acting, in which workspace, with which role. Built per request from the session
- * (humans) or, from phase 3, an agent token. The role is read from the database each time,
+ * (humans) or an agent token. The role is read from the database each time,
  * never cached, so a demotion takes effect on the next request.
  *
  * For a human, `id` is a users.id and `role` their member role. For an agent, `id` is an
- * agents.id; agents are not members, so from step 3.2 `role` comes from the token's scope
- * (`read` → viewer, `read_write` → responder), which lets `can()` treat both alike.
+ * agents.id; agents are not members, so `role` comes from the token's scope (`read` → viewer,
+ * `read_write` → responder), which lets `can()` treat both alike.
  */
 export interface Actor {
   type: "human" | "agent";
@@ -81,6 +81,7 @@ const PERMISSIONS = {
   // have extra limits on top (assertMayEdit, assertMayDelete).
   "timelineEvents.write": ["admin", "responder"],
   "findings.write": ["admin", "responder"],
+  "agents.manage": ["admin"], // create agents; create, list and revoke their tokens
   "members.read": ["admin", "responder", "viewer"],
   "members.manage": ["admin"], // invite, revoke invites, change roles, remove members
   "workspace.leave": ["admin", "responder", "viewer"],

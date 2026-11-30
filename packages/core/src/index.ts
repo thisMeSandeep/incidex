@@ -7,13 +7,21 @@ export {
   updateActionItem,
 } from "./action-items/service";
 export { type Action, type Actor, can } from "./actor";
-export { getAgentContext } from "./agents/service";
+export {
+  authenticateAgentToken,
+  createAgent,
+  createAgentToken,
+  listAgents,
+  listAgentTokens,
+  revokeAgentToken,
+} from "./agents/service";
 export { getAuth, getSessionUser, type SessionUser } from "./auth";
 export {
   Conflict,
   CoreError,
   Forbidden,
   NotFound,
+  Unauthenticated,
   Unavailable,
   ValidationFailed,
 } from "./errors";

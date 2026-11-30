@@ -1,4 +1,3 @@
-import { createHash, randomBytes } from "node:crypto";
 import { invitationIdSchema, inviteMemberSchema } from "@incidex/shared";
 import { createElement } from "react";
 import { type Actor, assertCan } from "../actor";
@@ -9,21 +8,12 @@ import { InviteEmail } from "../email/templates";
 import { authEnv } from "../env";
 import { Conflict, Forbidden, NotFound, Unavailable } from "../errors";
 import * as membersData from "../members/data";
+import { hashToken, newToken } from "../secrets";
 import { parse } from "../validate";
 import * as workspacesData from "../workspaces/data";
 import * as invitationsData from "./data";
 
 const INVITE_TTL_MS = 7 * 24 * 60 * 60 * 1000;
-
-/** The database stores only this hash; the token itself lives only in the email link. */
-function hashToken(token: string): string {
-  return createHash("sha256").update(token).digest("hex");
-}
-
-/** A new random link token. 32 bytes: not guessable, and URL-safe in base64url. */
-function newToken(): string {
-  return randomBytes(32).toString("base64url");
-}
 
 function sendInviteEmail(invite: {
   email: string;

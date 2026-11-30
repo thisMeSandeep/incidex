@@ -50,8 +50,7 @@ export function registerIncidentTools(
   server: McpServer,
   getActor: () => Promise<Actor>,
 ): void {
-
-  // list incidents tool 
+  // list incidents tool
   server.registerTool(
     "list_incidents",
     {
@@ -63,7 +62,6 @@ export function registerIncidentTools(
     },
     (input) => toolResult(async () => listIncidents(await getActor(), input)),
   );
-
 
   // get incidents tool
   server.registerTool(

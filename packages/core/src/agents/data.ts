@@ -1,19 +1,130 @@
-// Agent queries (CLAUDE.md rule 8): SQL only, no permission checks.
-import { agents, type Executor } from "@incidex/db";
-import { eq } from "drizzle-orm";
+// Agent and agent token queries (CLAUDE.md rule 8): SQL only, no actor, no permission checks.
+import { agents, agentTokens, type Executor } from "@incidex/db";
+import type { AgentTokenScope } from "@incidex/shared";
+import { and, asc, desc, eq, sql } from "drizzle-orm";
+
+export async function insertAgent(
+  db: Executor,
+  values: { workspaceId: string; name: string; createdByUserId: string },
+) {
+  const [row] = await db
+    .insert(agents)
+    .values(values)
+    .returning({ id: agents.id, name: agents.name });
+  if (!row) throw new Error("insert into agents returned no row");
+  return row;
+}
+
+export async function findAgent(
+  db: Executor,
+  workspaceId: string,
+  agentId: string,
+) {
+  const [row] = await db
+    .select({ id: agents.id, name: agents.name })
+    .from(agents)
+    .where(and(eq(agents.workspaceId, workspaceId), eq(agents.id, agentId)));
+  return row;
+}
+
+export function listAgents(db: Executor, workspaceId: string) {
+  return db
+    .select({ id: agents.id, name: agents.name, createdAt: agents.createdAt })
+    .from(agents)
+    .where(eq(agents.workspaceId, workspaceId))
+    .orderBy(asc(sql`lower(${agents.name})`));
+}
+
+export async function insertAgentToken(
+  db: Executor,
+  values: {
+    workspaceId: string;
+    agentId: string;
+    tokenHash: string;
+    scope: AgentTokenScope;
+    createdByUserId: string;
+  },
+) {
+  const [row] = await db
+    .insert(agentTokens)
+    .values(values)
+    .returning({ id: agentTokens.id });
+  if (!row) throw new Error("insert into agent_tokens returned no row");
+  return row;
+}
+
+/** Every token of the workspace, newest first. Never the hash. */
+export function listAgentTokens(db: Executor, workspaceId: string) {
+  return db
+    .select({
+      id: agentTokens.id,
+      agentId: agents.id,
+      agentName: agents.name,
+      scope: agentTokens.scope,
+      createdAt: agentTokens.createdAt,
+      lastUsedAt: agentTokens.lastUsedAt,
+      revokedAt: agentTokens.revokedAt,
+    })
+    .from(agentTokens)
+    .innerJoin(agents, eq(agents.id, agentTokens.agentId))
+    .where(eq(agentTokens.workspaceId, workspaceId))
+    .orderBy(desc(agentTokens.createdAt), desc(agentTokens.id));
+}
 
 /**
- * The agent with this id, in any workspace. An identity lookup, like finding a user by
- * session: the workspace is what it returns, so there is none to filter by yet.
+ * The token with this hash and its agent, revoked or not. An identity lookup, like a session:
+ * the workspace is what it returns, so there is none to filter by yet.
  */
-export async function findAgent(db: Executor, agentId: string) {
+export async function findTokenByHash(db: Executor, tokenHash: string) {
   const [row] = await db
     .select({
-      id: agents.id,
-      name: agents.name,
-      workspaceId: agents.workspaceId,
+      id: agentTokens.id,
+      workspaceId: agentTokens.workspaceId,
+      agentId: agents.id,
+      agentName: agents.name,
+      scope: agentTokens.scope,
+      lastUsedAt: agentTokens.lastUsedAt,
+      revokedAt: agentTokens.revokedAt,
     })
-    .from(agents)
-    .where(eq(agents.id, agentId));
+    .from(agentTokens)
+    .innerJoin(agents, eq(agents.id, agentTokens.agentId))
+    .where(eq(agentTokens.tokenHash, tokenHash));
+  return row;
+}
+
+/** Records that the token was used now, unless that was recorded within the last minute. */
+export async function touchToken(
+  db: Executor,
+  workspaceId: string,
+  tokenId: string,
+) {
+  await db
+    .update(agentTokens)
+    .set({ lastUsedAt: sql`now()` })
+    .where(
+      and(
+        eq(agentTokens.workspaceId, workspaceId),
+        eq(agentTokens.id, tokenId),
+        sql`(${agentTokens.lastUsedAt} IS NULL OR ${agentTokens.lastUsedAt} < now() - interval '1 minute')`,
+      ),
+    );
+}
+
+/** Revokes the token, keeping the first time if it already was. Undefined if none matched. */
+export async function revokeToken(
+  db: Executor,
+  workspaceId: string,
+  tokenId: string,
+) {
+  const [row] = await db
+    .update(agentTokens)
+    .set({ revokedAt: sql`coalesce(${agentTokens.revokedAt}, now())` })
+    .where(
+      and(
+        eq(agentTokens.workspaceId, workspaceId),
+        eq(agentTokens.id, tokenId),
+      ),
+    )
+    .returning({ id: agentTokens.id, revokedAt: agentTokens.revokedAt });
   return row;
 }

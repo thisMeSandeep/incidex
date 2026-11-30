@@ -2,6 +2,7 @@
 // Every table, column and index here is explained in docs/06-data-model.md.
 import { randomUUIDv7 } from "node:crypto";
 import {
+  AGENT_TOKEN_SCOPES,
   FINDING_CONFIDENCES,
   FINDING_KINDS,
   INCIDENT_STATUSES,
@@ -56,6 +57,7 @@ export const findingConfidence = pgEnum(
   "finding_confidence",
   FINDING_CONFIDENCES,
 );
+export const agentTokenScope = pgEnum("agent_token_scope", AGENT_TOKEN_SCOPES);
 
 // --- Authors and editors: a human or an agent (docs/06-data-model.md §4.5) ------------------
 // Two nullable keys, one per kind of writer. The agent key includes workspace_id, so a row can
@@ -293,6 +295,41 @@ export const agents = pgTable(
       sql`lower(${t.name})`,
     ),
     check("agents_name_check", sql`char_length(${t.name}) BETWEEN 1 AND 100`),
+  ],
+);
+
+/**
+ * A secret an agent authenticates with (step 3.2). Only its hash is stored, so a leaked
+ * database cannot be used to act as an agent. One agent can have several
+ * (docs/06-data-model.md §4.8).
+ */
+export const agentTokens = pgTable(
+  "agent_tokens",
+  {
+    id: id(),
+    workspaceId: uuid("workspace_id")
+      .notNull()
+      .references(() => workspaces.id, { onDelete: "cascade" }),
+    agentId: uuid("agent_id").notNull(),
+    tokenHash: text("token_hash").notNull().unique(),
+    scope: agentTokenScope("scope").notNull(),
+    // The admin who made it: accountable for what is done with it.
+    createdByUserId: uuid("created_by_user_id")
+      .notNull()
+      .references(() => users.id),
+    createdAt: timestamps.createdAt,
+    // To the nearest minute, so reading does not cost a write per request.
+    lastUsedAt: timestamp("last_used_at", { withTimezone: true }),
+    revokedAt: timestamp("revoked_at", { withTimezone: true }),
+  },
+  (t) => [
+    foreignKey({
+      name: "agent_tokens_agent_fkey",
+      columns: [t.workspaceId, t.agentId],
+      foreignColumns: [agents.workspaceId, agents.id],
+    }).onDelete("cascade"),
+    // Refuses anything that is not a SHA-256 hex digest, such as the token itself.
+    check("agent_tokens_hash_check", sql`${t.tokenHash} ~ '^[0-9a-f]{64}$'`),
   ],
 );
 

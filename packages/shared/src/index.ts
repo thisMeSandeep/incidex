@@ -130,11 +130,48 @@ export type InvitationIdInput = z.infer<typeof invitationIdSchema>;
 
 // --- Agents -----------------------------------------------------------------------------
 
-export const agentIdSchema = z.object({
-  agentId: z.uuid("Unknown agent"),
+export const AGENT_NAME_MAX = 100;
+
+export const createAgentSchema = z.object({
+  name: z
+    .string("Enter a name")
+    .trim()
+    .min(1, "Enter a name")
+    .max(AGENT_NAME_MAX, `Name must be at most ${AGENT_NAME_MAX} characters`),
 });
 
-export type AgentIdInput = z.infer<typeof agentIdSchema>;
+export type CreateAgentInput = z.infer<typeof createAgentSchema>;
+
+/** What a token may do: only read, or also write (docs/06-data-model.md §4.8). */
+export const AGENT_TOKEN_SCOPES = ["read", "read_write"] as const;
+
+export const agentTokenScopeSchema = z.enum(AGENT_TOKEN_SCOPES, {
+  error: `scope must be one of ${AGENT_TOKEN_SCOPES.join(", ")}`,
+});
+
+export type AgentTokenScope = z.infer<typeof agentTokenScopeSchema>;
+
+export const createAgentTokenSchema = z.object({
+  agentId: z.uuid("Unknown agent"),
+  scope: agentTokenScopeSchema,
+});
+
+export type CreateAgentTokenInput = z.infer<typeof createAgentTokenSchema>;
+
+export const agentTokenIdSchema = z.object({
+  tokenId: z.uuid("Unknown token"),
+});
+
+export type AgentTokenIdInput = z.infer<typeof agentTokenIdSchema>;
+
+/**
+ * The token itself: "inx_" and 32 random bytes in base64url. The prefix makes a leaked token
+ * recognizable, to people and to secret scanners. Only the shape: whether it is valid is the
+ * database's answer.
+ */
+export const agentTokenSchema = z
+  .string()
+  .regex(/^inx_[A-Za-z0-9_-]{43}$/, "Not an agent token (inx_...)");
 
 // --- Incidents --------------------------------------------------------------------------
 

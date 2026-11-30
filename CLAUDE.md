@@ -51,14 +51,14 @@ The design lives in `docs/`. Read the relevant file before working on a step:
 
 ## Stack (end state; parts arrive per §1a)
 
-TypeScript strict, Node 26 (runs Next.js), Bun 1.4 (package manager, workspaces, script runner) + Turborepo, Biome for lint and format. Next.js 16 App Router + React 19 + Tailwind 4 + shadcn/ui. Drizzle ORM on Postgres 17 (pgvector image). Better Auth for humans, hashed bearer tokens for agents (from step 3.2). MCP SDK v2 (`@modelcontextprotocol/server`, not the v1 `@modelcontextprotocol/sdk`) in `apps/mcp`, run on Bun. Later: Hocuspocus + Yjs + Tiptap, Redis + BullMQ, Vercel AI SDK via OpenRouter.
+TypeScript strict, Node 26 (runs Next.js), Bun 1.4 (package manager, workspaces, script runner) + Turborepo, Biome for lint and format. Next.js 16 App Router + React 19 + Tailwind 4 + shadcn/ui. Drizzle ORM on Postgres 17 (pgvector image). Better Auth for humans, hashed bearer tokens for agents (over HTTP and stdio). MCP SDK v2 (`@modelcontextprotocol/server`, not the v1 `@modelcontextprotocol/sdk`) in `apps/mcp`, run on Bun. Later: Hocuspocus + Yjs + Tiptap, Redis + BullMQ, Vercel AI SDK via OpenRouter.
 
 ## Layout
 
 ```
 apps/web          Next.js app (UI, server actions, route handlers, auth)
 apps/web/actions  Server actions, one file per domain (workspaces.ts, members.ts, ...), named <coreService>Action
-apps/mcp          MCP server for agents: server.ts (createServer), tools/ (one file per domain), result.ts (errors), stdio.ts (entry; nothing may write to stdout)
+apps/mcp          MCP server for agents: server.ts (createServer), tools/ (one file per domain), result.ts (errors); entries: http.ts (app.ts: token check, Express) and stdio.ts (nothing may write to stdout)
 packages/shared   Zod schemas and types shared by apps and the browser
 packages/core     Service layer, one folder per domain (<domain>/service.ts rules, <domain>/data.ts queries); actor.ts, errors.ts, auth.ts (Better Auth), email/; `@incidex/core/testing` for app tests
 packages/db       Drizzle schema, migrations, client, seed and test helpers (only packages/core may import it)
@@ -80,7 +80,7 @@ Run from the repository root:
 docker compose up -d --wait   # local Postgres; databases incidex and incidex_test
 cp .env.example .env          # once
 bun install
-bun run dev      # all dev servers (Next.js on http://localhost:3000)
+bun run dev      # all dev servers (Next.js on http://localhost:3000, MCP on http://127.0.0.1:3002/mcp)
 bun run lint     # Biome check (lint + format check) on the whole repo
 bun run format   # Biome: apply formatting and safe fixes
 bun run typecheck # tsc --noEmit in every package
@@ -90,7 +90,9 @@ bun run db:generate -- --name <what>  # write a migration from packages/db/src/s
 bun run db:migrate   # apply migrations to the dev database (DATABASE_URL)
 bun run db:seed      # demo workspace 'acme' with members, incidents, action items (safe to re-run)
 bun run db:studio    # Drizzle Studio: browse and edit the dev database at https://local.drizzle.studio
-bun --cwd apps/mcp src/stdio.ts  # MCP server over stdio; a client starts it, with INCIDEX_AGENT_ID set
+bun --cwd apps/mcp src/stdio.ts  # MCP server over stdio; a client starts it, with INCIDEX_AGENT_TOKEN set
+bun run agent:create-token --workspace acme --as ana@acme.test --agent "Claude Code" --scope read_write  # token on stdout, once
+bun run agent:revoke-token --workspace acme --as ana@acme.test [--token <id>]  # without --token: lists them
 docker compose down           # stop Postgres, keep data
 docker compose down -v        # stop and DELETE data (re-runs docker/postgres/init on next start)
 docker build -f apps/web/Dockerfile -t incidex-web .        # production web image (from the repo root)

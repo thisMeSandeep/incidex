@@ -7,6 +7,7 @@ import { createDb } from "../src/client";
 import {
   actionItems,
   agents,
+  agentTokens,
   findings,
   incidents,
   members,
@@ -420,5 +421,61 @@ describe("search column", () => {
       .from(incidents)
       .where(eq(incidents.id, incidentId));
     expect(row?.search).toContain("'disk'");
+  });
+});
+
+describe("agent_tokens", () => {
+  const agentId = randomUUIDv7();
+  const hash = () => randomUUIDv7().replaceAll("-", "").repeat(2);
+  const token = (overrides: Partial<typeof agentTokens.$inferInsert> = {}) => ({
+    workspaceId: acme,
+    agentId,
+    tokenHash: hash(),
+    scope: "read" as const,
+    createdByUserId: ana,
+    ...overrides,
+  });
+
+  beforeAll(async () => {
+    await db.insert(agents).values({
+      id: agentId,
+      workspaceId: acme,
+      name: `Token agent ${agentId.slice(-6)}`,
+      createdByUserId: ana,
+    });
+  });
+
+  it("refuses to store anything but a hash, such as the token itself", async () => {
+    const tokenHash = `inx_${"A".repeat(43)}`;
+    expect(
+      await violated(db.insert(agentTokens).values(token({ tokenHash }))),
+    ).toBe("agent_tokens_hash_check");
+  });
+
+  it("refuses the same hash twice", async () => {
+    const tokenHash = hash();
+    await db.insert(agentTokens).values(token({ tokenHash }));
+    expect(
+      await violated(db.insert(agentTokens).values(token({ tokenHash }))),
+    ).toBe("agent_tokens_token_hash_unique");
+  });
+
+  it("refuses an agent of another workspace", async () => {
+    expect(
+      await violated(
+        db.insert(agentTokens).values(token({ workspaceId: beta })),
+      ),
+    ).toBe("agent_tokens_agent_fkey");
+  });
+
+  it("deleting the agent deletes its tokens", async () => {
+    await db.insert(agentTokens).values(token());
+    await db.delete(agents).where(eq(agents.id, agentId));
+    expect(
+      await db
+        .select()
+        .from(agentTokens)
+        .where(eq(agentTokens.agentId, agentId)),
+    ).toEqual([]);
   });
 });

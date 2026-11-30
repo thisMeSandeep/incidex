@@ -13,6 +13,11 @@ export class NotFound extends CoreError {
   }
 }
 
+/** The caller did not prove who they are (a wrong or revoked agent token). */
+export class Unauthenticated extends CoreError {
+  readonly code = "UNAUTHENTICATED";
+}
+
 /** The actor is known and in the workspace, but their role does not allow this. */
 export class Forbidden extends CoreError {
   readonly code = "FORBIDDEN";
