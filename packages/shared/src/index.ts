@@ -173,6 +173,29 @@ export const agentTokenSchema = z
   .string()
   .regex(/^inx_[A-Za-z0-9_-]{43}$/, "Not an agent token (inx_...)");
 
+// --- What only agents send (MCP tools) ----------------------------------------------------
+
+/**
+ * Names one action, so that a retry of it is recognized (docs/06-data-model.md §4.9). At least
+ * 8 characters: "1" would collide with the agent's next action.
+ */
+export const idempotencyKeySchema = z
+  .string("idempotencyKey is required")
+  .trim()
+  .min(8, "idempotencyKey must be at least 8 characters")
+  .max(200, "idempotencyKey must be at most 200 characters");
+
+/**
+ * A time as agents must write it. With a time zone: JavaScript would read "2026-11-30T14:05"
+ * in the server's zone. (The browser converts to UTC before sending.) Whether it lies in the
+ * future is checked by the service's own schema.
+ */
+export const agentInstantSchema = z.iso.datetime({
+  offset: true,
+  error:
+    "Use an ISO 8601 time with a time zone, like 2026-11-30T14:05:00Z or 2026-11-30T19:35:00+05:30",
+});
+
 // --- Incidents --------------------------------------------------------------------------
 
 // In lifecycle order; the database enum keeps this order, so ORDER BY status follows it.

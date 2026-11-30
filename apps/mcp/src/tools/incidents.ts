@@ -1,19 +1,32 @@
 import {
-  type Actor,
+  createIncident,
   getIncident,
   listActionItems,
   listFindings,
   listIncidents,
   listTimelineEvents,
+  updateIncident,
 } from "@incidex/core";
-import { incidentIdSchema, listIncidentsSchema } from "@incidex/shared";
+import {
+  createIncidentSchema,
+  incidentStatusSchema,
+  listIncidentsSchema,
+} from "@incidex/shared";
 import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { toolResult } from "../result";
+import {
+  type GetCaller,
+  idempotencyKey,
+  incidentId,
+  instant,
+  readOnly,
+  write,
+  writeResult,
+} from "./common";
 
-// The validation is the shared schemas' (CLAUDE.md rule 3); only the descriptions, which are
-// the agent's documentation, are added here. Strict: a misspelled argument is refused rather
-// than ignored, because ignoring a filter returns a full list that looks filtered.
+// Strict: a misspelled argument is refused rather than ignored, because ignoring a filter
+// returns a full list that looks filtered.
 const list = listIncidentsSchema.shape;
 const listInput = z.strictObject({
   status: list.status.describe(
@@ -31,26 +44,37 @@ const listInput = z.strictObject({
   limit: list.limit.describe("How many incidents to return."),
 });
 
-const getInput = z.strictObject({
-  incidentId: incidentIdSchema.shape.incidentId.describe(
-    "The incident's id (a UUID), from list_incidents.",
+const getInput = z.strictObject({ incidentId });
+
+const create = createIncidentSchema.shape;
+const createInput = z.strictObject({
+  title: create.title.describe(
+    "What is broken, as people would notice it: 'Checkout API returns 502 for 20% of requests'.",
   ),
+  description: create.description.describe(
+    "What you know so far: symptoms, scope, error messages. Leave out secrets and personal data.",
+  ),
+  severity: create.severity.describe(
+    "SEV1: most users or a core function are down. SEV2: many users or an important function. SEV3: some users, or a workaround exists. SEV4: minor, no users affected yet.",
+  ),
+  startedAt: instant(
+    "When the problem began, if earlier than now. Leave out for now.",
+  ),
+  idempotencyKey,
 });
 
-const readOnly = {
-  readOnlyHint: true,
-  destructiveHint: false,
-  idempotentHint: true,
-  // Only Incidex's own data.
-  openWorldHint: false,
-};
+const updateStatusInput = z.strictObject({
+  incidentId,
+  status: incidentStatusSchema.describe(
+    "investigating: the cause is unknown. identified: the cause is known. mitigated: users are no longer affected. Agents can't set resolved, or change a resolved incident.",
+  ),
+  idempotencyKey,
+});
 
-/** `getActor` is called on every tool call, so a removed agent loses access at once. */
 export function registerIncidentTools(
   server: McpServer,
-  getActor: () => Promise<Actor>,
+  getCaller: GetCaller,
 ): void {
-  // list incidents tool
   server.registerTool(
     "list_incidents",
     {
@@ -60,10 +84,10 @@ export function registerIncidentTools(
       inputSchema: listInput,
       annotations: readOnly,
     },
-    (input) => toolResult(async () => listIncidents(await getActor(), input)),
+    (input) =>
+      toolResult(async () => listIncidents((await getCaller()).actor, input)),
   );
 
-  // get incidents tool
   server.registerTool(
     "get_incident",
     {
@@ -75,7 +99,7 @@ export function registerIncidentTools(
     },
     (input) =>
       toolResult(async () => {
-        const actor = await getActor();
+        const { actor } = await getCaller();
         const [incident, timeline, findings, actionItems] = await Promise.all([
           getIncident(actor, input),
           listTimelineEvents(actor, input),
@@ -84,5 +108,29 @@ export function registerIncidentTools(
         ]);
         return { incident, timeline, findings, actionItems };
       }),
+  );
+
+  server.registerTool(
+    "create_incident",
+    {
+      title: "Create incident",
+      description:
+        "Open a new incident for a problem people should know about. First check with list_incidents that it is not already there; if it is, add to that one instead. It starts as investigating. Returns the incident as JSON, with the id the other tools need.",
+      inputSchema: createInput,
+      annotations: write,
+    },
+    (input) => writeResult(getCaller, input, createIncident),
+  );
+
+  server.registerTool(
+    "update_status",
+    {
+      title: "Update status",
+      description:
+        "Change an incident's status as the work moves on: investigating, identified or mitigated. The change is added to the timeline. To have it resolved or reopened, ask a person. Returns the incident as JSON.",
+      inputSchema: updateStatusInput,
+      annotations: write,
+    },
+    (input) => writeResult(getCaller, input, updateIncident),
   );
 }

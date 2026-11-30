@@ -28,8 +28,7 @@ process.stdin.once("end", () => process.exit(0));
 process.stdin.once("close", () => process.exit(0));
 
 // The token is checked on every call, so a revoked one stops working while connected.
-serveStdio(
-  () => createServer(async () => (await authenticateAgentToken(token)).actor),
-  { onerror: (error) => console.error("MCP connection error", error) },
-);
+serveStdio(() => createServer(() => authenticateAgentToken(token)), {
+  onerror: (error) => console.error("MCP connection error", error),
+});
 console.error("Incidex MCP server running on stdio");

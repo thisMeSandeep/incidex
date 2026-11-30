@@ -48,6 +48,7 @@ The design lives in `docs/`. Read the relevant file before working on a step:
 7. Untrusted text (logs, agent-written content) is stored as data. It never goes into a system prompt, changes permissions or triggers actions.
 8. `packages/core/src` is organised by domain: one folder per domain (`incidents/`, `members/`, `invitations/`, `workspaces/`, ...) holding `service.ts` and `data.ts`, plus small helpers the domain needs (e.g. `incidents/cursor.ts`). Queries live only in `<domain>/data.ts`, which `core` does not export. A data function takes an executor (the pool or a transaction) first, and a `workspaceId` unless it is a user-level lookup. It has no actor, no permission checks and no Zod, and returns rows or `undefined`. A service may call another domain's data functions inside its transaction (e.g. `members/service.ts` clears commanders through `incidents/data.ts`). Services (`<domain>/service.ts`) own the actor, input validation, permission check, transaction and typed errors. Shared pieces sit at the top of `src/`: `actor.ts`, `errors.ts`, `validate.ts`, `db.ts`, `env.ts`, `auth.ts`, `email/`.
 9. Better Auth handles identity only (users, sessions, logins). Workspaces, members and invitations are our tables, written only through `core` services.
+10. A write that agents can call takes an optional `idempotency` argument and does all its work inside `once()` (`core/src/idempotency/service.ts`), using the transaction it is given and never `getDb()`, so the write and its key commit together.
 
 ## Stack (end state; parts arrive per §1a)
 

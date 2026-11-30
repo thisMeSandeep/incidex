@@ -32,6 +32,7 @@ export {
   updateFinding,
 } from "./findings/service";
 export { checkHealth, type Health } from "./health/service";
+export type { Idempotency } from "./idempotency/service";
 export {
   createIncident,
   getIncident,

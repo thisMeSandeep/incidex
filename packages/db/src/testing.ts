@@ -32,6 +32,7 @@ const tables = [
   schema.findings,
   schema.actionItems,
   schema.incidents,
+  schema.idempotencyKeys,
   schema.agentTokens,
   schema.agents,
   schema.invitations,

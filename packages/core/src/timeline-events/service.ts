@@ -1,3 +1,4 @@
+import type { Executor } from "@incidex/db";
 import {
   addTimelineEventSchema,
   incidentIdSchema,
@@ -14,6 +15,7 @@ import {
 } from "../actor";
 import { getDb } from "../db";
 import { NotFound } from "../errors";
+import { type Idempotency, once } from "../idempotency/service";
 import * as incidentsData from "../incidents/data";
 import { parse } from "../validate";
 import * as timelineData from "./data";
@@ -38,14 +40,16 @@ export async function listTimelineEvents(actor: Actor, input: unknown) {
   return timelineData.listTimelineEvents(db, actor.workspaceId, incidentId);
 }
 
-export async function addTimelineEvent(actor: Actor, input: unknown) {
-  const { incidentId, occurredAt, eventType, body } = parse(
-    addTimelineEventSchema,
-    input,
-  );
+export async function addTimelineEvent(
+  actor: Actor,
+  input: unknown,
+  idempotency?: Idempotency,
+) {
+  const data = parse(addTimelineEventSchema, input);
+  const { incidentId, occurredAt, eventType, body } = data;
   assertCan(actor, "timelineEvents.write");
 
-  const id = await getDb().transaction(async (tx) => {
+  return once(actor, idempotency, "addTimelineEvent", data, async (tx) => {
     if (
       !(await incidentsData.incidentExists(tx, actor.workspaceId, incidentId))
     ) {
@@ -59,9 +63,8 @@ export async function addTimelineEvent(actor: Actor, input: unknown) {
       body,
       ...authorColumns(actor),
     });
-    return row.id;
+    return mustFind(tx, actor, row.id);
   });
-  return mustFind(actor, id);
 }
 
 /**
@@ -93,7 +96,7 @@ export async function updateTimelineEvent(actor: Actor, input: unknown) {
     { ...changes, ...editorColumns(actor) },
   );
   if (!updated) throw new NotFound("Timeline event");
-  return mustFind(actor, timelineEventId);
+  return mustFind(getDb(), actor, timelineEventId);
 }
 
 /** Deletes the event for good (hard delete, decided in step 2.2). People only. */
@@ -109,9 +112,9 @@ export async function deleteTimelineEvent(actor: Actor, input: unknown) {
   if (!deleted) throw new NotFound("Timeline event");
 }
 
-async function mustFind(actor: Actor, timelineEventId: string) {
+async function mustFind(db: Executor, actor: Actor, timelineEventId: string) {
   const event = await timelineData.findTimelineEvent(
-    getDb(),
+    db,
     actor.workspaceId,
     timelineEventId,
   );

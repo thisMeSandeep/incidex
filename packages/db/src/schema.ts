@@ -18,8 +18,10 @@ import {
   date,
   foreignKey,
   index,
+  json,
   pgEnum,
   pgTable,
+  primaryKey,
   text,
   timestamp,
   unique,
@@ -330,6 +332,46 @@ export const agentTokens = pgTable(
     }).onDelete("cascade"),
     // Refuses anything that is not a SHA-256 hex digest, such as the token itself.
     check("agent_tokens_hash_check", sql`${t.tokenHash} ~ '^[0-9a-f]{64}$'`),
+    // Adds no rule (id is already unique); it is the target of the composite key below.
+    unique("agent_tokens_workspace_id_id_key").on(t.workspaceId, t.id),
+  ],
+);
+
+/**
+ * What an agent's write returned the first time (step 3.3), so that a retry with the same key
+ * returns it again instead of writing twice (docs/06-data-model.md §4.9).
+ */
+export const idempotencyKeys = pgTable(
+  "idempotency_keys",
+  {
+    workspaceId: uuid("workspace_id")
+      .notNull()
+      .references(() => workspaces.id, { onDelete: "cascade" }),
+    tokenId: uuid("token_id").notNull(),
+    key: text("key").notNull(),
+    // What was called, for the error when a key is reused for something else.
+    operation: text("operation").notNull(),
+    requestHash: text("request_hash").notNull(),
+    // json, not jsonb: it keeps the order of the fields, so a replay is identical. Null only
+    // inside the transaction that claims the key; nobody else ever sees that.
+    response: json("response"),
+    createdAt: timestamps.createdAt,
+  },
+  (t) => [
+    // A second call with the same key waits here for the first one to commit or roll back.
+    primaryKey({
+      name: "idempotency_keys_pkey",
+      columns: [t.tokenId, t.key],
+    }),
+    foreignKey({
+      name: "idempotency_keys_token_fkey",
+      columns: [t.workspaceId, t.tokenId],
+      foreignColumns: [agentTokens.workspaceId, agentTokens.id],
+    }).onDelete("cascade"),
+    check(
+      "idempotency_keys_key_check",
+      sql`char_length(${t.key}) BETWEEN 8 AND 200`,
+    ),
   ],
 );
 

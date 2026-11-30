@@ -1,3 +1,4 @@
+import type { Executor } from "@incidex/db";
 import {
   actionItemIdSchema,
   createActionItemSchema,
@@ -8,6 +9,7 @@ import {
 import { type Actor, assertCan, authorColumns } from "../actor";
 import { getDb } from "../db";
 import { NotFound } from "../errors";
+import { type Idempotency, once } from "../idempotency/service";
 import * as incidentsData from "../incidents/data";
 import { lockAssignee } from "../members/service";
 import { parse } from "../validate";
@@ -33,14 +35,16 @@ export async function listActionItems(actor: Actor, input: unknown) {
   return actionItemsData.listActionItems(db, actor.workspaceId, incidentId);
 }
 
-export async function createActionItem(actor: Actor, input: unknown) {
-  const { incidentId, title, ownerId, dueDate } = parse(
-    createActionItemSchema,
-    input,
-  );
+export async function createActionItem(
+  actor: Actor,
+  input: unknown,
+  idempotency?: Idempotency,
+) {
+  const data = parse(createActionItemSchema, input);
+  const { incidentId, title, ownerId, dueDate } = data;
   assertCan(actor, "actionItems.write");
 
-  const id = await getDb().transaction(async (tx) => {
+  return once(actor, idempotency, "createActionItem", data, async (tx) => {
     if (
       !(await incidentsData.incidentExists(tx, actor.workspaceId, incidentId))
     ) {
@@ -55,9 +59,8 @@ export async function createActionItem(actor: Actor, input: unknown) {
       dueDate: dueDate ?? null,
       ...authorColumns(actor),
     });
-    return row.id;
+    return mustFind(tx, actor, row.id);
   });
-  return mustFind(actor, id);
 }
 
 /** Changes the fields given and leaves the others alone (like updateIncident). */
@@ -77,7 +80,7 @@ export async function updateActionItem(actor: Actor, input: unknown) {
     );
     if (!updated) throw new NotFound("Action item");
   });
-  return mustFind(actor, actionItemId);
+  return mustFind(getDb(), actor, actionItemId);
 }
 
 /** Marks done or not done. Sending the same value twice is harmless (no toggle). */
@@ -91,7 +94,7 @@ export async function setActionItemDone(actor: Actor, input: unknown) {
     done,
   );
   if (!updated) throw new NotFound("Action item");
-  return mustFind(actor, actionItemId);
+  return mustFind(getDb(), actor, actionItemId);
 }
 
 export async function deleteActionItem(actor: Actor, input: unknown) {
@@ -105,9 +108,9 @@ export async function deleteActionItem(actor: Actor, input: unknown) {
   if (!deleted) throw new NotFound("Action item");
 }
 
-async function mustFind(actor: Actor, actionItemId: string) {
+async function mustFind(db: Executor, actor: Actor, actionItemId: string) {
   const item = await actionItemsData.findActionItem(
-    getDb(),
+    db,
     actor.workspaceId,
     actionItemId,
   );

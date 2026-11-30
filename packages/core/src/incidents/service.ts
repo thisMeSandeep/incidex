@@ -1,3 +1,4 @@
+import type { Executor } from "@incidex/db";
 import {
   createIncidentSchema,
   incidentIdSchema,
@@ -7,6 +8,7 @@ import {
 import { type Actor, assertCan, authorColumns } from "../actor";
 import { getDb } from "../db";
 import { NotFound } from "../errors";
+import { type Idempotency, once } from "../idempotency/service";
 import { lockAssignee } from "../members/service";
 import * as timelineData from "../timeline-events/data";
 import { parse } from "../validate";
@@ -15,20 +17,25 @@ import * as incidentsData from "./data";
 import { assertStatusChange } from "./status";
 
 /** Opens an incident. It starts as `investigating`, with no commander. */
-export async function createIncident(actor: Actor, input: unknown) {
+export async function createIncident(
+  actor: Actor,
+  input: unknown,
+  idempotency?: Idempotency,
+) {
   const data = parse(createIncidentSchema, input);
   assertCan(actor, "incidents.write");
 
-  const db = getDb();
-  const { id } = await incidentsData.insertIncident(db, {
-    workspaceId: actor.workspaceId,
-    title: data.title,
-    description: data.description,
-    severity: data.severity,
-    startedAt: data.startedAt ?? new Date(),
-    ...authorColumns(actor),
+  return once(actor, idempotency, "createIncident", data, async (tx) => {
+    const { id } = await incidentsData.insertIncident(tx, {
+      workspaceId: actor.workspaceId,
+      title: data.title,
+      description: data.description,
+      severity: data.severity,
+      startedAt: data.startedAt ?? new Date(),
+      ...authorColumns(actor),
+    });
+    return mustFind(tx, actor, id);
   });
-  return mustFind(actor, id);
 }
 
 /**
@@ -40,7 +47,7 @@ export async function getIncident(actor: Actor, input: unknown) {
   assertCan(actor, "incidents.read");
   const parsed = incidentIdSchema.safeParse(input);
   if (!parsed.success) throw new NotFound("Incident");
-  return mustFind(actor, parsed.data.incidentId);
+  return mustFind(getDb(), actor, parsed.data.incidentId);
 }
 
 /**
@@ -82,16 +89,18 @@ export async function listIncidents(actor: Actor, input: unknown = {}) {
  * is written to the timeline in the same transaction, so it records who changed it and when
  * (decided in step 2.3). The whole call is refused if the move is not allowed.
  */
-export async function updateIncident(actor: Actor, input: unknown) {
-  const { incidentId, commanderId, ...fields } = parse(
-    updateIncidentSchema,
-    input,
-  );
+export async function updateIncident(
+  actor: Actor,
+  input: unknown,
+  idempotency?: Idempotency,
+) {
+  const data = parse(updateIncidentSchema, input);
+  const { incidentId, commanderId, ...fields } = data;
   const touchesFields = Object.values(fields).some((v) => v !== undefined);
   if (touchesFields) assertCan(actor, "incidents.write");
   if (commanderId !== undefined) assertCan(actor, "incidents.command");
 
-  await getDb().transaction(async (tx) => {
+  return once(actor, idempotency, "updateIncident", data, async (tx) => {
     // Lock order: the member row (lockAssignee), then the incident row. A demotion locks in
     // the same order (members, then incidents), so the two can never deadlock.
     if (commanderId) {
@@ -128,14 +137,13 @@ export async function updateIncident(actor: Actor, input: unknown) {
         ...authorColumns(actor),
       });
     }
+    return mustFind(tx, actor, incidentId);
   });
-
-  return mustFind(actor, incidentId);
 }
 
-async function mustFind(actor: Actor, incidentId: string) {
+async function mustFind(db: Executor, actor: Actor, incidentId: string) {
   const incident = await incidentsData.findIncident(
-    getDb(),
+    db,
     actor.workspaceId,
     incidentId,
   );

@@ -1,10 +1,6 @@
 // The MCP server over Streamable HTTP, stateless: every request carries its token, gets its
 // own McpServer and leaves nothing behind, so any instance can answer any request.
-import {
-  type Actor,
-  authenticateAgentToken,
-  Unauthenticated,
-} from "@incidex/core";
+import { authenticateAgentToken, Unauthenticated } from "@incidex/core";
 import {
   localhostHostValidation,
   localhostOriginValidation,
@@ -17,16 +13,16 @@ import express, {
   type Response,
 } from "express";
 import { createServer } from "./server";
+import type { Caller } from "./tools/common";
 
 // The largest tool input is a 20,000-character text, at most 120 KB as JSON (\uXXXX escapes).
 const MAX_BODY_BYTES = 256 * 1024;
 
 const logError = (error: unknown) => console.error("MCP request error", error);
 
-/** `buildServer` is replaced only in tests. */
-export function createApp(buildServer: typeof createServer = createServer) {
+export function createApp() {
   const handler = createMcpHandler(
-    ({ authInfo }) => buildServer(async () => actorOf(authInfo)),
+    ({ authInfo }) => createServer(async () => callerOf(authInfo)),
     { onerror: logError },
   );
   const handleMcp = toNodeHandler(handler, {
@@ -81,7 +77,7 @@ async function authenticate(
       token: tokenId,
       clientId: agent.id,
       scopes: [scope],
-      extra: { actor },
+      extra: { caller: { actor, tokenId } satisfies Caller },
     };
   } catch (error) {
     if (error instanceof Unauthenticated) {
@@ -105,9 +101,9 @@ async function authenticate(
   }
 }
 
-function actorOf(authInfo: AuthInfo | undefined): Actor {
-  const actor = authInfo?.extra?.actor;
+function callerOf(authInfo: AuthInfo | undefined): Caller {
+  const caller = authInfo?.extra?.caller;
   // Unreachable: /mcp never gets here without authenticate(). Fail closed if that changes.
-  if (!actor) throw new Unauthenticated("This request has no agent token.");
-  return actor as Actor;
+  if (!caller) throw new Unauthenticated("This request has no agent token.");
+  return caller as Caller;
 }

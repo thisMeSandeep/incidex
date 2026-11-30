@@ -9,6 +9,7 @@ import {
   agents,
   agentTokens,
   findings,
+  idempotencyKeys,
   incidents,
   members,
   timelineEvents,
@@ -476,6 +477,73 @@ describe("agent_tokens", () => {
         .select()
         .from(agentTokens)
         .where(eq(agentTokens.agentId, agentId)),
+    ).toEqual([]);
+  });
+});
+
+describe("idempotency_keys", () => {
+  const agentId = randomUUIDv7();
+  const tokenId = randomUUIDv7();
+  const row = (
+    overrides: Partial<typeof idempotencyKeys.$inferInsert> = {},
+  ) => ({
+    workspaceId: acme,
+    tokenId,
+    key: `key-${randomUUIDv7()}`,
+    operation: "createIncident",
+    requestHash: "0".repeat(64),
+    ...overrides,
+  });
+
+  beforeAll(async () => {
+    await db.insert(agents).values({
+      id: agentId,
+      workspaceId: acme,
+      name: `Key agent ${agentId.slice(-6)}`,
+      createdByUserId: ana,
+    });
+    await db.insert(agentTokens).values({
+      id: tokenId,
+      workspaceId: acme,
+      agentId,
+      tokenHash: "a".repeat(64),
+      scope: "read_write",
+      createdByUserId: ana,
+    });
+  });
+
+  it("refuses the same key twice for one token", async () => {
+    const key = `key-${randomUUIDv7()}`;
+    await db.insert(idempotencyKeys).values(row({ key }));
+    expect(
+      await violated(db.insert(idempotencyKeys).values(row({ key }))),
+    ).toBe("idempotency_keys_pkey");
+  });
+
+  it("refuses a token of another workspace", async () => {
+    expect(
+      await violated(
+        db.insert(idempotencyKeys).values(row({ workspaceId: beta })),
+      ),
+    ).toBe("idempotency_keys_token_fkey");
+  });
+
+  it("refuses a key that is too short or too long", async () => {
+    for (const key of ["1234567", "x".repeat(201)]) {
+      expect(
+        await violated(db.insert(idempotencyKeys).values(row({ key }))),
+      ).toBe("idempotency_keys_key_check");
+    }
+  });
+
+  it("deleting the token deletes its keys", async () => {
+    await db.insert(idempotencyKeys).values(row());
+    await db.delete(agentTokens).where(eq(agentTokens.id, tokenId));
+    expect(
+      await db
+        .select()
+        .from(idempotencyKeys)
+        .where(eq(idempotencyKeys.tokenId, tokenId)),
     ).toEqual([]);
   });
 });

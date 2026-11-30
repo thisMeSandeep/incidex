@@ -1,5 +1,6 @@
 // The server over HTTP: in this process (most tests), and as the real Bun process (the last).
 import { type ChildProcess, spawn } from "node:child_process";
+import { randomUUIDv7 } from "node:crypto";
 import type { AddressInfo, Server } from "node:net";
 import { createServer as createTcpServer } from "node:net";
 import { tmpdir } from "node:os";
@@ -23,26 +24,11 @@ import {
 } from "@modelcontextprotocol/client";
 import { afterAll, afterEach, beforeAll, describe, expect, test } from "vitest";
 import { createApp } from "../src/app";
-import { toolResult } from "../src/result";
-import { createServer } from "../src/server";
 
 const appDir = resolve(import.meta.dirname, "..");
 const WRONG_TOKEN = `inx_${"A".repeat(43)}`;
 
-// The real server plus one write tool, which only exists here: the first real ones come in
-// step 3.3. It shows what a token's scope allows, through the whole path.
-const { app, close } = createApp((getActor) => {
-  const server = createServer(getActor);
-  server.registerTool("test_create_incident", {}, () =>
-    toolResult(async () =>
-      createIncident(await getActor(), {
-        title: "From a tool",
-        severity: "SEV4",
-      }),
-    ),
-  );
-  return server;
-});
+const { app, close } = createApp();
 
 let http: Server;
 let url: string;
@@ -87,10 +73,22 @@ async function connect(token: string, at = url, mode?: "auto") {
   return client;
 }
 
-async function call(client: Client, name: string) {
-  const result = await client.callTool({ name, arguments: {} });
+async function call(
+  client: Client,
+  name: string,
+  args: Record<string, unknown> = {},
+) {
+  const result = await client.callTool({ name, arguments: args });
   return { isError: result.isError ?? false, text: JSON.stringify(result) };
 }
+
+/** Opens an incident, with a key of its own unless one is given. */
+const create = (client: Client, idempotencyKey = `key-${randomUUIDv7()}`) =>
+  call(client, "create_incident", {
+    title: "From a tool",
+    severity: "SEV4",
+    idempotencyKey,
+  });
 
 /** One raw request, as a client that is not an SDK could send it. */
 function post(
@@ -137,15 +135,24 @@ describe("with a valid token", () => {
     const before = await count();
 
     const reader = await connect(readToken);
-    const refused = await call(reader, "test_create_incident");
+    const refused = await create(reader);
     expect(refused.isError).toBe(true);
     expect(refused.text).toMatch(/viewer/);
     expect(await count()).toBe(before);
 
     const writer = await connect(writeToken);
-    expect((await call(writer, "test_create_incident")).text).toMatch(
-      /Claude Code/,
-    );
+    expect((await create(writer)).text).toMatch(/Claude Code/);
+    expect(await count()).toBe(before + 1);
+  });
+
+  test("a retry on a new connection creates one incident: the key is in the database", async () => {
+    const count = async () => (await listIncidents(admin)).items.length;
+    const before = await count();
+    const key = `key-${randomUUIDv7()}`;
+    const first = await create(await connect(writeToken), key);
+    const again = await create(await connect(writeToken), key);
+    expect(first.isError || again.isError).toBe(false);
+    expect(again.text).toContain("nothing new was written");
     expect(await count()).toBe(before + 1);
   });
 
@@ -155,9 +162,7 @@ describe("with a valid token", () => {
         connect(i % 2 ? writeToken : readToken),
       ),
     );
-    const results = await Promise.all(
-      clients.map((c) => call(c, "test_create_incident")),
-    );
+    const results = await Promise.all(clients.map((c) => create(c)));
     expect(results.map((r) => r.isError)).toEqual(
       clients.map((_, i) => i % 2 === 0),
     );

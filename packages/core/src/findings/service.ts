@@ -1,3 +1,4 @@
+import type { Executor } from "@incidex/db";
 import {
   addFindingSchema,
   findingIdSchema,
@@ -14,6 +15,7 @@ import {
 } from "../actor";
 import { getDb } from "../db";
 import { NotFound } from "../errors";
+import { type Idempotency, once } from "../idempotency/service";
 import * as incidentsData from "../incidents/data";
 import { parse } from "../validate";
 import * as findingsData from "./data";
@@ -38,11 +40,16 @@ export async function listFindings(actor: Actor, input: unknown) {
   return findingsData.listFindings(db, actor.workspaceId, incidentId);
 }
 
-export async function addFinding(actor: Actor, input: unknown) {
-  const { incidentId, ...values } = parse(addFindingSchema, input);
+export async function addFinding(
+  actor: Actor,
+  input: unknown,
+  idempotency?: Idempotency,
+) {
+  const data = parse(addFindingSchema, input);
+  const { incidentId, ...values } = data;
   assertCan(actor, "findings.write");
 
-  const id = await getDb().transaction(async (tx) => {
+  return once(actor, idempotency, "addFinding", data, async (tx) => {
     if (
       !(await incidentsData.incidentExists(tx, actor.workspaceId, incidentId))
     ) {
@@ -54,9 +61,8 @@ export async function addFinding(actor: Actor, input: unknown) {
       ...values,
       ...authorColumns(actor),
     });
-    return row.id;
+    return mustFind(tx, actor, row.id);
   });
-  return mustFind(actor, id);
 }
 
 /**
@@ -85,7 +91,7 @@ export async function updateFinding(actor: Actor, input: unknown) {
     { ...changes, ...editorColumns(actor) },
   );
   if (!updated) throw new NotFound("Finding");
-  return mustFind(actor, findingId);
+  return mustFind(getDb(), actor, findingId);
 }
 
 /** Deletes the finding for good (hard delete, decided in step 2.2). People only. */
@@ -101,9 +107,9 @@ export async function deleteFinding(actor: Actor, input: unknown) {
   if (!deleted) throw new NotFound("Finding");
 }
 
-async function mustFind(actor: Actor, findingId: string) {
+async function mustFind(db: Executor, actor: Actor, findingId: string) {
   const finding = await findingsData.findFinding(
-    getDb(),
+    db,
     actor.workspaceId,
     findingId,
   );
