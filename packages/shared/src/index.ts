@@ -128,6 +128,14 @@ export const invitationIdSchema = z.object({
 
 export type InvitationIdInput = z.infer<typeof invitationIdSchema>;
 
+// --- Agents -----------------------------------------------------------------------------
+
+export const agentIdSchema = z.object({
+  agentId: z.uuid("Unknown agent"),
+});
+
+export type AgentIdInput = z.infer<typeof agentIdSchema>;
+
 // --- Incidents --------------------------------------------------------------------------
 
 // In lifecycle order; the database enum keeps this order, so ORDER BY status follows it.

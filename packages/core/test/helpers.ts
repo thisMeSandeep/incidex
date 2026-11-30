@@ -77,6 +77,11 @@ export async function makeAgent(
   return { agent, actor };
 }
 
+/** Deletes an agent that has written nothing (one with history cannot be deleted). */
+export async function deleteAgent(agentId: string) {
+  await getDb().delete(agents).where(eq(agents.id, agentId));
+}
+
 /** The token from the last invite email sent to `email` (dev outbox). */
 export function lastInviteToken(email: string): string {
   const mail = devOutbox.findLast((m) => m.to === email);

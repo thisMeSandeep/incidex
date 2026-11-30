@@ -51,15 +51,16 @@ The design lives in `docs/`. Read the relevant file before working on a step:
 
 ## Stack (end state; parts arrive per §1a)
 
-TypeScript strict, Node 26 (runs Next.js), Bun 1.4 (package manager, workspaces, script runner) + Turborepo, Biome for lint and format. Next.js 16 App Router + React 19 + Tailwind 4 + shadcn/ui. Drizzle ORM on Postgres 17 (pgvector image). Better Auth for humans, hashed bearer tokens for agents. Later: Hocuspocus + Yjs + Tiptap, Redis + BullMQ, `@modelcontextprotocol/sdk`, Vercel AI SDK via OpenRouter.
+TypeScript strict, Node 26 (runs Next.js), Bun 1.4 (package manager, workspaces, script runner) + Turborepo, Biome for lint and format. Next.js 16 App Router + React 19 + Tailwind 4 + shadcn/ui. Drizzle ORM on Postgres 17 (pgvector image). Better Auth for humans, hashed bearer tokens for agents (from step 3.2). MCP SDK v2 (`@modelcontextprotocol/server`, not the v1 `@modelcontextprotocol/sdk`) in `apps/mcp`, run on Bun. Later: Hocuspocus + Yjs + Tiptap, Redis + BullMQ, Vercel AI SDK via OpenRouter.
 
 ## Layout
 
 ```
 apps/web          Next.js app (UI, server actions, route handlers, auth)
 apps/web/actions  Server actions, one file per domain (workspaces.ts, members.ts, ...), named <coreService>Action
+apps/mcp          MCP server for agents: server.ts (createServer), tools/ (one file per domain), result.ts (errors), stdio.ts (entry; nothing may write to stdout)
 packages/shared   Zod schemas and types shared by apps and the browser
-packages/core     Service layer, one folder per domain (<domain>/service.ts rules, <domain>/data.ts queries); actor.ts, errors.ts, auth.ts (Better Auth), email/
+packages/core     Service layer, one folder per domain (<domain>/service.ts rules, <domain>/data.ts queries); actor.ts, errors.ts, auth.ts (Better Auth), email/; `@incidex/core/testing` for app tests
 packages/db       Drizzle schema, migrations, client, seed and test helpers (only packages/core may import it)
 docker/postgres   Init scripts for local Postgres (creates incidex_test)
 docker-compose.yml  Local Postgres (pgvector image), port 5432 on localhost only
@@ -69,7 +70,7 @@ docker-compose.prod.yml  Production stack (web on 127.0.0.1:3001, postgres, migr
 
 Server actions: every export of a `"use server"` file is a public HTTP endpoint, so those files export only actions. Each action re-checks the session (`requireUser` / `requireActorFromForm` from `lib/session.ts`), calls one `core` service, and returns an `ActionState`. Helpers go in `lib/`, never in `actions/`.
 
-Later steps add `apps/mcp`, `apps/realtime` and `packages/ai`. Images: `apps/web/Dockerfile` (web) and `packages/db/Dockerfile` (migrate); deploy guide in `learning/deploy/LEARN.md`. `BETTER_AUTH_URL` in production is the public `https://` URL, never the internal port. Internal packages are named `@incidex/<name>` and export TypeScript source directly (no build step); Next.js compiles them through `transpilePackages`.
+Later steps add `apps/realtime` and `packages/ai`. Images: `apps/web/Dockerfile` (web) and `packages/db/Dockerfile` (migrate); deploy guide in `learning/deploy/LEARN.md`. `BETTER_AUTH_URL` in production is the public `https://` URL, never the internal port. Internal packages are named `@incidex/<name>` and export TypeScript source directly (no build step); Next.js compiles them through `transpilePackages`.
 
 ## Commands
 
@@ -89,6 +90,7 @@ bun run db:generate -- --name <what>  # write a migration from packages/db/src/s
 bun run db:migrate   # apply migrations to the dev database (DATABASE_URL)
 bun run db:seed      # demo workspace 'acme' with members, incidents, action items (safe to re-run)
 bun run db:studio    # Drizzle Studio: browse and edit the dev database at https://local.drizzle.studio
+bun --cwd apps/mcp src/stdio.ts  # MCP server over stdio; a client starts it, with INCIDEX_AGENT_ID set
 docker compose down           # stop Postgres, keep data
 docker compose down -v        # stop and DELETE data (re-runs docker/postgres/init on next start)
 docker build -f apps/web/Dockerfile -t incidex-web .        # production web image (from the repo root)
