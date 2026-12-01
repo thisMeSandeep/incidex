@@ -1,8 +1,12 @@
 // The MCP server over Streamable HTTP, stateless: every request carries its token, gets its
 // own McpServer and leaves nothing behind, so any instance can answer any request.
-import { authenticateAgentToken, Unauthenticated } from "@incidex/core";
 import {
-  localhostHostValidation,
+  authenticateAgentToken,
+  checkHealth,
+  Unauthenticated,
+} from "@incidex/core";
+import {
+  hostHeaderValidation,
   localhostOriginValidation,
   toNodeHandler,
 } from "@modelcontextprotocol/node";
@@ -21,8 +25,17 @@ const MAX_BODY_BYTES = 256 * 1024;
 
 const logError = (error: unknown) => console.error("MCP request error", error);
 
-/** One limiter for the whole app: a server lives for one request, the limit must not. */
-export function createApp(limiter: RateLimiter = new TokenBucketLimiter()) {
+interface AppOptions {
+  /** One for the whole app: a server lives for one request, the limit must not. */
+  limiter?: RateLimiter;
+  /** The host name agents use, like mcp.example.com. Without it, only this machine's. */
+  publicHost?: string;
+}
+
+export function createApp({
+  limiter = new TokenBucketLimiter(),
+  publicHost,
+}: AppOptions = {}) {
   const handler = createMcpHandler(
     ({ authInfo }) =>
       createServer({ getCaller: async () => callerOf(authInfo), limiter }),
@@ -33,16 +46,31 @@ export function createApp(limiter: RateLimiter = new TokenBucketLimiter()) {
     onerror: logError,
     maxRequestBodySize: MAX_BODY_BYTES,
   });
-  const hostAllowed = localhostHostValidation();
+  const hostAllowed = hostHeaderValidation([
+    // Docker's health check, inside the container, uses 127.0.0.1.
+    "localhost",
+    "127.0.0.1",
+    "[::1]",
+    ...(publicHost ? [publicHost] : []),
+  ]);
   const originAllowed = localhostOriginValidation();
 
   const app = express();
   app.disable("x-powered-by");
 
   // A web page open in the same browser must not reach this server (DNS rebinding, CSRF).
-  // These answer 403 themselves. Deployment (3.7) allows its own host name.
+  // These answer 403 themselves.
   app.use((req, res, next) => {
     if (hostAllowed(req, res) && originAllowed(req, res)) next();
+  });
+
+  // For Docker's health check and the deploy workflow. Public, so it never says why.
+  app.get("/health", async (_req, res) => {
+    const { ok } = await checkHealth();
+    res
+      .status(ok ? 200 : 503)
+      .set("Cache-Control", "no-store")
+      .json({ status: ok ? "ok" : "unavailable" });
   });
 
   // No body parser: the token is checked before any of the body is read.

@@ -1,4 +1,5 @@
 import { CoreError, ValidationFailed } from "@incidex/core";
+import type { AgentTokenScope } from "@incidex/shared";
 
 /** What a server action returns to its form (via useActionState). */
 export interface ActionState {
@@ -10,6 +11,11 @@ export interface ActionState {
    * inputs use these as defaultValue to keep what the person typed.
    */
   values?: Record<string, string>;
+}
+
+/** What creating an agent token returns. The one time the token itself is sent anywhere. */
+export interface AgentTokenState extends ActionState {
+  created?: { id: string; token: string; scope: AgentTokenScope };
 }
 
 /** The text fields of a form, to send back with an error (files and hidden ids excluded). */

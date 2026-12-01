@@ -1,3 +1,4 @@
+import { can } from "@incidex/core";
 import Link from "next/link";
 import { Suspense } from "react";
 import { requireWorkspace } from "@/lib/session";
@@ -19,7 +20,7 @@ export default function WorkspaceLayout({
 
 async function WorkspaceNav({ params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params;
-  const { workspace } = await requireWorkspace(slug);
+  const { workspace, actor } = await requireWorkspace(slug);
   return (
     <nav className="flex items-center gap-4 text-sm">
       <span className="font-semibold">{workspace.name}</span>
@@ -32,6 +33,11 @@ async function WorkspaceNav({ params }: { params: Promise<{ slug: string }> }) {
       <Link href={`/w/${slug}/members`} className="hover:underline">
         Members
       </Link>
+      {can(actor, "agents.manage") && (
+        <Link href={`/w/${slug}/agents`} className="hover:underline">
+          Agents
+        </Link>
+      )}
     </nav>
   );
 }

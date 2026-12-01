@@ -66,13 +66,13 @@ packages/db       Drizzle schema, migrations, client, seed and test helpers (onl
 demo/quotes       Tiny project with a deliberate bug, for running agents against Incidex; not a workspace (demo/README.md)
 docker/postgres   Init scripts for local Postgres (creates incidex_test)
 docker-compose.yml  Local Postgres (pgvector image), port 5432 on localhost only
-docker-compose.prod.yml  Production stack (web on 127.0.0.1:3001, postgres, migrate); deploy.yml copies it to the VM. Caddy runs on the VM, not here.
+docker-compose.prod.yml  Production stack (web on 127.0.0.1:3001, mcp on 127.0.0.1:3003, postgres, migrate); deploy.yml copies it to the VM. Caddy runs on the VM, not here. Run locally only with `-p <other name>`: its project name is the dev one's.
 .env.production.example  Production settings for ~/incidex/.env on the VM
 ```
 
 Server actions: every export of a `"use server"` file is a public HTTP endpoint, so those files export only actions. Each action re-checks the session (`requireUser` / `requireActorFromForm` from `lib/session.ts`), calls one `core` service, and returns an `ActionState`. Helpers go in `lib/`, never in `actions/`.
 
-Later steps add `apps/realtime` and `packages/ai`. Images: `apps/web/Dockerfile` (web) and `packages/db/Dockerfile` (migrate); deploy guide in `learning/deploy/LEARN.md`. `BETTER_AUTH_URL` in production is the public `https://` URL, never the internal port. Internal packages are named `@incidex/<name>` and export TypeScript source directly (no build step); Next.js compiles them through `transpilePackages`.
+Later steps add `apps/realtime` and `packages/ai`. Images: `apps/web/Dockerfile` (web), `apps/mcp/Dockerfile` (mcp) and `packages/db/Dockerfile` (migrate); deploy guide in `learning/deploy/LEARN.md`. `BETTER_AUTH_URL` in production is the public `https://` URL, never the internal port. Internal packages are named `@incidex/<name>` and export TypeScript source directly (no build step); Next.js compiles them through `transpilePackages`.
 
 ## Commands
 
@@ -98,6 +98,7 @@ bun run agent:revoke-token --workspace acme --as ana@acme.test [--token <id>]  #
 docker compose down           # stop Postgres, keep data
 docker compose down -v        # stop and DELETE data (re-runs docker/postgres/init on next start)
 docker build -f apps/web/Dockerfile -t incidex-web .        # production web image (from the repo root)
+docker build -f apps/mcp/Dockerfile -t incidex-mcp .        # production MCP image
 docker build -f packages/db/Dockerfile -t incidex-migrate .  # one-off migration image
 ```
 

@@ -1,0 +1,9 @@
+{
+  "mcpServers": {
+    "incidex": {
+      "type": "http",
+      "url": "http://127.0.0.1:3002/mcp",
+      "headers": { "Authorization": "Bearer ${INCIDEX_AGENT_TOKEN}" }
+    }
+  }
+}

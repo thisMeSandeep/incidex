@@ -1,6 +1,7 @@
 // The server over HTTP: in this process (most tests), and as the real Bun process (the last).
 import { type ChildProcess, spawn } from "node:child_process";
 import { randomUUIDv7 } from "node:crypto";
+import { request } from "node:http";
 import type { AddressInfo, Server } from "node:net";
 import { createServer as createTcpServer } from "node:net";
 import { tmpdir } from "node:os";
@@ -30,7 +31,10 @@ const appDir = resolve(import.meta.dirname, "..");
 const WRONG_TOKEN = `inx_${"A".repeat(43)}`;
 
 // Never reached here; the limit has its own tests, with their own app.
-const { app, close } = createApp(new TokenBucketLimiter({ capacity: 10_000 }));
+const { app, close } = createApp({
+  limiter: new TokenBucketLimiter({ capacity: 10_000 }),
+  publicHost: "mcp.example.com",
+});
 
 let http: Server;
 let url: string;
@@ -218,7 +222,7 @@ describe("rate limit over HTTP", () => {
   beforeAll(async () => {
     // A clock that stands still: nothing is refilled during the tests.
     const limiter = new TokenBucketLimiter({ capacity: 5, now: () => 0 });
-    const made = createApp(limiter);
+    const made = createApp({ limiter });
     stop = made.close;
     limited = made.app.listen(0, "127.0.0.1");
     await new Promise((done) => limited.once("listening", done));
@@ -352,6 +356,96 @@ describe("hostile or broken requests", () => {
   });
 });
 
+/** A GET with any Host header, which fetch would not send. */
+function getAs(host: string, path: string, headers = {}) {
+  const { port } = http.address() as AddressInfo;
+  return new Promise<{ status: number; body: string }>((done, fail) => {
+    request({ port, host: "127.0.0.1", path, headers: { ...headers, host } })
+      .on("response", async (response) => {
+        let body = "";
+        for await (const chunk of response) body += chunk;
+        done({ status: response.statusCode ?? 0, body });
+      })
+      .on("error", fail)
+      .end();
+  });
+}
+
+describe("health", () => {
+  const at = (path: string) => new URL(path, url);
+
+  test("needs no token, is not cached, and says nothing else", async () => {
+    const response = await fetch(at("/health"));
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ status: "ok" });
+    expect(response.headers.get("cache-control")).toBe("no-store");
+    expect(response.headers.get("x-powered-by")).toBeNull();
+  });
+
+  test("is only read", async () => {
+    expect((await fetch(at("/health"), { method: "HEAD" })).status).toBe(200);
+    expect((await fetch(at("/health"), { method: "POST" })).status).toBe(404);
+  });
+
+  test("a web page cannot probe for it", async () => {
+    const headers = { Origin: "https://evil.example" };
+    expect((await fetch(at("/health"), { headers })).status).toBe(403);
+  });
+});
+
+describe("the host name", () => {
+  test("this machine's and the public one are answered, any other is refused", async () => {
+    for (const host of [
+      "127.0.0.1:3002",
+      "localhost",
+      "[::1]:3002",
+      "mcp.example.com",
+      "MCP.Example.com",
+      "mcp.example.com:443",
+    ]) {
+      expect((await getAs(host, "/health")).status, host).toBe(200);
+    }
+    for (const host of [
+      "evil.example",
+      "example.com",
+      "a.mcp.example.com",
+      "mcp.example.com.evil.example",
+      "mcp.example.com@evil.example",
+      "169.254.169.254",
+    ]) {
+      expect((await getAs(host, "/health")).status, host).toBe(403);
+      // Before the token is looked at.
+      const { status } = await getAs(host, "/mcp", bearer(readToken));
+      expect(status, host).toBe(403);
+    }
+  });
+
+  test("without a public one, only this machine's are answered", async () => {
+    const local = createApp();
+    const server = local.app.listen(0, "127.0.0.1");
+    await new Promise((done) => server.once("listening", done));
+    const { port } = server.address() as AddressInfo;
+    const status = await new Promise((done) =>
+      request({
+        port,
+        host: "127.0.0.1",
+        path: "/health",
+        headers: { host: "mcp.example.com" },
+      })
+        .on("response", (r) => done(r.resume().statusCode))
+        .end(),
+    );
+    await local.close();
+    server.close();
+    expect(status).toBe(403);
+  });
+
+  test("a page on the public host itself is refused: agents are not web pages", async () => {
+    const headers = { ...bearer(readToken), origin: "https://mcp.example.com" };
+    expect((await getAs("mcp.example.com", "/mcp", headers)).status).toBe(403);
+  });
+});
+
 describe("the real process, under Bun", () => {
   // A failed test never reaches its own kill, and would leave a server running.
   const children: ChildProcess[] = [];
@@ -419,6 +513,9 @@ describe("the real process, under Bun", () => {
     });
     await server.ready;
     const at = `http://127.0.0.1:${port}/mcp`;
+    const health = await fetch(new URL("/health", at));
+    expect(health.status).toBe(503);
+    expect(await health.json()).toEqual({ status: "unavailable" });
     const response = await post(bearer(readToken), { at });
     expect(response.status).toBe(503);
     expect(response.headers.get("retry-after")).toBe("5");
@@ -428,11 +525,47 @@ describe("the real process, under Bun", () => {
     expect(server.stderr()).not.toContain(readToken);
   }, 15_000);
 
+  test("listens on loopback unless told otherwise; empty settings count as unset", async () => {
+    for (const [extra, shown] of [
+      [{ MCP_LISTEN_ADDRESS: "", MCP_PUBLIC_HOST: "" }, "127.0.0.1"],
+      [
+        { MCP_LISTEN_ADDRESS: "0.0.0.0", MCP_PUBLIC_HOST: "MCP.Example.com" },
+        "0.0.0.0",
+      ],
+    ] as const) {
+      const port = await freePort();
+      const server = start(appDir, { ...extra, MCP_PORT: String(port) });
+      await server.ready;
+      expect(server.stderr()).toContain(`http://${shown}:${port}/mcp`);
+      const status = await new Promise((done) =>
+        request({
+          port,
+          host: "127.0.0.1",
+          path: "/health",
+          headers: { host: "mcp.example.com" },
+        })
+          .on("response", (r) => done(r.resume().statusCode))
+          .end(),
+      );
+      expect(status).toBe(shown === "0.0.0.0" ? 200 : 403);
+      server.child.kill("SIGTERM");
+      await server.exited;
+    }
+  }, 15_000);
+
   test("a port in use, a bad port and another project's folder stop it with a message", async () => {
     const { port } = http.address() as AddressInfo;
     for (const [cwd, extra, message] of [
       [appDir, { MCP_PORT: String(port) }, /in use/],
       [appDir, { MCP_PORT: "http" }, /must be a port number/],
+      [appDir, { MCP_LISTEN_ADDRESS: "everywhere" }, /must be an IP address/],
+      [
+        appDir,
+        { MCP_PUBLIC_HOST: "https://mcp.example.com" },
+        /host name only/,
+      ],
+      [appDir, { MCP_PUBLIC_HOST: "mcp.example.com:443" }, /host name only/],
+      [appDir, { MCP_PUBLIC_HOST: "mcp.example.com/mcp" }, /host name only/],
       [tmpdir(), {}, /outside Incidex/],
     ] as const) {
       const server = start(cwd, extra);

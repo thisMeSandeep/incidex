@@ -1,7 +1,9 @@
 # Production stack. The Deploy workflow (.github/workflows/deploy.yml) copies this file to the VM as
 # ~/incidex/docker-compose.yml, next to ~/incidex/.env (see .env.production.example). So on
 # the VM, from ~/incidex: `docker compose ps`, `docker compose logs -f web`.
-# 127.0.0.1:3001. Never run `docker compose down -v` on the VM: -v deletes the database.
+# Never run `docker compose down -v` on the VM: -v deletes the database. On a development
+# machine always add `-p <another name>`: this project's name is also the dev one's, and would
+# take over its Postgres.
 name: incidex
 
 services:
@@ -29,6 +31,36 @@ services:
           "node",
           "-e",
           "fetch('http://127.0.0.1:3000/api/health').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))",
+        ]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 60s
+      start_interval: 2s
+
+  mcp:
+    image: ghcr.io/thismesandeep/incidex-mcp:${IMAGE_TAG:?set IMAGE_TAG in .env}
+    restart: unless-stopped
+    init: true
+    ports:
+      # 127.0.0.1 only, as for web. 3003, because `bun run dev` uses 3002 and this file is also
+      # run on a development machine.
+      - "127.0.0.1:3003:3002"
+    # No env_file: this server needs no auth secret and no email key, so it does not get them.
+    environment:
+      DATABASE_URL: postgres://incidex:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@postgres:5432/incidex
+      # Required: without it every agent would get 403 while the health check stays green.
+      MCP_PUBLIC_HOST: ${MCP_PUBLIC_HOST:?set MCP_PUBLIC_HOST in .env}
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "bun",
+          "-e",
+          "fetch('http://127.0.0.1:3002/health').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))",
         ]
       interval: 15s
       timeout: 5s
