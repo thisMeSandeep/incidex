@@ -2,8 +2,9 @@ import { addFinding } from "@incidex/core";
 import { addFindingSchema } from "@incidex/shared";
 import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
+import type { McpContext } from "../admit";
 import { idempotencyKey, incidentId } from "./common";
-import { defineWriteTool, type ToolContext } from "./define";
+import { defineWriteTool } from "./define";
 
 const { kind, statement, confidence, evidence } = addFindingSchema.shape;
 const addInput = z.strictObject({
@@ -23,7 +24,7 @@ const addInput = z.strictObject({
 
 export function registerFindingTools(
   server: McpServer,
-  context: ToolContext,
+  context: McpContext,
 ): void {
   defineWriteTool(
     server,

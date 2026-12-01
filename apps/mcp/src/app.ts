@@ -12,9 +12,9 @@ import express, {
   type Request,
   type Response,
 } from "express";
+import type { Caller } from "./admit";
 import { type RateLimiter, TokenBucketLimiter } from "./rate-limit";
 import { createServer } from "./server";
-import type { Caller } from "./tools/define";
 
 // The largest tool input is a 20,000-character text, at most 120 KB as JSON (\uXXXX escapes).
 const MAX_BODY_BYTES = 256 * 1024;

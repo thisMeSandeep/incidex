@@ -3,21 +3,14 @@
 import type { Actor, Idempotency } from "@incidex/core";
 import type { CallToolResult, McpServer } from "@modelcontextprotocol/server";
 import type { z } from "zod";
-import type { RateLimiter } from "../rate-limit";
-import { failure, invalidArguments, rateLimited, success } from "../result";
-
-/** Who is calling, and with which token. */
-export interface Caller {
-  actor: Actor;
-  tokenId: string;
-}
-
-export interface ToolContext {
-  /** Asked on every tool call, so a revoked token stops working at once. */
-  getCaller: () => Promise<Caller>;
-  /** Outlives the McpServer, which over HTTP exists for one request only. */
-  limiter: RateLimiter;
-}
+import {
+  admit,
+  advertised,
+  type Caller,
+  type McpContext,
+  parseArguments,
+} from "../admit";
+import { failure, success } from "../result";
 
 interface ToolConfig<S extends z.ZodObject> {
   name: string;
@@ -28,7 +21,7 @@ interface ToolConfig<S extends z.ZodObject> {
 
 export function defineReadTool<S extends z.ZodObject>(
   server: McpServer,
-  context: ToolContext,
+  context: McpContext,
   config: ToolConfig<S>,
   run: (actor: Actor, input: z.output<S>) => Promise<unknown>,
 ): void {
@@ -42,7 +35,7 @@ export function defineWriteTool<
   S extends z.ZodObject<{ idempotencyKey: z.ZodType<string> }>,
 >(
   server: McpServer,
-  context: ToolContext,
+  context: McpContext,
   config: ToolConfig<S>,
   run: (
     actor: Actor,
@@ -70,7 +63,7 @@ const REPLAYED =
 
 function define<S extends z.ZodObject>(
   server: McpServer,
-  { getCaller, limiter }: ToolContext,
+  context: McpContext,
   { name, title, description, input }: ToolConfig<S>,
   isWrite: boolean,
   run: (caller: Caller, input: z.output<S>) => Promise<CallToolResult>,
@@ -93,35 +86,11 @@ function define<S extends z.ZodObject>(
     },
     async (args: unknown) => {
       try {
-        const caller = await getCaller();
-        const { allowed, retryAfterSeconds } = await limiter.take(
-          caller.tokenId,
-        );
-        if (!allowed)
-          return rateLimited(limiter.description, retryAfterSeconds);
-
-        const parsed = input.safeParse(args);
-        if (!parsed.success) {
-          return invalidArguments(parsed.error, Object.keys(input.shape));
-        }
-        return await run(caller, parsed.data);
+        const caller = await admit(context);
+        return await run(caller, parseArguments(input, args));
       } catch (error) {
         return failure(error, { isWrite });
       }
     },
   );
-}
-
-/**
- * The schema clients see, without the SDK checking it. The SDK would answer invalid arguments
- * before our code runs: an agent looping on a bad call would never reach the rate limit, and
- * the messages would be the SDK's.
- */
-function advertised<S extends z.ZodObject>(schema: S) {
-  return {
-    "~standard": {
-      ...schema["~standard"],
-      validate: (value: unknown) => ({ value }),
-    },
-  };
 }

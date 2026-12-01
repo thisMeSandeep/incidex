@@ -2,8 +2,9 @@ import { createActionItem } from "@incidex/core";
 import { createActionItemSchema } from "@incidex/shared";
 import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
+import type { McpContext } from "../admit";
 import { idempotencyKey, incidentId } from "./common";
-import { defineWriteTool, type ToolContext } from "./define";
+import { defineWriteTool } from "./define";
 
 const { title, ownerId, dueDate } = createActionItemSchema.shape;
 const addInput = z.strictObject({
@@ -20,7 +21,7 @@ const addInput = z.strictObject({
 
 export function registerActionItemTools(
   server: McpServer,
-  context: ToolContext,
+  context: McpContext,
 ): void {
   defineWriteTool(
     server,

@@ -190,6 +190,21 @@ export const agentIncidentIdSchema = z.uuid(
   "incidentId must be an incident's id (a UUID), from list_incidents or create_incident",
 );
 
+/** The prompt investigate_incident: an id, or the address people see when they pick an incident. */
+export const investigatePromptSchema = z.strictObject({
+  incident: z.preprocess(
+    (value) =>
+      typeof value === "string"
+        ? value.trim().replace(/^incident:\/\//i, "") || undefined
+        : value,
+    z
+      .uuid(
+        "incident must be an incident's id (a UUID) or its address (incident://...). Leave it out to choose from the open incidents.",
+      )
+      .optional(),
+  ),
+});
+
 /** Which part of a long incident to read (the MCP tool get_incident). */
 export const incidentPartSchema = z
   .int("part must be a whole number, starting at 1")

@@ -127,6 +127,33 @@ describe("with a valid token", () => {
     },
   );
 
+  test.each([undefined, "auto" as const])(
+    "a client reads an incident and gets the prompt (protocol negotiation: %s)",
+    async (mode) => {
+      const client = await connect(readToken, url, mode);
+      const { resources } = await client.listResources();
+      const uri = resources.find((r) => r.title === "Over HTTP")?.uri ?? "";
+      const result = await client.readResource({ uri });
+      expect(JSON.stringify(result.contents)).toContain("Over HTTP");
+      // A cached copy of an incident would be out of date, or someone else's.
+      const { ttlMs = 0, cacheScope = "private" } = result as {
+        ttlMs?: number;
+        cacheScope?: string;
+      };
+      expect({ ttlMs, cacheScope }).toEqual({
+        ttlMs: 0,
+        cacheScope: "private",
+      });
+
+      const { messages } = await client.getPrompt({
+        name: "investigate_incident",
+        arguments: { incident: uri },
+      });
+      expect(JSON.stringify(messages)).toContain(uri.slice(11));
+      await client.close();
+    },
+  );
+
   test("the scheme's case and extra spaces do not matter", async () => {
     const headers = { Authorization: `bearer   ${readToken} ` };
     expect((await post(headers)).status).toBe(200);

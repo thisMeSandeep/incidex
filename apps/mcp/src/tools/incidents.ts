@@ -1,4 +1,5 @@
 import {
+  type Actor,
   createIncident,
   getIncident,
   listActionItems,
@@ -15,8 +16,9 @@ import {
 } from "@incidex/shared";
 import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
+import type { McpContext } from "../admit";
 import { idempotencyKey, incidentId, instant } from "./common";
-import { defineReadTool, defineWriteTool, type ToolContext } from "./define";
+import { defineReadTool, defineWriteTool } from "./define";
 import { incidentPart } from "./incident-parts";
 
 // Strict: a misspelled argument is refused rather than ignored, because ignoring a filter
@@ -70,9 +72,24 @@ const updateStatusInput = z.strictObject({
   idempotencyKey,
 });
 
+/** One part of an incident with everything in it. Also what the resource returns. */
+export async function readIncident(
+  actor: Actor,
+  incidentId: string,
+  part: number,
+) {
+  const [incident, timeline, findings, actionItems] = await Promise.all([
+    getIncident(actor, { incidentId }),
+    listTimelineEvents(actor, { incidentId }),
+    listFindings(actor, { incidentId }),
+    listActionItems(actor, { incidentId }),
+  ]);
+  return incidentPart(incident, { timeline, findings, actionItems }, part);
+}
+
 export function registerIncidentTools(
   server: McpServer,
-  context: ToolContext,
+  context: McpContext,
 ): void {
   defineReadTool(
     server,
@@ -97,15 +114,7 @@ export function registerIncidentTools(
         "Read one incident in full. Returns JSON: the incident (description, severity, status, commander), its timeline (oldest first), findings (hypotheses and root causes with confidence and evidence) and action items. Each entry says who wrote it: a human or an agent. A long incident comes in parts: if parts is more than 1, call again with part 2, 3, ... for the older entries.",
       input: getInput,
     },
-    async (actor, { incidentId, part }) => {
-      const [incident, timeline, findings, actionItems] = await Promise.all([
-        getIncident(actor, { incidentId }),
-        listTimelineEvents(actor, { incidentId }),
-        listFindings(actor, { incidentId }),
-        listActionItems(actor, { incidentId }),
-      ]);
-      return incidentPart(incident, { timeline, findings, actionItems }, part);
-    },
+    (actor, { incidentId, part }) => readIncident(actor, incidentId, part),
   );
 
   defineWriteTool(

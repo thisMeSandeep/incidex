@@ -2,8 +2,9 @@ import { addTimelineEvent } from "@incidex/core";
 import { addTimelineEventSchema } from "@incidex/shared";
 import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
+import type { McpContext } from "../admit";
 import { idempotencyKey, incidentId, instant } from "./common";
-import { defineWriteTool, type ToolContext } from "./define";
+import { defineWriteTool } from "./define";
 
 const { eventType, body } = addTimelineEventSchema.shape;
 const addInput = z.strictObject({
@@ -22,7 +23,7 @@ const addInput = z.strictObject({
 
 export function registerTimelineEventTools(
   server: McpServer,
-  context: ToolContext,
+  context: McpContext,
 ): void {
   defineWriteTool(
     server,

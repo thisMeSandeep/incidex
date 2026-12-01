@@ -20,11 +20,11 @@ import {
 } from "@incidex/core/testing";
 import { Client, InMemoryTransport } from "@modelcontextprotocol/client";
 import { afterEach, beforeAll, describe, expect, test, vi } from "vitest";
+import type { McpContext } from "../src/admit";
 import { type RateLimiter, TokenBucketLimiter } from "../src/rate-limit";
 import { createServer } from "../src/server";
-import type { ToolContext } from "../src/tools/define";
 
-type GetCaller = ToolContext["getCaller"];
+type GetCaller = McpContext["getCaller"];
 
 let responder: Actor;
 let agent: Actor;
