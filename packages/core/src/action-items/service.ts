@@ -7,6 +7,7 @@ import {
   updateActionItemSchema,
 } from "@incidex/shared";
 import { type Actor, assertCan, authorColumns } from "../actor";
+import { assertRoom } from "../agent-limits";
 import { getDb } from "../db";
 import { NotFound } from "../errors";
 import { type Idempotency, once } from "../idempotency/service";
@@ -18,6 +19,9 @@ import * as actionItemsData from "./data";
 // Same role rules as incidents (docs/06-data-model.md §7.1): everyone in the workspace reads
 // them, admins and responders change them. Items on a resolved incident can still be added
 // and changed: follow-up work usually starts after resolution.
+
+// Per incident. Far more than real work needs; a loop reaches it.
+const MAX_ACTION_ITEMS_PER_AGENT = 100;
 
 /** An incident's action items, oldest first. An unknown incident is NotFound, not []. */
 export async function listActionItems(actor: Actor, input: unknown) {
@@ -51,6 +55,18 @@ export async function createActionItem(
       throw new NotFound("Incident");
     }
     if (ownerId) await lockAssignee(tx, actor.workspaceId, ownerId, "ownerId");
+    await assertRoom(
+      actor,
+      () =>
+        actionItemsData.countByAgent(
+          tx,
+          actor.workspaceId,
+          incidentId,
+          actor.id,
+        ),
+      MAX_ACTION_ITEMS_PER_AGENT,
+      "action items",
+    );
     const row = await actionItemsData.insertActionItem(tx, {
       workspaceId: actor.workspaceId,
       incidentId,

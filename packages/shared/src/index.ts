@@ -185,6 +185,17 @@ export const idempotencyKeySchema = z
   .min(8, "idempotencyKey must be at least 8 characters")
   .max(200, "idempotencyKey must be at most 200 characters");
 
+/** An incident id as agents send it. The web app's message is for people following a link. */
+export const agentIncidentIdSchema = z.uuid(
+  "incidentId must be an incident's id (a UUID), from list_incidents or create_incident",
+);
+
+/** Which part of a long incident to read (the MCP tool get_incident). */
+export const incidentPartSchema = z
+  .int("part must be a whole number, starting at 1")
+  .min(1, "part must be a whole number, starting at 1")
+  .default(1);
+
 /**
  * A time as agents must write it. With a time zone: JavaScript would read "2026-11-30T14:05"
  * in the server's zone. (The browser converts to UTC before sending.) Whether it lies in the

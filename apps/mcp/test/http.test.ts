@@ -24,11 +24,13 @@ import {
 } from "@modelcontextprotocol/client";
 import { afterAll, afterEach, beforeAll, describe, expect, test } from "vitest";
 import { createApp } from "../src/app";
+import { TokenBucketLimiter } from "../src/rate-limit";
 
 const appDir = resolve(import.meta.dirname, "..");
 const WRONG_TOKEN = `inx_${"A".repeat(43)}`;
 
-const { app, close } = createApp();
+// Never reached here; the limit has its own tests, with their own app.
+const { app, close } = createApp(new TokenBucketLimiter({ capacity: 10_000 }));
 
 let http: Server;
 let url: string;
@@ -137,7 +139,7 @@ describe("with a valid token", () => {
     const reader = await connect(readToken);
     const refused = await create(reader);
     expect(refused.isError).toBe(true);
-    expect(refused.text).toMatch(/viewer/);
+    expect(refused.text).toMatch(/read-only/);
     expect(await count()).toBe(before);
 
     const writer = await connect(writeToken);
@@ -178,6 +180,63 @@ describe("with a valid token", () => {
     });
     const { text } = await call(await connect(token), "list_incidents");
     expect(text).not.toContain("Over HTTP");
+  });
+});
+
+describe("rate limit over HTTP", () => {
+  let limited: Server;
+  let at: string;
+  let stop: () => Promise<void>;
+
+  beforeAll(async () => {
+    // A clock that stands still: nothing is refilled during the tests.
+    const limiter = new TokenBucketLimiter({ capacity: 5, now: () => 0 });
+    const made = createApp(limiter);
+    stop = made.close;
+    limited = made.app.listen(0, "127.0.0.1");
+    await new Promise((done) => limited.once("listening", done));
+    at = `http://127.0.0.1:${(limited.address() as AddressInfo).port}/mcp`;
+  });
+  afterAll(async () => {
+    await stop();
+    limited.close();
+  });
+
+  const listCall = (id: number) => ({
+    jsonrpc: "2.0",
+    id,
+    method: "tools/call",
+    params: { name: "list_incidents", arguments: {} },
+  });
+
+  test("counts across requests and connections, not per server instance", async () => {
+    const { token } = await tokenFor("read");
+    for (let i = 0; i < 5; i++) {
+      const { isError } = await call(
+        await connect(token, at),
+        "list_incidents",
+      );
+      expect(isError).toBe(false);
+    }
+    const { isError, text } = await call(
+      await connect(token, at),
+      "list_incidents",
+    );
+    expect(isError).toBe(true);
+    expect(text).toMatch(/Too many calls/);
+  });
+
+  test("a batch in one request counts every call in it", async () => {
+    const { token } = await tokenFor("read");
+    const body = [1, 2, 3, 4, 5, 6, 7, 8].map(listCall);
+    const text = await (await post(bearer(token), { at, body })).text();
+    expect(text.match(/Too many calls/g)).toHaveLength(3);
+  });
+
+  test("another token of the same agent has its own allowance", async () => {
+    const { token } = await tokenFor("read");
+    const { isError } = await call(await connect(token, at), "list_incidents");
+    expect(isError).toBe(false);
   });
 });
 

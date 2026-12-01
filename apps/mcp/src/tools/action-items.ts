@@ -2,13 +2,8 @@ import { createActionItem } from "@incidex/core";
 import { createActionItemSchema } from "@incidex/shared";
 import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
-import {
-  type GetCaller,
-  idempotencyKey,
-  incidentId,
-  write,
-  writeResult,
-} from "./common";
+import { idempotencyKey, incidentId } from "./common";
+import { defineWriteTool, type ToolContext } from "./define";
 
 const { title, ownerId, dueDate } = createActionItemSchema.shape;
 const addInput = z.strictObject({
@@ -25,17 +20,18 @@ const addInput = z.strictObject({
 
 export function registerActionItemTools(
   server: McpServer,
-  getCaller: GetCaller,
+  context: ToolContext,
 ): void {
-  server.registerTool(
-    "add_action_item",
+  defineWriteTool(
+    server,
+    context,
     {
+      name: "add_action_item",
       title: "Add action item",
       description:
         "Add a follow-up task to an incident, for people to do. For something that has already happened, use add_timeline_event. Returns the action item as JSON.",
-      inputSchema: addInput,
-      annotations: write,
+      input: addInput,
     },
-    (input) => writeResult(getCaller, input, createActionItem),
+    createActionItem,
   );
 }

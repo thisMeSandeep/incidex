@@ -161,3 +161,20 @@ export async function clearOwner(
       ),
     );
 }
+
+/** How many of the incident's action items this agent wrote. */
+export function countByAgent(
+  db: Executor,
+  workspaceId: string,
+  incidentId: string,
+  agentId: string,
+) {
+  return db.$count(
+    actionItems,
+    and(
+      eq(actionItems.workspaceId, workspaceId),
+      eq(actionItems.incidentId, incidentId),
+      eq(actionItems.createdByAgentId, agentId),
+    ),
+  );
+}

@@ -59,7 +59,7 @@ TypeScript strict, Node 26 (runs Next.js), Bun 1.4 (package manager, workspaces,
 ```
 apps/web          Next.js app (UI, server actions, route handlers, auth)
 apps/web/actions  Server actions, one file per domain (workspaces.ts, members.ts, ...), named <coreService>Action
-apps/mcp          MCP server for agents: server.ts (createServer), tools/ (one file per domain), result.ts (errors); entries: http.ts (app.ts: token check, Express) and stdio.ts (nothing may write to stdout)
+apps/mcp          MCP server for agents: server.ts (createServer), tools/ (one file per domain, always through tools/define.ts), result.ts (errors), rate-limit.ts; entries: http.ts (app.ts: token check, Express) and stdio.ts (nothing may write to stdout)
 packages/shared   Zod schemas and types shared by apps and the browser
 packages/core     Service layer, one folder per domain (<domain>/service.ts rules, <domain>/data.ts queries); actor.ts, errors.ts, auth.ts (Better Auth), email/; `@incidex/core/testing` for app tests
 packages/db       Drizzle schema, migrations, client, seed and test helpers (only packages/core may import it)

@@ -9,21 +9,15 @@ import {
 } from "@incidex/core";
 import {
   createIncidentSchema,
+  incidentPartSchema,
   incidentStatusSchema,
   listIncidentsSchema,
 } from "@incidex/shared";
 import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
-import { toolResult } from "../result";
-import {
-  type GetCaller,
-  idempotencyKey,
-  incidentId,
-  instant,
-  readOnly,
-  write,
-  writeResult,
-} from "./common";
+import { idempotencyKey, incidentId, instant } from "./common";
+import { defineReadTool, defineWriteTool, type ToolContext } from "./define";
+import { incidentPart } from "./incident-parts";
 
 // Strict: a misspelled argument is refused rather than ignored, because ignoring a filter
 // returns a full list that looks filtered.
@@ -44,7 +38,12 @@ const listInput = z.strictObject({
   limit: list.limit.describe("How many incidents to return."),
 });
 
-const getInput = z.strictObject({ incidentId });
+const getInput = z.strictObject({
+  incidentId,
+  part: incidentPartSchema.describe(
+    "Which part to read, when the result says there is more than one. Part 1 has the newest entries.",
+  ),
+});
 
 const create = createIncidentSchema.shape;
 const createInput = z.strictObject({
@@ -73,64 +72,65 @@ const updateStatusInput = z.strictObject({
 
 export function registerIncidentTools(
   server: McpServer,
-  getCaller: GetCaller,
+  context: ToolContext,
 ): void {
-  server.registerTool(
-    "list_incidents",
+  defineReadTool(
+    server,
+    context,
     {
+      name: "list_incidents",
       title: "List incidents",
       description:
         "Find incidents (outages, production bugs, failed deployments) in the workspace, newest first. Returns JSON: items with id, title, severity, status, commander and times, and nextCursor, which is null on the last page. Use get_incident to read one in full.",
-      inputSchema: listInput,
-      annotations: readOnly,
+      input: listInput,
     },
-    (input) =>
-      toolResult(async () => listIncidents((await getCaller()).actor, input)),
+    listIncidents,
   );
 
-  server.registerTool(
-    "get_incident",
+  defineReadTool(
+    server,
+    context,
     {
+      name: "get_incident",
       title: "Get incident",
       description:
-        "Read one incident in full. Returns JSON: the incident (description, severity, status, commander), its timeline (oldest first), findings (hypotheses and root causes with confidence and evidence) and action items. Each entry says who wrote it: a human or an agent.",
-      inputSchema: getInput,
-      annotations: readOnly,
+        "Read one incident in full. Returns JSON: the incident (description, severity, status, commander), its timeline (oldest first), findings (hypotheses and root causes with confidence and evidence) and action items. Each entry says who wrote it: a human or an agent. A long incident comes in parts: if parts is more than 1, call again with part 2, 3, ... for the older entries.",
+      input: getInput,
     },
-    (input) =>
-      toolResult(async () => {
-        const { actor } = await getCaller();
-        const [incident, timeline, findings, actionItems] = await Promise.all([
-          getIncident(actor, input),
-          listTimelineEvents(actor, input),
-          listFindings(actor, input),
-          listActionItems(actor, input),
-        ]);
-        return { incident, timeline, findings, actionItems };
-      }),
+    async (actor, { incidentId, part }) => {
+      const [incident, timeline, findings, actionItems] = await Promise.all([
+        getIncident(actor, { incidentId }),
+        listTimelineEvents(actor, { incidentId }),
+        listFindings(actor, { incidentId }),
+        listActionItems(actor, { incidentId }),
+      ]);
+      return incidentPart(incident, { timeline, findings, actionItems }, part);
+    },
   );
 
-  server.registerTool(
-    "create_incident",
+  defineWriteTool(
+    server,
+    context,
     {
+      name: "create_incident",
       title: "Create incident",
       description:
         "Open a new incident for a problem people should know about. First check with list_incidents that it is not already there; if it is, add to that one instead. It starts as investigating. Returns the incident as JSON, with the id the other tools need.",
-      inputSchema: createInput,
-      annotations: write,
+      input: createInput,
     },
-    (input) => writeResult(getCaller, input, createIncident),
+    createIncident,
   );
 
-  server.registerTool(
-    "update_status",
+  defineWriteTool(
+    server,
+    context,
     {
+      name: "update_status",
       title: "Update status",
       description:
         "Change an incident's status as the work moves on: investigating, identified or mitigated. The change is added to the timeline. To have it resolved or reopened, ask a person. Returns the incident as JSON.",
-      inputSchema: updateStatusInput,
-      annotations: write,
+      input: updateStatusInput,
     },
-    (input) => writeResult(getCaller, input, updateIncident),
+    updateIncident,
   );
 }

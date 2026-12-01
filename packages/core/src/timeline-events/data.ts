@@ -162,3 +162,20 @@ export async function deleteTimelineEvent(
     .returning({ id: timelineEvents.id });
   return row?.id;
 }
+
+/** How many of the incident's timeline events this agent wrote. */
+export function countByAgent(
+  db: Executor,
+  workspaceId: string,
+  incidentId: string,
+  agentId: string,
+) {
+  return db.$count(
+    timelineEvents,
+    and(
+      eq(timelineEvents.workspaceId, workspaceId),
+      eq(timelineEvents.incidentId, incidentId),
+      eq(timelineEvents.createdByAgentId, agentId),
+    ),
+  );
+}

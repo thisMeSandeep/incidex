@@ -1,7 +1,7 @@
 // Every cell of the permission matrix in docs/06-data-model.md §7.1 that `can` covers.
 import type { MemberRole } from "@incidex/shared";
 import { describe, expect, it } from "vitest";
-import { type Action, type Actor, can } from "../src/actor";
+import { type Action, type Actor, assertCan, can } from "../src/actor";
 
 const ROLES: MemberRole[] = ["admin", "responder", "viewer"];
 
@@ -31,4 +31,25 @@ describe("permission matrix", () => {
       });
     }
   }
+});
+
+describe("what a refused agent is told", () => {
+  const agent: Actor = { ...actorWith("viewer"), type: "agent" };
+
+  it("a read-only token: which scope it needs, and who to ask", () => {
+    for (const action of Object.keys(MATRIX).filter((a) =>
+      a.endsWith(".write"),
+    )) {
+      expect(() => assertCan(agent, action as Action)).toThrow(
+        /read-only.*admin.*read_write/,
+      );
+    }
+  });
+
+  it("something no token allows: ask a person, not for another token", () => {
+    const writer: Actor = { ...agent, role: "responder" };
+    for (const actor of [agent, writer]) {
+      expect(() => assertCan(actor, "agents.manage")).toThrow(/Ask a person/);
+    }
+  });
 });

@@ -20,8 +20,11 @@ import {
 } from "@incidex/core/testing";
 import { Client, InMemoryTransport } from "@modelcontextprotocol/client";
 import { afterEach, beforeAll, describe, expect, test, vi } from "vitest";
+import { type RateLimiter, TokenBucketLimiter } from "../src/rate-limit";
 import { createServer } from "../src/server";
-import type { GetCaller } from "../src/tools/common";
+import type { ToolContext } from "../src/tools/define";
+
+type GetCaller = ToolContext["getCaller"];
 
 let responder: Actor;
 let agent: Actor;
@@ -46,10 +49,11 @@ afterEach(() => vi.restoreAllMocks());
 
 async function connect(
   getCaller: GetCaller = async () => ({ actor: agent, tokenId: readTokenId }),
+  limiter: RateLimiter = new TokenBucketLimiter({ capacity: 10_000 }),
 ) {
   const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
   const client = new Client({ name: "test", version: "1.0.0" });
-  await createServer(getCaller).connect(serverSide);
+  await createServer({ getCaller, limiter }).connect(serverSide);
   await client.connect(clientSide);
   return client;
 }
@@ -243,7 +247,10 @@ describe("get_incident", () => {
       severity: "SEV1",
     });
     const unknown = await call("get_incident", { incidentId: randomUUIDv7() });
-    expect(unknown).toEqual({ text: "Incident not found", isError: true });
+    expect(unknown).toMatchObject({
+      text: expect.stringMatching(/^Incident not found.*list_incidents/),
+      isError: true,
+    });
     expect(await call("get_incident", { incidentId: id })).toEqual(unknown);
   });
 
@@ -373,7 +380,7 @@ describe("write tools", () => {
       ["add_action_item", { title: "x" }],
     ] as const) {
       expect(await write(name, { ...common, ...args }), name).toEqual({
-        texts: ["Incident not found"],
+        texts: [expect.stringMatching(/^Incident not found/)],
         isError: true,
       });
     }
@@ -449,7 +456,224 @@ describe("write tools", () => {
       idempotencyKey: newKey(),
     });
     expect(isError).toBe(true);
-    expect(text).toMatch(/viewer/);
+    expect(text).toMatch(/read-only.*read_write/);
+  });
+});
+
+describe("errors say what to fix", () => {
+  test("every wrong argument is reported at once, by name", async () => {
+    const { texts, isError } = await write("add_finding", {
+      incidentId: "INC-1",
+      kind: "guess",
+      statement: "",
+      confidence: 0.9,
+    });
+    expect(isError).toBe(true);
+    expect(texts[0]).toBe(
+      [
+        "Nothing was done. Fix these arguments and call again:",
+        "- incidentId: incidentId must be an incident's id (a UUID), from list_incidents or create_incident",
+        "- kind: kind must be one of hypothesis, root_cause",
+        "- statement: Enter the finding",
+        "- confidence: confidence must be one of low, medium, high",
+        "- idempotencyKey: idempotencyKey is required",
+      ].join("\n"),
+    );
+  });
+
+  test("an argument that can be one value or a list is named as it was sent", async () => {
+    for (const severity of ["critical", ["SEV1", "critical"]]) {
+      const { text } = await call("list_incidents", { severity });
+      expect(text).toContain("- severity: severity must be one of SEV1");
+    }
+  });
+
+  test("a misspelled argument is named, with the allowed ones", async () => {
+    const { text } = await call("list_incidents", { query: "x" });
+    expect(text).toContain(
+      "- query: unknown argument. Allowed: status, severity, q, cursor, limit",
+    );
+  });
+
+  test("a huge argument name is not sent back whole", async () => {
+    const args = Object.fromEntries(
+      Array.from({ length: 50 }, (_, i) => [`${i}${"x".repeat(1000)}`, 1]),
+    );
+    const { text, isError } = await call("list_incidents", args);
+    expect(isError).toBe(true);
+    expect(text.length).toBeLessThan(600);
+  });
+
+  test("rules only core knows are reported the same way", async () => {
+    const { texts } = await write("create_incident", {
+      title: "x",
+      severity: "SEV1",
+      startedAt: "2090-01-01T00:00:00Z",
+      idempotencyKey: newKey(),
+    });
+    expect(texts[0]).toBe(
+      "Nothing was done. Fix these arguments and call again:\n- startedAt: Start time can't be in the future",
+    );
+  });
+
+  test("a NUL character is refused with a reason, not as an outage", async () => {
+    const log = vi.spyOn(console, "error");
+    const { id: incidentId } = await writeJson("create_incident", {
+      title: "Binary logs",
+      severity: "SEV4",
+    });
+    for (const [name, args, field] of [
+      ["create_incident", { title: "a\0b", severity: "SEV4" }, "title"],
+      [
+        "add_timeline_event",
+        { incidentId, eventType: "action", body: "\0" },
+        "body",
+      ],
+      ["add_action_item", { incidentId, title: "x\0" }, "title"],
+    ] as const) {
+      const { texts, isError } = await write(name, {
+        ...args,
+        idempotencyKey: newKey(),
+      });
+      expect(isError).toBe(true);
+      expect(texts[0]).toContain(`- ${field}: Text can't contain NUL`);
+    }
+    expect((await call("list_incidents", { q: "\0" })).text).toMatch(/- q: /);
+    expect(log).not.toHaveBeenCalled();
+  });
+
+  test("an unexpected failure of a write says to retry with the same key", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const client = await connect(async () => {
+      throw new Error("insert into incidents failed");
+    });
+    const { text } = await call(
+      "create_incident",
+      { title: "x", severity: "SEV1", idempotencyKey: newKey() },
+      client,
+    );
+    expect(text).toMatch(/same idempotencyKey/);
+    expect(text).not.toMatch(/insert/);
+    // A read has no key to repeat.
+    expect((await call("list_incidents", {}, client)).text).not.toMatch(
+      /idempotencyKey/,
+    );
+  });
+});
+
+describe("rate limit", () => {
+  /** A limiter whose clock stands still until the test moves it. */
+  function frozen(capacity = 100) {
+    let time = 0;
+    const limiter = new TokenBucketLimiter({ capacity, now: () => time });
+    return {
+      limiter,
+      wait: (seconds: number) => {
+        time += seconds * 1000;
+      },
+    };
+  }
+
+  test("the 101st call is refused, with how long to wait, and then works again", async () => {
+    const { limiter, wait } = frozen();
+    const client = await connect(undefined, limiter);
+    for (let i = 1; i <= 100; i++) {
+      expect((await call("list_incidents", { limit: 1 }, client)).isError).toBe(
+        false,
+      );
+    }
+    const refused = await call("list_incidents", { limit: 1 }, client);
+    expect(refused.isError).toBe(true);
+    expect(refused.text).toMatch(/100 calls per 60 seconds.*Wait 1 second,/);
+
+    wait(1);
+    expect((await call("list_incidents", {}, client)).isError).toBe(false);
+  });
+
+  test("invalid calls count, so a loop of them is stopped too", async () => {
+    const { limiter } = frozen(3);
+    const client = await connect(undefined, limiter);
+    for (let i = 1; i <= 3; i++) {
+      expect((await call("get_incident", {}, client)).text).toMatch(
+        /Fix these/,
+      );
+    }
+    expect((await call("get_incident", {}, client)).text).toMatch(/Too many/);
+  });
+
+  test("a refused write is not done, and works later with the same key", async () => {
+    const { limiter, wait } = frozen(1);
+    const client = await connect(writer, limiter);
+    await call("list_incidents", {}, client);
+    const title = `limited${randomUUIDv7().slice(-8)}`;
+    const args = { title, severity: "SEV4", idempotencyKey: newKey() };
+    expect((await call("create_incident", args, client)).text).toMatch(
+      /Nothing was done/,
+    );
+    expect((await callJson("list_incidents", { q: title })).items).toEqual([]);
+    wait(60);
+    expect((await call("create_incident", args, client)).isError).toBe(false);
+  });
+
+  test("tokens have separate allowances", async () => {
+    const { limiter } = frozen(1);
+    const reader = await connect(undefined, limiter);
+    const other = await connect(writer, limiter);
+    await call("list_incidents", {}, reader);
+    expect((await call("list_incidents", {}, reader)).isError).toBe(true);
+    expect((await call("list_incidents", {}, other)).isError).toBe(false);
+  });
+
+  test("listing the tools is not a call", async () => {
+    const { limiter } = frozen(1);
+    const client = await connect(undefined, limiter);
+    for (let i = 0; i < 5; i++) await client.listTools();
+    expect((await call("list_incidents", {}, client)).isError).toBe(false);
+  });
+});
+
+describe("a long incident", () => {
+  test("comes in parts, which together hold every entry once", async () => {
+    const { id: incidentId } = await createIncident(responder, {
+      title: "Long",
+      severity: "SEV3",
+    });
+    for (let i = 0; i < 25; i++) {
+      await addTimelineEvent(responder, {
+        incidentId,
+        eventType: "action",
+        body: `${i}: ${"x".repeat(4_900)}`,
+      });
+    }
+    await addFinding(responder, {
+      incidentId,
+      kind: "hypothesis",
+      statement: "Early",
+      confidence: "low",
+    });
+
+    const first = await callJson("get_incident", { incidentId });
+    expect(first.parts).toBeGreaterThan(2);
+    expect(first.findings).toHaveLength(1);
+    expect(first.timeline.at(-1).body).toMatch(/^24:/); // the newest
+    const seen: string[] = [];
+    for (let part = 1; part <= first.parts; part++) {
+      const { text } = await call("get_incident", { incidentId, part });
+      expect(text.length).toBeLessThan(45_000);
+      seen.push(...JSON.parse(text).timeline.map((e: { id: string }) => e.id));
+    }
+    expect(seen).toHaveLength(25);
+    expect(new Set(seen).size).toBe(25);
+
+    const beyond = await call("get_incident", { incidentId, part: 99 });
+    expect(beyond.text).toContain(
+      `part: This incident has ${first.parts} parts`,
+    );
+    for (const part of [0, -1, 1.5, "2"]) {
+      expect((await call("get_incident", { incidentId, part })).text).toMatch(
+        /part must be a whole number/,
+      );
+    }
   });
 });
 

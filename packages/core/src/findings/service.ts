@@ -13,6 +13,7 @@ import {
   authorColumns,
   editorColumns,
 } from "../actor";
+import { assertRoom } from "../agent-limits";
 import { getDb } from "../db";
 import { NotFound } from "../errors";
 import { type Idempotency, once } from "../idempotency/service";
@@ -23,6 +24,9 @@ import * as findingsData from "./data";
 // A finding is a claim about the cause: a hypothesis, or the root cause, with how sure the
 // writer is and the evidence. Same role and agent rules as timeline events (§7.1, §7.2):
 // a person can correct an agent's finding; an agent edits only its own and never deletes.
+
+// Per incident. Far more than real work needs; a loop reaches it.
+const MAX_FINDINGS_PER_AGENT = 100;
 
 /** An incident's findings, oldest first. An unknown incident is NotFound, not []. */
 export async function listFindings(actor: Actor, input: unknown) {
@@ -55,6 +59,13 @@ export async function addFinding(
     ) {
       throw new NotFound("Incident");
     }
+    await assertRoom(
+      actor,
+      () =>
+        findingsData.countByAgent(tx, actor.workspaceId, incidentId, actor.id),
+      MAX_FINDINGS_PER_AGENT,
+      "findings",
+    );
     const row = await findingsData.insertFinding(tx, {
       workspaceId: actor.workspaceId,
       incidentId,

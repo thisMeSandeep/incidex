@@ -13,6 +13,7 @@ import {
   authorColumns,
   editorColumns,
 } from "../actor";
+import { assertRoom } from "../agent-limits";
 import { getDb } from "../db";
 import { NotFound } from "../errors";
 import { type Idempotency, once } from "../idempotency/service";
@@ -23,6 +24,9 @@ import * as timelineData from "./data";
 // Everyone in the workspace reads the timeline; admins and responders write it
 // (docs/06-data-model.md §7.1). Agents add events and edit their own, and never delete
 // (§7.2). Events on a resolved incident can still be added and corrected.
+
+// Per incident. Far more than real work needs; a loop reaches it.
+const MAX_TIMELINE_EVENTS_PER_AGENT = 500;
 
 /** An incident's timeline, oldest first. An unknown incident is NotFound, not []. */
 export async function listTimelineEvents(actor: Actor, input: unknown) {
@@ -55,6 +59,13 @@ export async function addTimelineEvent(
     ) {
       throw new NotFound("Incident");
     }
+    await assertRoom(
+      actor,
+      () =>
+        timelineData.countByAgent(tx, actor.workspaceId, incidentId, actor.id),
+      MAX_TIMELINE_EVENTS_PER_AGENT,
+      "timeline events",
+    );
     const row = await timelineData.insertTimelineEvent(tx, {
       workspaceId: actor.workspaceId,
       incidentId,

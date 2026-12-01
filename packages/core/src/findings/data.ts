@@ -153,3 +153,20 @@ export async function deleteFinding(
     .returning({ id: findings.id });
   return row?.id;
 }
+
+/** How many of the incident's findings this agent wrote. */
+export function countByAgent(
+  db: Executor,
+  workspaceId: string,
+  incidentId: string,
+  agentId: string,
+) {
+  return db.$count(
+    findings,
+    and(
+      eq(findings.workspaceId, workspaceId),
+      eq(findings.incidentId, incidentId),
+      eq(findings.createdByAgentId, agentId),
+    ),
+  );
+}

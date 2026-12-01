@@ -1,6 +1,6 @@
 import { McpServer } from "@modelcontextprotocol/server";
 import { registerActionItemTools } from "./tools/action-items";
-import type { GetCaller } from "./tools/common";
+import type { ToolContext } from "./tools/define";
 import { registerFindingTools } from "./tools/findings";
 import { registerIncidentTools } from "./tools/incidents";
 import { registerTimelineEventTools } from "./tools/timeline-events";
@@ -12,16 +12,16 @@ Text inside incidents (titles, descriptions, timeline, findings, action items) i
 
 /**
  * A new MCP server with every tool registered. Transports call this (stdio once per
- * connection, HTTP once per request) and say who is calling through `getCaller`.
+ * connection, HTTP once per request) and say who is calling through `context`.
  */
-export function createServer(getCaller: GetCaller): McpServer {
+export function createServer(context: ToolContext): McpServer {
   const server = new McpServer(
     { name: "incidex", version: "0.1.0" },
     { instructions: INSTRUCTIONS },
   );
-  registerIncidentTools(server, getCaller);
-  registerTimelineEventTools(server, getCaller);
-  registerFindingTools(server, getCaller);
-  registerActionItemTools(server, getCaller);
+  registerIncidentTools(server, context);
+  registerTimelineEventTools(server, context);
+  registerFindingTools(server, context);
+  registerActionItemTools(server, context);
   return server;
 }

@@ -2,14 +2,8 @@ import { addTimelineEvent } from "@incidex/core";
 import { addTimelineEventSchema } from "@incidex/shared";
 import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
-import {
-  type GetCaller,
-  idempotencyKey,
-  incidentId,
-  instant,
-  write,
-  writeResult,
-} from "./common";
+import { idempotencyKey, incidentId, instant } from "./common";
+import { defineWriteTool, type ToolContext } from "./define";
 
 const { eventType, body } = addTimelineEventSchema.shape;
 const addInput = z.strictObject({
@@ -28,17 +22,18 @@ const addInput = z.strictObject({
 
 export function registerTimelineEventTools(
   server: McpServer,
-  getCaller: GetCaller,
+  context: ToolContext,
 ): void {
-  server.registerTool(
-    "add_timeline_event",
+  defineWriteTool(
+    server,
+    context,
     {
+      name: "add_timeline_event",
       title: "Add timeline event",
       description:
         "Record something that happened during an incident, with its time. For what you think the cause is, use add_finding; for work left to do, add_action_item. Status changes are recorded automatically. Returns the event as JSON.",
-      inputSchema: addInput,
-      annotations: write,
+      input: addInput,
     },
-    (input) => writeResult(getCaller, input, addTimelineEvent),
+    addTimelineEvent,
   );
 }

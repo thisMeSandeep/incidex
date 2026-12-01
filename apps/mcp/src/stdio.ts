@@ -6,6 +6,7 @@ import { authenticateAgentToken } from "@incidex/core";
 import { agentTokenSchema } from "@incidex/shared";
 import { serveStdio } from "@modelcontextprotocol/server/stdio";
 import { requireIncidexFolder, stop } from "./process";
+import { TokenBucketLimiter } from "./rate-limit";
 import { createServer } from "./server";
 
 // stdout carries the protocol: one stray line there breaks the connection.
@@ -28,7 +29,11 @@ process.stdin.once("end", () => process.exit(0));
 process.stdin.once("close", () => process.exit(0));
 
 // The token is checked on every call, so a revoked one stops working while connected.
-serveStdio(() => createServer(() => authenticateAgentToken(token)), {
+const context = {
+  getCaller: () => authenticateAgentToken(token),
+  limiter: new TokenBucketLimiter(),
+};
+serveStdio(() => createServer(context), {
   onerror: (error) => console.error("MCP connection error", error),
 });
 console.error("Incidex MCP server running on stdio");

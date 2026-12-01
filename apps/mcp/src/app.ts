@@ -12,18 +12,22 @@ import express, {
   type Request,
   type Response,
 } from "express";
+import { type RateLimiter, TokenBucketLimiter } from "./rate-limit";
 import { createServer } from "./server";
-import type { Caller } from "./tools/common";
+import type { Caller } from "./tools/define";
 
 // The largest tool input is a 20,000-character text, at most 120 KB as JSON (\uXXXX escapes).
 const MAX_BODY_BYTES = 256 * 1024;
 
 const logError = (error: unknown) => console.error("MCP request error", error);
 
-export function createApp() {
+/** One limiter for the whole app: a server lives for one request, the limit must not. */
+export function createApp(limiter: RateLimiter = new TokenBucketLimiter()) {
   const handler = createMcpHandler(
-    ({ authInfo }) => createServer(async () => callerOf(authInfo)),
-    { onerror: logError },
+    ({ authInfo }) =>
+      createServer({ getCaller: async () => callerOf(authInfo), limiter }),
+    // Streams a client keeps open for news about the tool list, which never changes here.
+    { onerror: logError, maxSubscriptions: 100 },
   );
   const handleMcp = toNodeHandler(handler, {
     onerror: logError,

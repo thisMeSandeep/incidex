@@ -2,13 +2,8 @@ import { addFinding } from "@incidex/core";
 import { addFindingSchema } from "@incidex/shared";
 import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
-import {
-  type GetCaller,
-  idempotencyKey,
-  incidentId,
-  write,
-  writeResult,
-} from "./common";
+import { idempotencyKey, incidentId } from "./common";
+import { defineWriteTool, type ToolContext } from "./define";
 
 const { kind, statement, confidence, evidence } = addFindingSchema.shape;
 const addInput = z.strictObject({
@@ -28,17 +23,18 @@ const addInput = z.strictObject({
 
 export function registerFindingTools(
   server: McpServer,
-  getCaller: GetCaller,
+  context: ToolContext,
 ): void {
-  server.registerTool(
-    "add_finding",
+  defineWriteTool(
+    server,
+    context,
     {
+      name: "add_finding",
       title: "Add finding",
       description:
         "Record a claim about the cause of an incident (a hypothesis or the root cause), with how sure you are and the evidence. Add it even when unsure, as a hypothesis with low confidence; people can correct it. Returns the finding as JSON.",
-      inputSchema: addInput,
-      annotations: write,
+      input: addInput,
     },
-    (input) => writeResult(getCaller, input, addFinding),
+    addFinding,
   );
 }

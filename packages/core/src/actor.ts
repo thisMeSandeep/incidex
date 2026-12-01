@@ -94,7 +94,15 @@ export function can(actor: Actor, action: Action): boolean {
 }
 
 export function assertCan(actor: Actor, action: Action): void {
-  if (!can(actor, action)) {
-    throw new Forbidden(`Your role (${actor.role}) cannot do ${action}`);
+  if (can(actor, action)) return;
+  if (actor.type === "agent" && action.endsWith(".write")) {
+    throw new Forbidden(
+      "This agent token is read-only (scope read), so it can't write. Ask a workspace admin for a token with scope read_write.",
+    );
   }
+  throw new Forbidden(
+    actor.type === "agent"
+      ? `Agents can't do this (${action}). Ask a person.`
+      : `Your role (${actor.role}) cannot do ${action}`,
+  );
 }
