@@ -32,7 +32,7 @@ export function registerFindingTools(
       name: "add_finding",
       title: "Add finding",
       description:
-        "Record a claim about the cause of an incident (a hypothesis or the root cause), with how sure you are and the evidence. Add it even when unsure, as a hypothesis with low confidence; people can correct it. Returns the finding as JSON.",
+        "Record a claim about the cause of an incident (a hypothesis or the root cause), with how sure you are and the evidence. Add it when you first suspect it, as a hypothesis with low confidence; people can correct it. Returns the finding as JSON.",
       input: addInput,
     },
     addFinding,

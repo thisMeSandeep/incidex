@@ -11,7 +11,7 @@ export const incidentId = agentIncidentIdSchema.describe(
 );
 
 export const idempotencyKey = idempotencyKeySchema.describe(
-  "Names this one action, so that retrying it does not do it twice. Make it unique: say what the action is and add the date and time, like add-finding-pool-size-2026-11-30T14:05:12Z. Use a new key for every new action. If a call fails or times out, repeat it with the same key and the same arguments.",
+  "Names this one action, so that retrying it does not do it twice. Make it unique, also among your other sessions: say what the action is about and end it with 8 random letters and digits of your own, like add-finding-pool-size-XXXXXXXX. Use a new key for every new action. If a call fails or times out, repeat it with the same key and the same arguments.",
 );
 
 export const instant = (description: string) =>

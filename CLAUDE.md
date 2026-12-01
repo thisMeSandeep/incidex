@@ -63,6 +63,7 @@ apps/mcp          MCP server for agents: server.ts (createServer), tools/ (one f
 packages/shared   Zod schemas and types shared by apps and the browser
 packages/core     Service layer, one folder per domain (<domain>/service.ts rules, <domain>/data.ts queries); actor.ts, errors.ts, auth.ts (Better Auth), email/; `@incidex/core/testing` for app tests
 packages/db       Drizzle schema, migrations, client, seed and test helpers (only packages/core may import it)
+demo/quotes       Tiny project with a deliberate bug, for running agents against Incidex; not a workspace (demo/README.md)
 docker/postgres   Init scripts for local Postgres (creates incidex_test)
 docker-compose.yml  Local Postgres (pgvector image), port 5432 on localhost only
 docker-compose.prod.yml  Production stack (web on 127.0.0.1:3001, postgres, migrate); deploy.yml copies it to the VM. Caddy runs on the VM, not here.

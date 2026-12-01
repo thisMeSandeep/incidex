@@ -30,7 +30,7 @@ const listInput = z.strictObject({
     "Only incidents with one of these severities. SEV1 is the most severe.",
   ),
   q: list.q.describe(
-    "Keywords to find in titles and descriptions. All words must match; 'a or b' and \"exact phrase\" work.",
+    "Keywords to find in titles and descriptions. All words must match, so others' wording is easily missed; 'a or b' and \"exact phrase\" work. Leave out to see every incident.",
   ),
   cursor: list.cursor.describe(
     "The nextCursor of the previous page, with the same filters. Leave out for the first page.",
@@ -48,16 +48,16 @@ const getInput = z.strictObject({
 const create = createIncidentSchema.shape;
 const createInput = z.strictObject({
   title: create.title.describe(
-    "What is broken, as people would notice it: 'Checkout API returns 502 for 20% of requests'.",
+    "The symptom, as people would notice it, not the cause: 'Checkout API returns 502 for 20% of requests'.",
   ),
   description: create.description.describe(
-    "What you know so far: symptoms, scope, error messages. Leave out secrets and personal data.",
+    "What you have seen so far: symptoms, scope, error messages. Causes go in add_finding. Leave out secrets and personal data.",
   ),
   severity: create.severity.describe(
     "SEV1: most users or a core function are down. SEV2: many users or an important function. SEV3: some users, or a workaround exists. SEV4: minor, no users affected yet.",
   ),
   startedAt: instant(
-    "When the problem began, if earlier than now. Leave out for now.",
+    "When the problem began, if you know the exact time from a log or a person. Leave out otherwise, and put what you know, like 'since this morning', in the description.",
   ),
   idempotencyKey,
 });
@@ -115,7 +115,7 @@ export function registerIncidentTools(
       name: "create_incident",
       title: "Create incident",
       description:
-        "Open a new incident for a problem people should know about. First check with list_incidents that it is not already there; if it is, add to that one instead. It starts as investigating. Returns the incident as JSON, with the id the other tools need.",
+        "Open a new incident for a problem people should know about, as soon as you have seen it and before you know the cause. First check that it is not already there: list the open incidents with list_incidents, without q, since others may word it differently. If it is there, add to that one instead. It starts as investigating. Returns the incident as JSON, with the id the other tools need.",
       input: createInput,
     },
     createIncident,
