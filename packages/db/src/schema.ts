@@ -1,8 +1,10 @@
-// The schema: phase 1, agents and authors (step 2.1), timeline events and findings (2.2).
+// The schema: phase 1, agents and authors (step 2.1), timeline events and findings (2.2),
+// agent tokens (3.2), idempotency keys (3.3), shared documents (4.1).
 // Every table, column and index here is explained in docs/06-data-model.md.
 import { randomUUIDv7 } from "node:crypto";
 import {
   AGENT_TOKEN_SCOPES,
+  DOCUMENT_KINDS,
   FINDING_CONFIDENCES,
   FINDING_KINDS,
   INCIDENT_STATUSES,
@@ -47,6 +49,16 @@ const timestamps = {
 // Drizzle has no built-in tsvector type.
 const tsvector = customType<{ data: string }>({ dataType: () => "tsvector" });
 
+// Nor bytea. pg reads and writes Buffers; both directions make a view of the same memory
+// (no copy), so callers see plain Uint8Arrays, as Yjs uses.
+const bytea = customType<{ data: Uint8Array; driverData: Buffer }>({
+  dataType: () => "bytea",
+  toDriver: (value) =>
+    Buffer.from(value.buffer, value.byteOffset, value.byteLength),
+  fromDriver: (value) =>
+    new Uint8Array(value.buffer, value.byteOffset, value.byteLength),
+});
+
 // Enum values come from @incidex/shared, so the database, the Zod schemas and the UI share one list.
 export const incidentStatus = pgEnum("incident_status", INCIDENT_STATUSES);
 export const incidentSeverity = pgEnum("incident_severity", SEVERITIES);
@@ -60,6 +72,7 @@ export const findingConfidence = pgEnum(
   FINDING_CONFIDENCES,
 );
 export const agentTokenScope = pgEnum("agent_token_scope", AGENT_TOKEN_SCOPES);
+export const documentKind = pgEnum("document_kind", DOCUMENT_KINDS);
 
 // --- Authors and editors: a human or an agent (docs/06-data-model.md §4.5) ------------------
 // Two nullable keys, one per kind of writer. The agent key includes workspace_id, so a row can
@@ -544,5 +557,33 @@ export const findings = pgTable(
     ),
     check("findings_evidence_check", sql`char_length(${t.evidence}) <= 20000`),
     index("findings_incident_idx").on(t.workspaceId, t.incidentId, t.createdAt),
+  ],
+);
+
+/**
+ * A shared document's Yjs state: an incident's notes (step 4.1), later its postmortem (6.3).
+ * apps/realtime holds the live copy and saves it here (docs/06-data-model.md §4.10).
+ */
+export const documents = pgTable(
+  "documents",
+  {
+    // A copy of the incident's workspace_id, kept correct by the composite key below.
+    workspaceId: uuid("workspace_id").notNull(),
+    incidentId: uuid("incident_id").notNull(),
+    kind: documentKind("kind").notNull(),
+    // Y.encodeStateAsUpdate: the whole document with its history, never text or JSON.
+    state: bytea("state").notNull(),
+    ...timestamps,
+  },
+  (t) => [
+    primaryKey({
+      name: "documents_pkey",
+      columns: [t.workspaceId, t.incidentId, t.kind],
+    }),
+    foreignKey({
+      name: "documents_incident_fkey",
+      columns: [t.workspaceId, t.incidentId],
+      foreignColumns: [incidents.workspaceId, incidents.id],
+    }).onDelete("cascade"),
   ],
 );

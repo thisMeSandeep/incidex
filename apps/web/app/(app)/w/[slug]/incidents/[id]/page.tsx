@@ -112,6 +112,12 @@ async function Incident({
             </>
           )}
         </dl>
+        <Link
+          href={`/w/${slug}/incidents/${incident.id}/notes`}
+          className="text-sm underline"
+        >
+          Shared notes (test page)
+        </Link>
       </section>
 
       {(canWrite || canCommand) && (

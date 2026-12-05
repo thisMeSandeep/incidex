@@ -59,7 +59,21 @@ function reader<T extends z.ZodType>(schema: T): () => z.output<T> {
   };
 }
 
+/** The web app's origin alone, for apps/realtime: it checks browsers' Origin, without secrets. */
+const appSchema = z.object({
+  BETTER_AUTH_URL: authSchema.shape.BETTER_AUTH_URL,
+});
+
 /** Only what the database needs, so core's tests run without auth or email secrets. */
 export const databaseEnv = reader(databaseSchema);
 export const authEnv = reader(authSchema);
 export const emailEnv = reader(emailSchema);
+const appEnv = reader(appSchema);
+
+/**
+ * The web app's origin (scheme, host and port), such as http://localhost:3000: what a browser
+ * on its pages sends as `Origin`. Throws if BETTER_AUTH_URL is missing or not a URL.
+ */
+export function appOrigin(): string {
+  return new URL(appEnv().BETTER_AUTH_URL).origin;
+}

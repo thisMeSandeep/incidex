@@ -601,3 +601,58 @@ export const updateFindingSchema = z
   );
 
 export type UpdateFindingInput = z.input<typeof updateFindingSchema>;
+
+// --- Shared documents (step 4.1) ----------------------------------------------------------
+// Free text edited together (Yjs, through apps/realtime). The name is what a browser asks
+// the realtime server for, and it says where the document is stored: with the workspace in
+// it, every query can filter by workspace_id. The postmortem (step 6.3) adds a second kind.
+
+export const DOCUMENT_KINDS = ["notes"] as const;
+
+export type DocumentKind = (typeof DOCUMENT_KINDS)[number];
+
+export interface DocumentRef {
+  workspaceId: string;
+  incidentId: string;
+  kind: DocumentKind;
+}
+
+/** `<workspaceId>/incidents/<incidentId>/<kind>`, ids in lower case. */
+export function documentName({
+  workspaceId,
+  incidentId,
+  kind,
+}: DocumentRef): string {
+  return `${workspaceId.toLowerCase()}/incidents/${incidentId.toLowerCase()}/${kind}`;
+}
+
+const documentNameParts = z.tuple([
+  z.uuid(),
+  z.literal("incidents"),
+  z.uuid(),
+  z.enum(DOCUMENT_KINDS),
+]);
+
+/**
+ * The document a name refers to, or `undefined` if it is not a document name. Only the exact
+ * form `documentName` builds is accepted: the realtime server keeps one copy per name, so
+ * `ABC…` and `abc…` would be two copies of one stored row, each saving over the other.
+ */
+export function parseDocumentName(name: string): DocumentRef | undefined {
+  const parsed = documentNameParts.safeParse(name.split("/"));
+  if (!parsed.success) return undefined;
+  const [workspaceId, , incidentId, kind] = parsed.data;
+  const ref = { workspaceId, incidentId, kind };
+  return documentName(ref) === name ? ref : undefined;
+}
+
+/**
+ * Why the realtime server refused to open a document; the client receives it as the reason
+ * of `authenticationFailed`. Only `unavailable` is worth retrying.
+ */
+export const DOCUMENT_REFUSALS = {
+  /** Not a document name, or its incident does not exist (in that workspace). */
+  notFound: "not-found",
+  /** The server could not load it (database down). Nothing was served or changed. */
+  unavailable: "unavailable",
+} as const;

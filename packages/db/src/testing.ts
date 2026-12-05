@@ -28,6 +28,7 @@ export async function migrateTestDb(): Promise<void> {
 }
 
 const tables = [
+  schema.documents,
   schema.timelineEvents,
   schema.findings,
   schema.actionItems,

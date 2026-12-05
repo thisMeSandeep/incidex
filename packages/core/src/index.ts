@@ -16,6 +16,8 @@ export {
   revokeAgentToken,
 } from "./agents/service";
 export { getAuth, getSessionUser, type SessionUser } from "./auth";
+export { loadDocument, storeDocument } from "./documents/service";
+export { appOrigin } from "./env";
 export {
   Conflict,
   CoreError,

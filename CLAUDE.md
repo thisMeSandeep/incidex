@@ -52,13 +52,14 @@ The design lives in `docs/`. Read the relevant file before working on a step:
 
 ## Stack (end state; parts arrive per §1a)
 
-TypeScript strict, Node 26 (runs Next.js), Bun 1.4 (package manager, workspaces, script runner) + Turborepo, Biome for lint and format. Next.js 16 App Router + React 19 + Tailwind 4 + shadcn/ui. Drizzle ORM on Postgres 17 (pgvector image). Better Auth for humans, hashed bearer tokens for agents (over HTTP and stdio). MCP SDK v2 (`@modelcontextprotocol/server`, not the v1 `@modelcontextprotocol/sdk`) in `apps/mcp`, run on Bun. Later: Hocuspocus + Yjs + Tiptap, Redis + BullMQ, Vercel AI SDK via OpenRouter.
+TypeScript strict, Node 26 (runs Next.js), Bun 1.4 (package manager, workspaces, script runner) + Turborepo, Biome for lint and format. Next.js 16 App Router + React 19 + Tailwind 4 + shadcn/ui. Drizzle ORM on Postgres 17 (pgvector image). Better Auth for humans, hashed bearer tokens for agents (over HTTP and stdio). MCP SDK v2 (`@modelcontextprotocol/server`, not the v1 `@modelcontextprotocol/sdk`) in `apps/mcp`, run on Bun. Hocuspocus 4 + Yjs in `apps/realtime`, run on Bun (the `Hocuspocus` class on `Bun.serve`; its own `Server` class is Node-only); `@hocuspocus/provider` in the browser. Later: Tiptap, Redis + BullMQ, Vercel AI SDK via OpenRouter.
 
 ## Layout
 
 ```
 apps/web          Next.js app (UI, server actions, route handlers, auth)
 apps/web/actions  Server actions, one file per domain (workspaces.ts, members.ts, ...), named <coreService>Action
+apps/realtime     Hocuspocus on Bun.serve (step 4.1): server.ts (sockets, origin check, save on stop), persistence.ts (load and save through core, retries a failed save), main.ts (entry, settings). Runs on Bun; tests spawn the real process
 apps/mcp          MCP server for agents: server.ts (createServer), tools/ (one file per domain, always through tools/define.ts), resources.ts, prompts.ts, admit.ts (first steps of every call: caller, rate limit, arguments), result.ts (errors), rate-limit.ts; entries: http.ts (app.ts: token check, Express) and stdio.ts (nothing may write to stdout)
 packages/shared   Zod schemas and types shared by apps and the browser
 packages/core     Service layer, one folder per domain (<domain>/service.ts rules, <domain>/data.ts queries); actor.ts, errors.ts, auth.ts (Better Auth), email/; `@incidex/core/testing` for app tests
@@ -72,7 +73,7 @@ docker-compose.prod.yml  Production stack (web on 127.0.0.1:3001, mcp on 127.0.0
 
 Server actions: every export of a `"use server"` file is a public HTTP endpoint, so those files export only actions. Each action re-checks the session (`requireUser` / `requireActorFromForm` from `lib/session.ts`), calls one `core` service, and returns an `ActionState`. Helpers go in `lib/`, never in `actions/`.
 
-Later steps add `apps/realtime` and `packages/ai`. Images: `apps/web/Dockerfile` (web), `apps/mcp/Dockerfile` (mcp) and `packages/db/Dockerfile` (migrate); deploy guide in `learning/deploy/LEARN.md`. `BETTER_AUTH_URL` in production is the public `https://` URL, never the internal port. Internal packages are named `@incidex/<name>` and export TypeScript source directly (no build step); Next.js compiles them through `transpilePackages`.
+Later steps add `packages/ai`. Images: `apps/web/Dockerfile` (web), `apps/mcp/Dockerfile` (mcp) and `packages/db/Dockerfile` (migrate); deploy guide in `learning/deploy/LEARN.md`. `BETTER_AUTH_URL` in production is the public `https://` URL, never the internal port. Internal packages are named `@incidex/<name>` and export TypeScript source directly (no build step); Next.js compiles them through `transpilePackages`.
 
 ## Commands
 
@@ -82,7 +83,7 @@ Run from the repository root:
 docker compose up -d --wait   # local Postgres; databases incidex and incidex_test
 cp .env.example .env          # once
 bun install
-bun run dev      # all dev servers (Next.js on http://localhost:3000, MCP on http://127.0.0.1:3002/mcp)
+bun run dev      # all dev servers (Next.js on http://localhost:3000, MCP on http://127.0.0.1:3002/mcp, realtime on ws://127.0.0.1:3004)
 bun run lint     # Biome check (lint + format check) on the whole repo
 bun run format   # Biome: apply formatting and safe fixes
 bun run typecheck # tsc --noEmit in every package

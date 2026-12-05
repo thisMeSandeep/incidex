@@ -9,12 +9,14 @@
     "typecheck": "next typegen && tsc --noEmit"
   },
   "dependencies": {
+    "@hocuspocus/provider": "4.9.0",
     "@incidex/core": "workspace:*",
     "@incidex/shared": "workspace:*",
     "better-auth": "1.7.25",
     "next": "16.4.6",
     "react": "19.3.1",
-    "react-dom": "19.3.1"
+    "react-dom": "19.3.1",
+    "yjs": "13.6.33"
   },
   "devDependencies": {
     "@tailwindcss/turbopack": "4.3.5",
