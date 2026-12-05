@@ -29,7 +29,6 @@ import { LiveConnection } from "./live-connection";
 import { LiveTimeline, type TimelineRow } from "./live-timeline";
 import { NotesEditor } from "./notes-editor";
 import { PresenceList } from "./presence-list";
-import { AddTimelineEventForm } from "./timeline-forms";
 
 export default function IncidentPage({
   params,
@@ -207,16 +206,13 @@ async function Incident({
 
           <section className="flex flex-col gap-3">
             <h2 className="font-medium">Timeline</h2>
-            {/* Live (step 4.5): rows written elsewhere, by people or agents, appear here. */}
+            {/* Live (4.5): rows written elsewhere appear here. Adds go through an outbox (4.7). */}
             <LiveTimeline
               slug={slug}
               incidentId={incident.id}
               initial={toWire(events)}
               canEdit={canEditTimeline}
             />
-            {canEditTimeline && (
-              <AddTimelineEventForm slug={slug} incidentId={incident.id} />
-            )}
           </section>
 
           <section className="flex flex-col gap-3">

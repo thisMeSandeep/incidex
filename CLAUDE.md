@@ -57,7 +57,7 @@ TypeScript strict, Node 26 (runs Next.js), Bun 1.4 (package manager, workspaces,
 ## Layout
 
 ```
-apps/web          Next.js app (UI, server actions, route handlers, auth)
+apps/web          Next.js app (UI, server actions, route handlers, auth). The incident page keeps one realtime connection (live-connection.tsx), a live timeline in TanStack Query (live-timeline.tsx, step 4.5) and an outbox for adds made offline (outbox.ts, 4.7); unit tests (Vitest, no database) in apps/web/test
 apps/web/actions  Server actions, one file per domain (workspaces.ts, members.ts, ...), named <coreService>Action
 apps/realtime     Hocuspocus on Bun.serve (step 4.1): server.ts (sockets, origin check, save on stop), relay.ts (row events from Redis to the incident's connections as stateless messages, resync after a Redis outage; step 4.5), agents.ts (the agents active on each open incident, sent on connect and when the list changes; 4.6), authorization.ts (document token and role on connect, read-only viewers, access checked again every minute; step 4.2; cursor names and colours written by the server, step 4.3), persistence.ts (load and save through core, retries a failed save), main.ts (entry, settings). Runs on Bun; tests spawn the real process
 apps/mcp          MCP server for agents: server.ts (createServer), tools/ (one file per domain, always through tools/define.ts), resources.ts, prompts.ts, admit.ts (first steps of every call: caller, rate limit, arguments), result.ts (errors), rate-limit.ts (shared through Redis, per process while it is down); entries: http.ts (app.ts: token check, Express) and stdio.ts (nothing may write to stdout)
@@ -71,7 +71,7 @@ docker-compose.prod.yml  Production stack (web on 127.0.0.1:3001, mcp on 127.0.0
 .env.production.example  Production settings for ~/incidex/.env on the VM
 ```
 
-Server actions: every export of a `"use server"` file is a public HTTP endpoint, so those files export only actions. Each action re-checks the session (`requireUser` / `requireActorFromForm` from `lib/session.ts`), calls one `core` service, and returns an `ActionState`. Helpers go in `lib/`, never in `actions/`.
+Server actions: every export of a `"use server"` file is a public HTTP endpoint, so those files export only actions. Each action re-checks the session (`requireUser` / `requireActorFromForm` from `lib/session.ts`), calls one `core` service, and returns an `ActionState`. Helpers go in `lib/`, never in `actions/`. Forms bound to an action wrap it in `reachable()` (`lib/reachable.ts`) where being offline is likely, so a lost connection shows a message instead of the error page. Route handlers under `app/api/` that change data check the session themselves, accept only JSON, and refuse an `Origin` other than the app's (server actions get this check from Next.js; route handlers do not).
 
 Later steps add `packages/ai`. Images: `apps/web/Dockerfile` (web), `apps/mcp/Dockerfile` (mcp) and `packages/db/Dockerfile` (migrate); deploy guide in `learning/deploy/LEARN.md`. `BETTER_AUTH_URL` in production is the public `https://` URL, never the internal port. Internal packages are named `@incidex/<name>` and export TypeScript source directly (no build step); Next.js compiles them through `transpilePackages`.
 

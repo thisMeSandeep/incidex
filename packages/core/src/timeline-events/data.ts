@@ -71,6 +71,29 @@ export async function insertTimelineEvent(
   return row;
 }
 
+/**
+ * Inserts with the id the caller chose (step 4.7). Undefined when that id is taken, in any
+ * workspace: the caller decides whether it is the same event sent again.
+ */
+export async function insertTimelineEventWithId(
+  db: Executor,
+  values: {
+    id: string;
+    workspaceId: string;
+    incidentId: string;
+    occurredAt: Date;
+    eventType: TimelineEventType;
+    body: string;
+  } & AuthorColumns,
+) {
+  const [row] = await db
+    .insert(timelineEvents)
+    .values(values)
+    .onConflictDoNothing({ target: timelineEvents.id })
+    .returning({ id: timelineEvents.id });
+  return row;
+}
+
 export async function findTimelineEvent(
   db: Executor,
   workspaceId: string,
@@ -85,14 +108,21 @@ export async function findTimelineEvent(
   return row;
 }
 
-/** Who wrote the event, for the agent edit rule. Undefined if it does not exist. */
+/**
+ * Who wrote the event and where, for the agent edit rule and for a repeated add (step 4.7).
+ * Undefined if it does not exist in this workspace.
+ */
 export async function findTimelineEventAuthor(
   db: Executor,
   workspaceId: string,
   timelineEventId: string,
 ) {
   const [row] = await db
-    .select({ createdByAgentId: timelineEvents.createdByAgentId })
+    .select({
+      incidentId: timelineEvents.incidentId,
+      createdByUserId: timelineEvents.createdByUserId,
+      createdByAgentId: timelineEvents.createdByAgentId,
+    })
     .from(timelineEvents)
     .where(
       and(

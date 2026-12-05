@@ -15,7 +15,7 @@ import {
 } from "../actor";
 import { assertRoom } from "../agent-limits";
 import { getDb } from "../db";
-import { NotFound } from "../errors";
+import { Conflict, NotFound } from "../errors";
 import { publishRowEvent } from "../events/service";
 
 import { type Idempotency, once } from "../idempotency/service";
@@ -52,8 +52,10 @@ export async function addTimelineEvent(
   idempotency?: Idempotency,
 ) {
   const data = parse(addTimelineEventSchema, input);
-  const { incidentId, occurredAt, eventType, body } = data;
+  const { id, incidentId, occurredAt, eventType, body } = data;
   assertCan(actor, "timelineEvents.write");
+  // Set when this id was saved before: the same event sent again (step 4.7).
+  let repeated = false;
 
   const event = await once(
     actor,
@@ -78,22 +80,52 @@ export async function addTimelineEvent(
         MAX_TIMELINE_EVENTS_PER_AGENT,
         "timeline events",
       );
-      const row = await timelineData.insertTimelineEvent(tx, {
+      const values = {
         workspaceId: actor.workspaceId,
         incidentId,
         occurredAt: occurredAt ?? new Date(),
         eventType,
         body,
         ...authorColumns(actor),
-      });
-      return mustFind(tx, actor, row.id);
+      };
+      if (!id) {
+        const row = await timelineData.insertTimelineEvent(tx, values);
+        return mustFind(tx, actor, row.id);
+      }
+      if (await timelineData.insertTimelineEventWithId(tx, { id, ...values })) {
+        return mustFind(tx, actor, id);
+      }
+      // The id is taken. By this author, on this incident: the same event sent again (an
+      // answer that never arrived, an outbox replayed), so return the saved one. Anything
+      // else, including another workspace's row, is refused without saying what is there.
+      const saved = await timelineData.findTimelineEventAuthor(
+        tx,
+        actor.workspaceId,
+        id,
+      );
+      const author = authorColumns(actor);
+      if (
+        saved?.incidentId === incidentId &&
+        saved.createdByUserId === author.createdByUserId &&
+        saved.createdByAgentId === author.createdByAgentId
+      ) {
+        repeated = true;
+        return mustFind(tx, actor, id);
+      }
+      throw new Conflict(
+        "id_taken",
+        "This event's id is already used. Add it again as a new event.",
+      );
     },
   );
-  // After the commit (step 4.5): pages with the incident open add it.
-  await publishRowEvent(actor.workspaceId, incidentId, "timelineEvent", {
-    op: "upsert",
-    row: event,
-  });
+  // After the commit (step 4.5): pages with the incident open add it. A repeat changed
+  // nothing, and was announced the first time.
+  if (!repeated) {
+    await publishRowEvent(actor.workspaceId, incidentId, "timelineEvent", {
+      op: "upsert",
+      row: event,
+    });
+  }
   return event;
 }
 

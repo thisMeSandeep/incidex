@@ -507,6 +507,11 @@ export const timelineEventIdSchema = z.object({
 export type TimelineEventIdInput = z.infer<typeof timelineEventIdSchema>;
 
 export const addTimelineEventSchema = z.object({
+  /**
+   * Chosen by the browser (step 4.7), so sending the same event again (a retry after a lost
+   * answer, an offline outbox replayed) finds the first one instead of adding a second.
+   */
+  id: z.uuid("The event's id must be a UUID").optional(),
   incidentId: z.uuid("Unknown incident"),
   // When it happened, which can be before the incident started (the deploy that caused it).
   // Not given: now. An ISO string (agents, and the browser after converting local time).
@@ -944,4 +949,30 @@ export function byOccurredAt(
     Date.parse(a.occurredAt) - Date.parse(b.occurredAt) ||
     (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)
   );
+}
+
+/**
+ * A UUID version 7 (RFC 9562): the time in milliseconds, then random bits. Made in the browser
+ * for rows written offline (step 4.7); like the server's ids, they sort roughly by creation, so
+ * the index stays compact. Needs `crypto.getRandomValues` (browsers, Node, Bun).
+ */
+export function uuidv7(now: number = Date.now()): string {
+  const bytes = new Uint8Array(16);
+  // Typed here: this package has neither the DOM's nor Node's types, and both provide it.
+  (
+    globalThis as unknown as {
+      crypto: { getRandomValues(array: Uint8Array): Uint8Array };
+    }
+  ).crypto.getRandomValues(bytes);
+  let time = now;
+  for (let i = 5; i >= 0; i--) {
+    bytes[i] = time % 256;
+    time = Math.floor(time / 256);
+  }
+  bytes[6] = ((bytes[6] ?? 0) & 0x0f) | 0x70; // version 7
+  bytes[8] = ((bytes[8] ?? 0) & 0x3f) | 0x80; // RFC 9562 variant
+  const hex = Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join(
+    "",
+  );
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
 }

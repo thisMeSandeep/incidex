@@ -1,11 +1,13 @@
 "use client";
 
-import { TIMELINE_EVENT_TYPES } from "@incidex/shared";
-import { useActionState } from "react";
 import {
-  addTimelineEventAction,
-  updateTimelineEventAction,
-} from "@/actions/timeline-events";
+  addTimelineEventSchema,
+  firstFieldErrors,
+  TIMELINE_EVENT_TYPES,
+  uuidv7,
+} from "@incidex/shared";
+import { useActionState, useState } from "react";
+import { updateTimelineEventAction } from "@/actions/timeline-events";
 import {
   buttonClasses,
   FormMessage,
@@ -13,6 +15,8 @@ import {
 } from "@/components/action-form";
 import { LocalDateTimeInput } from "@/components/local-datetime-input";
 import type { ActionState } from "@/lib/action-state";
+import { reachable } from "@/lib/reachable";
+import type { NewEvent } from "./outbox";
 
 type Defaults = { occurredAt: string; eventType: string; body: string };
 
@@ -71,31 +75,66 @@ function Fields({
   );
 }
 
+/**
+ * Adds an event through the page's outbox (step 4.7): checked here with the same schema the
+ * server uses, then shown at once and sent, now or when the connection is back.
+ */
 export function AddTimelineEventForm({
-  slug,
   incidentId,
+  onAdd,
 }: {
-  slug: string;
   incidentId: string;
+  onAdd: (event: NewEvent) => void;
 }) {
-  const [state, action, pending] = useActionState(addTimelineEventAction, {});
+  const [state, setState] = useState<ActionState>({});
   return (
-    <form action={action} className="flex flex-col gap-2">
-      <input type="hidden" name="slug" value={slug} />
-      <input type="hidden" name="incidentId" value={incidentId} />
+    <form
+      className="flex flex-col gap-2"
+      onSubmit={(submitted) => {
+        submitted.preventDefault();
+        const form = submitted.currentTarget;
+        const data = new FormData(form);
+        const text = (name: string) => String(data.get(name) ?? "");
+        const parsed = addTimelineEventSchema.safeParse({
+          incidentId,
+          occurredAt: text("occurredAt") || undefined,
+          eventType: text("eventType"),
+          body: text("body"),
+        });
+        if (!parsed.success) {
+          setState({
+            error: "Check the highlighted fields.",
+            fieldErrors: firstFieldErrors(parsed.error),
+            values: {
+              occurredAt: text("occurredAt"),
+              eventType: text("eventType"),
+              body: text("body"),
+            },
+          });
+          return;
+        }
+        const { occurredAt, eventType, body } = parsed.data;
+        onAdd({
+          id: uuidv7(),
+          // Blank means the moment of the click, not of a later replay.
+          occurredAt: (occurredAt ?? new Date()).toISOString(),
+          eventType,
+          body,
+        });
+        setState({});
+        form.reset();
+      }}
+    >
       <p className="text-xs text-zinc-500">Leave the time empty for now.</p>
+      {/* Remounted after a refusal, so the fields show what was typed. */}
       <Fields
+        key={JSON.stringify(state.values ?? {})}
         state={state}
         defaults={{ occurredAt: "", eventType: "action", body: "" }}
       />
       <div className="flex items-center gap-3">
-        {/* Disabled while saving, so a double click adds one event, not two. */}
-        <button
-          type="submit"
-          disabled={pending}
-          className={buttonClasses.primary}
-        >
-          {pending ? "Adding…" : "Add event"}
+        <button type="submit" className={buttonClasses.primary}>
+          Add event
         </button>
         <FormMessage
           state={{
@@ -118,7 +157,7 @@ export function EditTimelineEventForm({
   event: { id: string; occurredAt: string; eventType: string; body: string };
 }) {
   const [state, action, pending] = useActionState(
-    updateTimelineEventAction,
+    reachable(updateTimelineEventAction),
     {},
   );
   const loaded = {

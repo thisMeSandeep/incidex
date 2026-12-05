@@ -1,10 +1,6 @@
 "use server";
 
-import {
-  addTimelineEvent,
-  deleteTimelineEvent,
-  updateTimelineEvent,
-} from "@incidex/core";
+import { deleteTimelineEvent, updateTimelineEvent } from "@incidex/core";
 import { refresh } from "next/cache";
 import {
   type ActionState,
@@ -16,26 +12,8 @@ import { requireActorFromForm } from "@/lib/session";
 
 // No permission checks here: core checks the actor's role on every call.
 
-export async function addTimelineEventAction(
-  _state: ActionState,
-  formData: FormData,
-): Promise<ActionState> {
-  const actor = await requireActorFromForm(formData);
-  const field = (name: string) => formData.get(name) ?? undefined;
-  try {
-    await addTimelineEvent(actor, {
-      incidentId: field("incidentId"),
-      // ISO, converted from the person's local time in the browser; blank means now.
-      occurredAt: field("occurredAt"),
-      eventType: field("eventType"),
-      body: field("body"),
-    });
-  } catch (error) {
-    return { ...toActionState(error), values: formValues(formData) };
-  }
-  refresh();
-  return { ok: "Added." };
-}
+// Adding goes through the page's outbox and POST /api/w/<slug>/incidents/<id>/timeline
+// (step 4.7), which can tell a lost answer from a refusal; editing and deleting stay here.
 
 /** Saves the fields that changed (see changedFields). */
 export async function updateTimelineEventAction(

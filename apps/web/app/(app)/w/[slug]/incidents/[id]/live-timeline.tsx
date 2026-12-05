@@ -15,13 +15,21 @@ import {
   type RowEvent,
 } from "@incidex/shared";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useMemo, useRef } from "react";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import { deleteTimelineEventAction } from "@/actions/timeline-events";
 import { ActionForm, buttonClasses } from "@/components/action-form";
 import { LocalTime } from "@/components/local-time";
 import { Writers } from "@/components/writers";
 import { useLive } from "./live-connection";
-import { EditTimelineEventForm } from "./timeline-forms";
+import { type Pending, sendEvent, TimelineOutbox } from "./outbox";
+import { AddTimelineEventForm, EditTimelineEventForm } from "./timeline-forms";
 
 /** A timeline row as JSON carries it: dates as ISO strings. */
 export interface TimelineRow {
@@ -96,6 +104,56 @@ export function LiveTimeline({
       !(error instanceof RefetchFailed && error.status < 500) && count < 3,
   });
 
+  /** One change into the cache, also for a refetch under way (see inFlight). */
+  const apply = useCallback(
+    (event: RowEvent) => {
+      for (const arrived of inFlight) arrived.push(event);
+      queryClient.setQueryData<TimelineRow[]>(queryKey, (rows) =>
+        rows ? applyRowEvent(rows, event, deleted, byOccurredAt) : rows,
+      );
+    },
+    [queryClient, queryKey, inFlight, deleted],
+  );
+
+  // This page's own adds (step 4.7): shown at once, sent now or when the connection is back.
+  // Created once; `apply` is read through a ref so a new one is used without a new outbox.
+  const applyRef = useRef(apply);
+  applyRef.current = apply;
+  const [outbox] = useState(
+    () =>
+      new TimelineOutbox(
+        (event) =>
+          sendEvent(
+            `/api/w/${encodeURIComponent(slug)}/incidents/${encodeURIComponent(incidentId)}/timeline`,
+            event,
+          ),
+        // The saved row has the outbox entry's id, so it takes its place, and the copy that
+        // arrives from the realtime server later changes nothing.
+        (row) => applyRef.current({ op: "upsert", row } as RowEvent),
+      ),
+  );
+  const pending = useSyncExternalStore(
+    outbox.subscribe,
+    outbox.snapshot,
+    outbox.snapshot,
+  );
+  useEffect(() => {
+    outbox.start();
+    // Back online: send now rather than at the next timed attempt.
+    const wake = () => outbox.wake();
+    window.addEventListener("online", wake);
+    // Unsent events exist nowhere else: leaving would lose them.
+    const onBeforeUnload = (event: BeforeUnloadEvent) => {
+      if (outbox.unsent) event.preventDefault();
+    };
+    window.addEventListener("beforeunload", onBeforeUnload);
+    return () => {
+      window.removeEventListener("online", wake);
+      window.removeEventListener("beforeunload", onBeforeUnload);
+      outbox.stop();
+    };
+  }, [outbox]);
+
   // Rows from the realtime server.
   useEffect(() => {
     if (!provider) return;
@@ -114,23 +172,29 @@ export function LiveTimeline({
       ) {
         return;
       }
-      for (const arrived of inFlight) arrived.push(message);
-      queryClient.setQueryData<TimelineRow[]>(queryKey, (rows) =>
-        rows ? applyRowEvent(rows, message, deleted, byOccurredAt) : rows,
-      );
+      apply(message);
     };
     provider.on("stateless", onStateless);
     return () => {
       provider.off("stateless", onStateless);
     };
-  }, [provider, queryClient, queryKey, incidentId, inFlight, deleted]);
+  }, [provider, queryClient, queryKey, incidentId, apply]);
 
   // Connected (first time or again): anything published before that was not received. This
   // also covers the gap between the server rendering the page and the connection opening.
   const listening = state.synced && state.connection === "connected";
+  // The browser knows at once when the network is gone; a socket can take a while to notice.
+  const online = useSyncExternalStore(
+    subscribeOnline,
+    () => navigator.onLine,
+    () => true,
+  );
   useEffect(() => {
-    if (listening) void queryClient.invalidateQueries({ queryKey });
-  }, [listening, queryClient, queryKey]);
+    if (!listening) return;
+    void queryClient.invalidateQueries({ queryKey });
+    // The realtime server is reachable again, so probably the web app too.
+    outbox.wake();
+  }, [listening, queryClient, queryKey, outbox]);
 
   // The server rendered the page again (this person's own add, edit or delete calls
   // refresh()): fetch, rather than trust a list that may be older than the cache.
@@ -141,14 +205,22 @@ export function LiveTimeline({
     }
   }, [initial, queryClient, queryKey]);
 
-  const events = timeline.data;
+  const saved = timeline.data;
   const problem = refetchProblem(timeline.error);
+  // The list as shown: saved rows, and this page's unsent ones not among them yet.
+  const savedIds = new Set(saved.map((row) => row.id));
+  const events: Shown[] = [
+    ...saved,
+    ...pending.filter((item) => !savedIds.has(item.id)),
+  ].sort(byOccurredAt);
 
   return (
     <div className="flex flex-col gap-3">
-      {!listening && state.refused === undefined && (
+      {(!online || !listening) && state.refused === undefined && (
         <p className="text-sm text-zinc-500">
-          Offline: new events appear when the connection is back.
+          Offline: others' new events appear when the connection is back. Events
+          you add are kept here and sent then; edit and delete need a
+          connection.
         </p>
       )}
       {problem && (
@@ -170,45 +242,60 @@ export function LiveTimeline({
         <p className="text-sm text-zinc-500">No events yet.</p>
       ) : (
         <ol className="divide-y divide-zinc-200 rounded-md border border-zinc-200 dark:divide-zinc-800 dark:border-zinc-800">
-          {events.map((event) => (
-            <li key={event.id} className="flex flex-col gap-1 p-3 text-sm">
-              <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-                <span className="font-medium">
-                  <LocalTime value={event.occurredAt} />
-                </span>
-                <span className="rounded bg-zinc-100 px-1.5 text-xs dark:bg-zinc-800">
-                  {event.eventType}
-                </span>
-                <Writers row={event} />
+          {events.map((event) =>
+            "state" in event ? (
+              <PendingEvent
+                key={event.id}
+                event={event}
+                onRetry={() => outbox.retry(event.id)}
+                onDiscard={() => outbox.discard(event.id)}
+              />
+            ) : (
+              <li key={event.id} className="flex flex-col gap-1 p-3 text-sm">
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                  <span className="font-medium">
+                    <LocalTime value={event.occurredAt} />
+                  </span>
+                  <span className="rounded bg-zinc-100 px-1.5 text-xs dark:bg-zinc-800">
+                    {event.eventType}
+                  </span>
+                  <Writers row={event} />
+                  {canEdit && (
+                    <ActionForm
+                      action={deleteTimelineEventAction}
+                      hidden={{ slug, timelineEventId: event.id }}
+                      label="Delete"
+                      variant="danger"
+                      confirm="Delete this event? This cannot be undone."
+                      className="ml-auto flex flex-col gap-2"
+                    />
+                  )}
+                </div>
+                {/* Plain text: whatever a person or agent wrote is shown, never run as HTML. */}
+                <p className="whitespace-pre-wrap break-words">{event.body}</p>
                 {canEdit && (
-                  <ActionForm
-                    action={deleteTimelineEventAction}
-                    hidden={{ slug, timelineEventId: event.id }}
-                    label="Delete"
-                    variant="danger"
-                    confirm="Delete this event? This cannot be undone."
-                    className="ml-auto flex flex-col gap-2"
-                  />
+                  <details>
+                    <summary className="cursor-pointer text-zinc-500">
+                      Edit
+                    </summary>
+                    {/* Remounts when the event changes, so the form shows the saved values. */}
+                    <EditTimelineEventForm
+                      key={event.updatedAt}
+                      slug={slug}
+                      event={event}
+                    />
+                  </details>
                 )}
-              </div>
-              {/* Plain text: whatever a person or agent wrote is shown, never run as HTML. */}
-              <p className="whitespace-pre-wrap break-words">{event.body}</p>
-              {canEdit && (
-                <details>
-                  <summary className="cursor-pointer text-zinc-500">
-                    Edit
-                  </summary>
-                  {/* Remounts when the event changes, so the form shows the saved values. */}
-                  <EditTimelineEventForm
-                    key={event.updatedAt}
-                    slug={slug}
-                    event={event}
-                  />
-                </details>
-              )}
-            </li>
-          ))}
+              </li>
+            ),
+          )}
         </ol>
+      )}
+      {canEdit && (
+        <AddTimelineEventForm
+          incidentId={incidentId}
+          onAdd={(event) => outbox.add(event)}
+        />
       )}
     </div>
   );
@@ -223,4 +310,72 @@ function refetchProblem(error: Error | null): string | undefined {
     return "This incident cannot be loaded: it may have been deleted, or you may no longer be a member.";
   }
   return "Could not refresh the timeline; it may be out of date.";
+}
+
+type Shown = TimelineRow | Pending;
+
+function subscribeOnline(onChange: () => void) {
+  window.addEventListener("online", onChange);
+  window.addEventListener("offline", onChange);
+  return () => {
+    window.removeEventListener("online", onChange);
+    window.removeEventListener("offline", onChange);
+  };
+}
+
+/** An event this page added that the server has not confirmed yet. */
+function PendingEvent({
+  event,
+  onRetry,
+  onDiscard,
+}: {
+  event: Pending;
+  onRetry: () => void;
+  onDiscard: () => void;
+}) {
+  return (
+    <li className="flex flex-col gap-1 bg-zinc-50 p-3 text-sm dark:bg-zinc-900">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+        <span className="font-medium">
+          <LocalTime value={event.occurredAt} />
+        </span>
+        <span className="rounded bg-zinc-100 px-1.5 text-xs dark:bg-zinc-800">
+          {event.eventType}
+        </span>
+        <span className="text-zinc-500" role="status">
+          {event.state === "sending"
+            ? "Sending…"
+            : event.state === "waiting"
+              ? "Not sent yet: it is sent when the connection is back."
+              : "Not saved."}
+        </span>
+      </div>
+      <p className="whitespace-pre-wrap break-words">{event.body}</p>
+      {event.state === "failed" && (
+        <div className="flex flex-wrap items-center gap-3">
+          <p role="alert" className="text-red-600">
+            {event.problem}
+          </p>
+          <button
+            type="button"
+            className={buttonClasses.secondary}
+            onClick={onRetry}
+          >
+            Try again
+          </button>
+          <button
+            type="button"
+            className={buttonClasses.danger}
+            onClick={() => {
+              if (window.confirm("Discard this event? It was never saved.")) {
+                onDiscard();
+              }
+            }}
+          >
+            Discard
+          </button>
+        </div>
+      )}
+    </li>
+  );
 }

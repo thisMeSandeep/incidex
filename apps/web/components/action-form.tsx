@@ -2,6 +2,7 @@
 
 import { type ReactNode, useActionState } from "react";
 import type { ActionState } from "@/lib/action-state";
+import { reachable } from "@/lib/reachable";
 
 export type FormAction = (
   state: ActionState,
@@ -33,7 +34,7 @@ export function ActionForm({
   children?: ReactNode;
   className?: string;
 }) {
-  const [state, formAction, pending] = useActionState(action, {});
+  const [state, formAction, pending] = useActionState(reachable(action), {});
   return (
     <form
       action={formAction}
