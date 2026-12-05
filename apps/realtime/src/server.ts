@@ -2,6 +2,7 @@
 // Node (its WebSocket adapter refuses Bun), so this file does what that class does: hand each
 // socket to Hocuspocus, pass on its messages, closes and pongs, and save before stopping.
 import { Hocuspocus } from "@hocuspocus/server";
+import { Authorization } from "./authorization";
 import { Persistence } from "./persistence";
 
 type ClientConnection = ReturnType<Hocuspocus["handleConnection"]>;
@@ -16,6 +17,8 @@ export interface RealtimeOptions {
   address: string;
   /** The web app's origin. Browsers on any other page are refused. */
   allowedOrigin: string;
+  /** How often open connections have their access checked again (role, membership, session). */
+  accessCheckMs: number;
 }
 
 export interface Realtime {
@@ -32,20 +35,24 @@ export function startRealtime({
   port,
   address,
   allowedOrigin,
+  accessCheckMs,
 }: RealtimeOptions): Realtime {
+  const authorization = new Authorization();
   const hocuspocus = new Hocuspocus({
     name: "incidex-realtime",
     quiet: true,
-    extensions: [new Persistence()],
+    extensions: [authorization, new Persistence()],
   });
+  authorization.watch(hocuspocus, accessCheckMs);
 
   const server = Bun.serve<SocketData>({
     port,
     hostname: address,
     fetch(request, server) {
-      // A browser always sends Origin with a WebSocket, and it cannot be faked by a page. Until
-      // step 4.2 there is no other check, so without this any web page open in the person's
-      // browser could read and change notes. Programs (tests, later server jobs) send none.
+      // A browser always sends Origin with a WebSocket, and it cannot be faked by a page. Each
+      // document also needs a token (authorization.ts), which another site cannot get: this
+      // is a second wall, and it turns such sockets away before any work. Programs (tests,
+      // later server jobs) send no Origin.
       const origin = request.headers.get("origin");
       if (origin !== null && origin !== allowedOrigin) {
         return new Response("This origin may not connect.\n", { status: 403 });
@@ -87,6 +94,7 @@ export function startRealtime({
   async function stop(timeoutMs: number): Promise<string[]> {
     // No new connections. Open sockets stay until Hocuspocus closes them below.
     void server.stop();
+    authorization.stop();
     const allUnloaded = new Promise<void>((resolve) => {
       hocuspocus.configuration.extensions.push({
         async afterUnloadDocument({ instance }) {

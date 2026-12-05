@@ -2,28 +2,49 @@
 
 import { HocuspocusProvider } from "@hocuspocus/provider";
 import { DOCUMENT_REFUSALS } from "@incidex/shared";
+import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import * as Y from "yjs";
+import { issueDocumentTokenAction } from "@/actions/documents";
 
 interface State {
   connection: "connecting" | "connected" | "disconnected";
   synced: boolean;
   unsent: number;
-  /** Why the server refused the document, if it did. */
+  /** What the server allows this connection; the page's guess until it answers. */
+  readOnly: boolean;
+  /** Why the notes cannot be opened (or were closed), if so. */
   refused?: string;
+  /** Changes typed before a demotion that the server will not take. */
+  lost: boolean;
 }
+
+/** Refusals that may pass by themselves: ask again later. The others need the person. */
+const RETRIED: string[] = [
+  DOCUMENT_REFUSALS.unavailable,
+  DOCUMENT_REFUSALS.invalidToken,
+];
 
 /**
  * A textarea bound to the Y.Text "notes" of one shared document. Typing changes the local
  * document first (so it never waits for the network), and the provider sends the change.
+ *
+ * Before every connection attempt it asks the web app for a one-minute token (step 4.2). The
+ * realtime server checks it, decides read-only from the database, and checks again every
+ * minute while connected: a role change closes the document and this page reconnects.
  */
 export function NotesTextarea({
   url,
   name,
-  readOnly,
+  slug,
+  incidentId,
+  readOnly: initialReadOnly,
 }: {
   url: string;
   name: string;
+  slug: string;
+  incidentId: string;
+  /** From the page's own role check; the server's answer replaces it. */
   readOnly: boolean;
 }) {
   const textareaRef = useRef<HTMLTextAreaElement>(null);
@@ -31,7 +52,11 @@ export function NotesTextarea({
     connection: "connecting",
     synced: false,
     unsent: 0,
+    readOnly: initialReadOnly,
+    lost: false,
   });
+  // Read once, when the effect starts; later the server decides.
+  const initialReadOnlyRef = useRef(initialReadOnly);
 
   useEffect(() => {
     const textarea = textareaRef.current;
@@ -46,32 +71,90 @@ export function NotesTextarea({
     let provider: HocuspocusProvider | undefined;
     let retryTimer: ReturnType<typeof setTimeout> | undefined;
     let refusals = 0;
+    let readOnly = initialReadOnlyRef.current;
+    // Set by `token` when the web app (not the realtime server) gave no token, so the refusal
+    // shows the real reason instead of the provider's "Failed to get token".
+    let tokenProblem: string | undefined;
+    // Unsent changes when a role change closed the document.
+    let pendingAtRoleChange = false;
+    let stopped = false;
+
+    const token = async () => {
+      tokenProblem = undefined;
+      let result: Awaited<ReturnType<typeof issueDocumentTokenAction>>;
+      try {
+        result = await issueDocumentTokenAction(slug, incidentId);
+      } catch (error) {
+        // The web app is unreachable or failed: worth asking again.
+        tokenProblem = DOCUMENT_REFUSALS.unavailable;
+        throw error;
+      }
+      if (!result.token) {
+        tokenProblem = result.refused ?? DOCUMENT_REFUSALS.notFound;
+        throw new Error(tokenProblem);
+      }
+      return result.token;
+    };
+
+    const stop = (reason: string) => {
+      stopped = true;
+      update({ refused: reason, synced: false });
+      provider?.destroy();
+    };
+
+    const reconnect = () => {
+      if (stopped) return;
+      provider?.destroy();
+      connect();
+    };
 
     const connect = () => {
       provider = new HocuspocusProvider({
         url,
         name,
         document: doc,
+        token,
         onStatus: ({ status }) => update({ connection: status }),
+        onAuthenticated: ({ scope }) => {
+          readOnly = scope === "readonly";
+          update({
+            readOnly,
+            lost: readOnly && pendingAtRoleChange,
+          });
+        },
         onSynced: ({ state: synced }) => {
           if (synced) refusals = 0;
           update(synced ? { synced, refused: undefined } : { synced });
         },
         onUnsyncedChanges: ({ number }) => update({ unsent: number }),
         onAuthenticationFailed: ({ reason }) => {
-          update({ refused: reason, synced: false });
-          if (reason !== DOCUMENT_REFUSALS.unavailable) return;
-          // The server could not load it (its database is down): ask again, waiting longer
-          // each time (2 s, 4 s, ... 30 s), at a random point so tabs do not ask together.
+          const why = tokenProblem ?? reason;
+          if (!RETRIED.includes(why)) {
+            stop(why);
+            return;
+          }
+          update({ refused: why, synced: false });
+          // Ask again, waiting longer each time (2 s, 4 s, ... 30 s), at a random point so
+          // tabs do not all ask together. Each attempt gets a fresh token.
           refusals += 1;
           const ceiling = Math.min(30_000, 1_000 * 2 ** refusals);
           retryTimer = setTimeout(
-            () => {
-              provider?.destroy();
-              connect();
-            },
+            reconnect,
             ceiling / 2 + (Math.random() * ceiling) / 2,
           );
+        },
+        // The server closed this document (the socket may stay open): access changed.
+        onClose: ({ event }) => {
+          if (event.reason === DOCUMENT_REFUSALS.roleChanged) {
+            pendingAtRoleChange = provider?.hasUnsyncedChanges ?? false;
+            // Not inside the provider's own callback: it is still handling the message.
+            setTimeout(reconnect, 0);
+          } else if (
+            event.reason === DOCUMENT_REFUSALS.signedOut ||
+            event.reason === DOCUMENT_REFUSALS.notFound
+          ) {
+            setTimeout(() => stop(event.reason), 0);
+          }
         },
       });
     };
@@ -104,15 +187,17 @@ export function NotesTextarea({
     text.observe(onRemote);
 
     // Local typing into the document: only the part that changed, so a concurrent edit
-    // elsewhere is not overwritten.
+    // elsewhere is not overwritten. The textarea is read-only for viewers; the server drops
+    // their edits anyway.
     const onInput = () => {
+      if (readOnly) return;
       const [index, removed, inserted] = diff(text.toString(), textarea.value);
       doc.transact(() => {
         if (removed > 0) text.delete(index, removed);
         if (inserted) text.insert(index, inserted);
       });
     };
-    if (!readOnly) textarea.addEventListener("input", onInput);
+    textarea.addEventListener("input", onInput);
 
     // Leaving with changes the server has not confirmed: they would exist nowhere else.
     const onBeforeUnload = (event: BeforeUnloadEvent) => {
@@ -122,44 +207,68 @@ export function NotesTextarea({
 
     connect();
     return () => {
+      stopped = true;
       clearTimeout(retryTimer);
       window.removeEventListener("beforeunload", onBeforeUnload);
       textarea.removeEventListener("input", onInput);
       provider?.destroy();
       doc.destroy();
     };
-  }, [url, name, readOnly]);
+  }, [url, name, slug, incidentId]);
+
+  const signInHref =
+    typeof window === "undefined"
+      ? "/sign-in"
+      : `/sign-in?next=${encodeURIComponent(window.location.pathname)}`;
 
   return (
     <div className="flex flex-col gap-2">
       <textarea
         ref={textareaRef}
-        readOnly={readOnly}
+        readOnly={state.readOnly}
         rows={16}
         placeholder={
-          readOnly ? "No notes yet." : "Notes for everyone on this incident…"
+          state.readOnly
+            ? "No notes yet."
+            : "Notes for everyone on this incident…"
         }
         className="w-full rounded border border-zinc-300 p-2 font-mono text-sm"
       />
       <p className="text-sm text-zinc-500" aria-live="polite">
-        {message(state, readOnly)}
+        {message(state)}
+        {state.refused === DOCUMENT_REFUSALS.signedOut && (
+          <>
+            {" "}
+            <Link href={signInHref} className="underline">
+              Sign in again
+            </Link>
+          </>
+        )}
       </p>
     </div>
   );
 }
 
-function message(state: State, readOnly: boolean): string {
-  if (state.refused === DOCUMENT_REFUSALS.unavailable) {
-    return "The notes server cannot load these notes right now. Trying again… You can keep typing.";
+function message(state: State): string {
+  switch (state.refused) {
+    case undefined:
+      break;
+    case DOCUMENT_REFUSALS.unavailable:
+    case DOCUMENT_REFUSALS.invalidToken:
+      return "The notes cannot be loaded right now. Trying again… You can keep typing.";
+    case DOCUMENT_REFUSALS.signedOut:
+      return "You are signed out, so these notes no longer update. Copy anything you typed that is not saved, then sign in.";
+    default:
+      return "These notes cannot be opened. The incident may have been deleted, or you may no longer be a member of this workspace.";
   }
-  if (state.refused) {
-    return "These notes cannot be opened. The incident may have been deleted.";
+  if (state.lost) {
+    return "Your role changed to viewer, so your last changes were not saved. Copy them now; reloading the page shows the saved notes.";
   }
   if (state.connection === "disconnected") {
     return "Offline. Reconnecting… You can keep typing; changes are sent when the connection is back.";
   }
   if (!state.synced) return "Connecting…";
-  if (readOnly) return "Read only: viewers cannot change the notes.";
+  if (state.readOnly) return "Read only: viewers cannot change the notes.";
   return state.unsent > 0 ? "Sending changes…" : "All changes sent.";
 }
 

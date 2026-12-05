@@ -18,6 +18,15 @@ export interface AgentTokenState extends ActionState {
   created?: { id: string; token: string; scope: AgentTokenScope };
 }
 
+/**
+ * What asking for a document token returns: the token, or why there is none, as the realtime
+ * server would say it (so the notes page handles both the same way).
+ */
+export interface DocumentTokenState {
+  token?: string;
+  refused?: "signed-out" | "not-found";
+}
+
 /** The text fields of a form, to send back with an error (files and hidden ids excluded). */
 export function formValues(formData: FormData): Record<string, string> {
   const values: Record<string, string> = {};

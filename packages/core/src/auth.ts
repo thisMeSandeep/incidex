@@ -126,6 +126,11 @@ export interface SessionUser {
   name: string;
   email: string;
   emailVerified: boolean;
+  /**
+   * The login session this request came with (not its secret token). Document tokens name it,
+   * so the realtime server can tell when the person logged out (step 4.2).
+   */
+  sessionId: string;
 }
 
 /**
@@ -138,5 +143,5 @@ export async function getSessionUser(
   const session = await getAuth().api.getSession({ headers });
   if (!session) return null;
   const { id, name, email, emailVerified } = session.user;
-  return { id, name, email, emailVerified };
+  return { id, name, email, emailVerified, sessionId: session.session.id };
 }

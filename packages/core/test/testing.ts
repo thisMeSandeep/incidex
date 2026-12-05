@@ -4,15 +4,30 @@ import { incidents } from "@incidex/db";
 import { testDatabaseUrl, truncateAll } from "@incidex/db/testing";
 import { and, eq, sql } from "drizzle-orm";
 import { getDb } from "../src/db";
+import { signDocumentToken } from "../src/documents/token";
 
 export { migrateTestDb, testDatabaseUrl } from "@incidex/db/testing";
 export {
   addMember,
   deleteAgent,
+  endSession,
   makeAgent,
   makeUser,
   makeWorkspace,
 } from "./helpers";
+
+/**
+ * The document-token secret for tests: the same in the test process (which signs tokens
+ * through core) and in the realtime server it starts. Fixed, so a developer's .env does not
+ * matter.
+ */
+export const TEST_REALTIME_TOKEN_SECRET =
+  "test-realtime-token-secret-0123456789abcdef";
+
+/** Makes core sign and check document tokens with TEST_REALTIME_TOKEN_SECRET. */
+export function setTestRealtimeSecret(): void {
+  process.env.REALTIME_TOKEN_SECRET = TEST_REALTIME_TOKEN_SECRET;
+}
 
 /** Points this process at the *_test database. Call before the first query. */
 export function pointAtTestDatabase(): void {
@@ -25,16 +40,39 @@ export async function emptyTestDatabase(): Promise<void> {
 }
 
 /**
- * Renames the documents table until the returned function puts it back. Saves and loads fail
- * meanwhile with a real Postgres error (42P01), as they would while the database is down.
+ * Renames a table until the returned function puts it back. Queries on it fail meanwhile with
+ * a real Postgres error (42P01), as they would while the database is down: `documents` for
+ * loads and saves, `members` for access checks.
  */
-export async function hideDocumentsTable(): Promise<() => Promise<void>> {
-  await getDb().execute(sql`ALTER TABLE documents RENAME TO documents_hidden`);
+export async function hideTable(
+  table: "documents" | "members",
+): Promise<() => Promise<void>> {
+  const hidden = `${table}_hidden`;
+  await getDb().execute(
+    sql`ALTER TABLE ${sql.identifier(table)} RENAME TO ${sql.identifier(hidden)}`,
+  );
   return async () => {
     await getDb().execute(
-      sql`ALTER TABLE documents_hidden RENAME TO documents`,
+      sql`ALTER TABLE ${sql.identifier(hidden)} RENAME TO ${sql.identifier(table)}`,
     );
   };
+}
+
+/**
+ * A document token signed with the test secret for any name, also one the web app would never
+ * issue (another workspace's incident, a mangled name), so tests can reach the checks behind
+ * the signature. `expiresAt` defaults to a minute from now.
+ */
+export function signTestDocumentToken(claims: {
+  document: string;
+  userId: string;
+  sessionId: string;
+  expiresAt?: number;
+}): string {
+  return signDocumentToken({
+    ...claims,
+    expiresAt: claims.expiresAt ?? Math.floor(Date.now() / 1000) + 60,
+  });
 }
 
 /** Deletes an incident row (core has no deleteIncident yet); its documents go with it. */

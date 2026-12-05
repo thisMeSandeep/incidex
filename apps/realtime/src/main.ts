@@ -1,5 +1,5 @@
 // The realtime server, at ws://127.0.0.1:3004 (`bun run dev` starts it).
-import { appOrigin } from "@incidex/core";
+import { appOrigin, realtimeEnv } from "@incidex/core";
 import { z } from "zod";
 import { type Realtime, startRealtime } from "./server";
 
@@ -17,8 +17,8 @@ const port = z.coerce
   .safeParse(process.env.REALTIME_PORT || 3004);
 if (!port.success) stop("REALTIME_PORT must be a port number, like 3004.");
 
-// Loopback by default: there is no authentication until step 4.2, and plain ws:// would show
-// everything to the network.
+// Loopback by default: plain ws:// would show notes and tokens to the network. Step 4.9 puts
+// it behind Caddy (wss://).
 const address = z
   .union([z.ipv4(), z.ipv6()])
   .safeParse(process.env.REALTIME_LISTEN_ADDRESS || "127.0.0.1");
@@ -35,12 +35,36 @@ try {
   );
 }
 
+// Checked now, not at the first connection: without it nobody could open a document.
+try {
+  realtimeEnv();
+} catch {
+  stop(
+    "REALTIME_TOKEN_SECRET must be set (at least 32 characters), the same as the web app's. Generate one with: openssl rand -base64 32",
+  );
+}
+
+// How often open connections are checked again: the longest a demoted, removed or logged-out
+// person keeps their access. Tests set it short.
+const accessCheck = z.coerce
+  .number()
+  .int()
+  .min(1)
+  .max(3_600)
+  .safeParse(process.env.REALTIME_ACCESS_CHECK_SECONDS || 60);
+if (!accessCheck.success) {
+  stop(
+    "REALTIME_ACCESS_CHECK_SECONDS must be a whole number of seconds, 1 to 3600.",
+  );
+}
+
 let realtime: Realtime;
 try {
   realtime = startRealtime({
     port: port.data,
     address: address.data,
     allowedOrigin,
+    accessCheckMs: accessCheck.data * 1000,
   });
 } catch (error) {
   const inUse = (error as NodeJS.ErrnoException).code === "EADDRINUSE";

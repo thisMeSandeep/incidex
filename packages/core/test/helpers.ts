@@ -1,5 +1,5 @@
 import { randomUUIDv7 } from "node:crypto";
-import { agents, members, users } from "@incidex/db";
+import { agents, members, sessions, users } from "@incidex/db";
 import type { MemberRole } from "@incidex/shared";
 import { and, eq } from "drizzle-orm";
 import type { Actor } from "../src/actor";
@@ -11,7 +11,10 @@ import {
   getWorkspaceContext,
 } from "../src/workspaces/service";
 
-/** A user row, as Better Auth would create it after sign-up and email confirmation. */
+/**
+ * A user row, as Better Auth would create it after sign-up and email confirmation, and a
+ * login session for it (a day long), as after signing in.
+ */
 export async function makeUser(
   name: string,
   { emailVerified = true }: { emailVerified?: boolean } = {},
@@ -23,7 +26,21 @@ export async function makeUser(
     emailVerified,
   };
   await getDb().insert(users).values(user);
-  return user;
+  const sessionId = randomUUIDv7();
+  await getDb()
+    .insert(sessions)
+    .values({
+      id: sessionId,
+      userId: user.id,
+      token: randomUUIDv7(),
+      expiresAt: new Date(Date.now() + 24 * 60 * 60 * 1000),
+    });
+  return { ...user, sessionId };
+}
+
+/** Logs the session out, as Better Auth's sign-out does: its row is deleted. */
+export async function endSession(sessionId: string) {
+  await getDb().delete(sessions).where(eq(sessions.id, sessionId));
 }
 
 let counter = 0;

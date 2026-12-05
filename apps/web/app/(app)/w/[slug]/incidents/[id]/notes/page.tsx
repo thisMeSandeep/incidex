@@ -33,7 +33,7 @@ async function Notes({
       throw error;
     },
   );
-  // Until step 4.2 only the page enforces this: the realtime server accepts any edit.
+  // A first guess for the textarea; the realtime server decides (step 4.2).
   const readOnly = !can(actor, "incidents.write");
 
   return (
@@ -52,6 +52,8 @@ async function Notes({
           incidentId: incident.id,
           kind: "notes",
         })}
+        slug={slug}
+        incidentId={incident.id}
         readOnly={readOnly}
       />
     </main>

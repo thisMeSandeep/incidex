@@ -64,8 +64,16 @@ const appSchema = z.object({
   BETTER_AUTH_URL: authSchema.shape.BETTER_AUTH_URL,
 });
 
+/** Shared by apps/web (signs document tokens) and apps/realtime (checks them), step 4.2. */
+const realtimeSchema = z.object({
+  // Not BETTER_AUTH_SECRET: the realtime server never holds the key to session cookies.
+  // Generate: openssl rand -base64 32
+  REALTIME_TOKEN_SECRET: z.string().min(32),
+});
+
 /** Only what the database needs, so core's tests run without auth or email secrets. */
 export const databaseEnv = reader(databaseSchema);
+export const realtimeEnv = reader(realtimeSchema);
 export const authEnv = reader(authSchema);
 export const emailEnv = reader(emailSchema);
 const appEnv = reader(appSchema);

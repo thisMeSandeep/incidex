@@ -646,13 +646,31 @@ export function parseDocumentName(name: string): DocumentRef | undefined {
   return documentName(ref) === name ? ref : undefined;
 }
 
+/** What the web app is asked for before opening a document (step 4.2). */
+export const documentTokenSchema = z.object({
+  incidentId: z.uuid("Not an incident id"),
+  kind: z.enum(DOCUMENT_KINDS),
+});
+
+export type DocumentTokenInput = z.input<typeof documentTokenSchema>;
+
 /**
- * Why the realtime server refused to open a document; the client receives it as the reason
- * of `authenticationFailed`. Only `unavailable` is worth retrying.
+ * Why the realtime server refused to open a document, or closed it later. The client receives
+ * it as the reason of `authenticationFailed` (when opening) or of `close` (an open document).
  */
 export const DOCUMENT_REFUSALS = {
-  /** Not a document name, or its incident does not exist (in that workspace). */
+  /**
+   * Not a document name, its incident does not exist (in that workspace), or the person is not
+   * (or no longer) a member there: the same answer for all, as for any other workspace's data.
+   * Stop.
+   */
   notFound: "not-found",
-  /** The server could not load it (database down). Nothing was served or changed. */
+  /** The server could not load it or check access (database down). Ask again later. */
   unavailable: "unavailable",
+  /** No token, a changed one, an expired one, or one for another document. Ask again. */
+  invalidToken: "invalid-token",
+  /** The login session behind the token ended (logged out, or expired). Sign in again. */
+  signedOut: "signed-out",
+  /** Only for an open document: the person's role changed. Reconnect to get the new access. */
+  roleChanged: "role-changed",
 } as const;

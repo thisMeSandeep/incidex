@@ -8,12 +8,22 @@ import {
   HocuspocusProvider,
   HocuspocusProviderWebsocket,
 } from "@hocuspocus/provider";
-import { createIncident, loadDocument } from "@incidex/core";
 import {
+  changeMemberRole,
+  createIncident,
+  issueDocumentToken,
+  loadDocument,
+  removeMember,
+} from "@incidex/core";
+import {
+  addMember,
   deleteIncidentRow,
-  hideDocumentsTable,
+  endSession,
+  hideTable,
   makeUser,
   makeWorkspace,
+  signTestDocumentToken,
+  TEST_REALTIME_TOKEN_SECRET,
   testDatabaseUrl,
 } from "@incidex/core/testing";
 import { DOCUMENT_REFUSALS, documentName } from "@incidex/shared";
@@ -52,6 +62,9 @@ function spawnServer(port: number, extra: Record<string, string> = {}) {
       DATABASE_URL: testDatabaseUrl(),
       BETTER_AUTH_URL: ORIGIN,
       REALTIME_PORT: String(port),
+      REALTIME_TOKEN_SECRET: TEST_REALTIME_TOKEN_SECRET,
+      // Every second instead of every minute, so role changes show up quickly.
+      REALTIME_ACCESS_CHECK_SECONDS: "1",
       ...extra,
     },
   });
@@ -71,8 +84,11 @@ function spawnServer(port: number, extra: Record<string, string> = {}) {
 }
 
 /** Starts the server and waits until it listens. */
-async function start(port?: number): Promise<Running> {
-  const server = spawnServer(port ?? (await freePort()));
+async function start(
+  port?: number,
+  extra: Record<string, string> = {},
+): Promise<Running> {
+  const server = spawnServer(port ?? (await freePort()), extra);
   await waitFor(
     () =>
       server.output().includes("Incidex realtime server on") ||
@@ -101,12 +117,22 @@ const closeAll = () => {
   for (const close of closers.splice(0)) close();
 };
 
+/** Gives a document token; called for each connection attempt, as the page does. */
+type TokenSource = () => Promise<string>;
+
 /**
  * A client like the browser page: one Y.Doc, its notes in the Y.Text "notes". Pass `doc` to
- * try again with what was typed, as the page does after a refusal.
+ * try again with what was typed, as the page does after a refusal. It sends whatever is typed,
+ * also when the server said read-only: a changed client, which the server must stop.
  */
-function open(port: number, name: string, doc = new Y.Doc()) {
+function open(
+  port: number,
+  name: string,
+  token: TokenSource,
+  doc = new Y.Doc(),
+) {
   let refused: string | undefined;
+  let closedFor: string | undefined;
   // Its own socket, as the reconnect settings live there. A provider given a socket does not
   // attach to it or close it by itself: `close` below does both.
   const socket = new HocuspocusProviderWebsocket({
@@ -127,8 +153,13 @@ function open(port: number, name: string, doc = new Y.Doc()) {
     websocketProvider: socket,
     name,
     document: doc,
+    token,
     onAuthenticationFailed: ({ reason }) => {
       refused = reason;
+    },
+    // The server closing this document (not the socket): the reason says why.
+    onClose: ({ event }) => {
+      if (event.reason) closedFor = event.reason;
     },
   });
   provider.attach();
@@ -147,6 +178,15 @@ function open(port: number, name: string, doc = new Y.Doc()) {
     refused: async () => {
       await waitFor(() => refused !== undefined);
       return refused;
+    },
+    closedFor: async () => {
+      await waitFor(() => closedFor !== undefined);
+      return closedFor;
+    },
+    /** What the server said this connection may do: "read-write" or "readonly". */
+    scope: async () => {
+      await waitFor(() => provider.isAuthenticated);
+      return provider.authorizedScope;
     },
     synced: () =>
       waitFor(() => provider.isSynced && provider.unsyncedChanges === 0),
@@ -174,9 +214,14 @@ async function storedText(name: string): Promise<string | null> {
   return doc.getText("notes").toString();
 }
 
+/**
+ * An incident in a new workspace whose admin is Ana. `token` gets her a token the way the web
+ * app does (issueDocumentToken).
+ */
 async function makeIncident() {
-  const { actor, workspace } = await makeWorkspace(await makeUser("Ana"));
-  const { id: incidentId } = await createIncident(actor, {
+  const ana = await makeUser("Ana");
+  const { actor: admin, workspace } = await makeWorkspace(ana);
+  const { id: incidentId } = await createIncident(admin, {
     title: "Checkout returns 500",
     severity: "SEV2",
   });
@@ -185,7 +230,27 @@ async function makeIncident() {
     incidentId,
     kind: "notes",
   });
-  return { workspace, incidentId, name };
+  const token: TokenSource = async () =>
+    (
+      await issueDocumentToken(admin, ana.sessionId, {
+        incidentId,
+        kind: "notes",
+      })
+    ).token;
+  return { ana, admin, workspace, incidentId, name, token };
+}
+
+/** A token for any name, signed for `user` (who may have no access to it). */
+function signedFor(
+  user: { id: string; sessionId: string },
+  name: string,
+): TokenSource {
+  return async () =>
+    signTestDocumentToken({
+      document: name,
+      userId: user.id,
+      sessionId: user.sessionId,
+    });
 }
 
 /** Sends a WebSocket handshake with this Origin; resolves with the status (101 = accepted). */
@@ -230,10 +295,10 @@ afterEach(async () => {
 
 describe("syncing", () => {
   test("two clients see each other's text, both ways", async () => {
-    const { name } = await makeIncident();
+    const { name, token } = await makeIncident();
     const server = await start();
-    const ana = open(server.port, name);
-    const bo = open(server.port, name);
+    const ana = open(server.port, name, token);
+    const bo = open(server.port, name, token);
     await Promise.all([ana.synced(), bo.synced()]);
 
     ana.type("Pool is full. ");
@@ -243,9 +308,9 @@ describe("syncing", () => {
   });
 
   test("garbage and text frames close only that socket; others keep working", async () => {
-    const { name } = await makeIncident();
+    const { name, token } = await makeIncident();
     const server = await start();
-    const ana = open(server.port, name);
+    const ana = open(server.port, name, token);
     await ana.synced();
 
     for (const frame of [new Uint8Array([255, 255, 255, 255, 1]), "hello"]) {
@@ -264,7 +329,7 @@ describe("syncing", () => {
       }
     }
 
-    const bo = open(server.port, name);
+    const bo = open(server.port, name, token);
     await bo.synced();
     ana.type("still here");
     await waitFor(() => bo.text() === "still here");
@@ -274,9 +339,9 @@ describe("syncing", () => {
 
 describe("saving", () => {
   test("text typed just before a normal stop is saved, and an open tab does not double it", async () => {
-    const { name } = await makeIncident();
+    const { name, token } = await makeIncident();
     const first = await start();
-    const ana = open(first.port, name);
+    const ana = open(first.port, name, token);
     await ana.synced();
     ana.type("Rolled back the deploy.");
     await ana.synced();
@@ -289,16 +354,16 @@ describe("saving", () => {
     // same ids, so her reconnecting tab merges into one copy, not two.
     const second = await start(first.port);
     await ana.synced();
-    const bo = open(second.port, name);
+    const bo = open(second.port, name, token);
     await bo.synced();
     expect(bo.text()).toBe("Rolled back the deploy.");
     expect(ana.text()).toBe("Rolled back the deploy.");
   });
 
   test("after a crash, an open tab gives back what was never saved", async () => {
-    const { name } = await makeIncident();
+    const { name, token } = await makeIncident();
     const first = await start();
-    const ana = open(first.port, name);
+    const ana = open(first.port, name, token);
     await ana.synced();
     ana.type("Typed before the crash.");
     await ana.synced();
@@ -308,7 +373,7 @@ describe("saving", () => {
 
     const second = await start(first.port);
     await ana.synced();
-    const bo = open(second.port, name);
+    const bo = open(second.port, name, token);
     await waitFor(() => bo.text() === "Typed before the crash.");
     // Bo leaves last; the server saves once nobody is connected.
     closeAll();
@@ -317,12 +382,12 @@ describe("saving", () => {
   });
 
   test("a failed save is retried, and the document stays in memory until it works", async () => {
-    const { name } = await makeIncident();
+    const { name, token } = await makeIncident();
     const server = await start();
-    const ana = open(server.port, name);
+    const ana = open(server.port, name, token);
     await ana.synced();
 
-    const restore = await hideDocumentsTable();
+    const restore = await hideTable("documents");
     try {
       ana.type("Kept while the database was away.");
       // The save 2 s after typing fails while Ana is still connected...
@@ -341,18 +406,18 @@ describe("saving", () => {
   });
 
   test("a document that cannot be loaded is refused as unavailable, never served empty", async () => {
-    const { name } = await makeIncident();
+    const { name, token } = await makeIncident();
     const server = await start();
-    const ana = open(server.port, name);
+    const ana = open(server.port, name, token);
     await ana.synced();
     ana.type("Stored text.");
     ana.close();
     await waitFor(async () => (await storedText(name)) === "Stored text.");
 
-    const restore = await hideDocumentsTable();
+    const restore = await hideTable("documents");
     let bo: ReturnType<typeof open>;
     try {
-      bo = open(server.port, name);
+      bo = open(server.port, name, token);
       // "unavailable", not "permission-denied": the page tries again instead of giving up.
       expect(await bo.refused()).toBe(DOCUMENT_REFUSALS.unavailable);
       expect(bo.provider.isSynced).toBe(false);
@@ -363,16 +428,20 @@ describe("saving", () => {
 
     // Trying again with the same document keeps what was typed, and adds the stored text.
     bo.close();
-    const retry = open(server.port, name, bo.doc);
+    const retry = open(server.port, name, token, bo.doc);
     await retry.synced();
     expect(retry.text()).toContain("Stored text.");
     expect(retry.text()).toContain("Typed while refused. ");
   });
 
   test("a deleted incident's document is dropped, not retried forever", async () => {
-    const { workspace, incidentId, name } = await makeIncident();
-    const server = await start();
-    const ana = open(server.port, name);
+    const { workspace, incidentId, name, token } = await makeIncident();
+    // No access check during the test: it would close Ana's connection (tested below), and
+    // this is about the save that can still come between the deletion and that check.
+    const server = await start(undefined, {
+      REALTIME_ACCESS_CHECK_SECONDS: "3600",
+    });
+    const ana = open(server.port, name, token);
     await ana.synced();
     await deleteIncidentRow(workspace.id, incidentId);
     ana.type("Nowhere to go.");
@@ -396,10 +465,10 @@ describe("refusing", () => {
       (name: string) =>
         name.replace(/[0-9a-f-]{36}/g, (id) => id.toUpperCase()),
     ],
-  ])("refuses %s", async (_, rename) => {
-    const { name } = await makeIncident();
+  ])("refuses %s, even with a token for it", async (_, rename) => {
+    const { ana, name } = await makeIncident();
     const server = await start();
-    const bad = open(server.port, rename(name));
+    const bad = open(server.port, rename(name), signedFor(ana, rename(name)));
     expect(await bad.refused()).toBe(DOCUMENT_REFUSALS.notFound);
     expect(bad.provider.isSynced).toBe(false);
   });
@@ -413,17 +482,20 @@ describe("refusing", () => {
       incidentId: mine.incidentId,
       kind: "notes",
     });
-    const client = open(server.port, wrong);
+    // Signed tokens, as if the web app had a bug: the database check still refuses them.
+    const client = open(server.port, wrong, signedFor(mine.ana, wrong));
     client.type("Should go nowhere.");
     expect(await client.refused()).toBe(DOCUMENT_REFUSALS.notFound);
     expect(client.provider.isSynced).toBe(false);
+    const unknownName = documentName({
+      workspaceId: mine.workspace.id,
+      incidentId: other.incidentId,
+      kind: "notes",
+    });
     const unknown = open(
       server.port,
-      documentName({
-        workspaceId: mine.workspace.id,
-        incidentId: other.incidentId,
-        kind: "notes",
-      }),
+      unknownName,
+      signedFor(mine.ana, unknownName),
     );
     expect(await unknown.refused()).toBe(DOCUMENT_REFUSALS.notFound);
     expect(await storedText(mine.name)).toBeNull();
@@ -446,11 +518,184 @@ describe("refusing", () => {
   });
 });
 
+describe("authorization", () => {
+  test("refuses no token, a changed one, an expired one and one for another document", async () => {
+    const { ana, admin, name } = await makeIncident();
+    const { id: otherIncident } = await createIncident(admin, {
+      title: "Search is slow",
+      severity: "SEV3",
+    });
+    const otherName = name.replace(
+      /[0-9a-f-]{36}\/notes$/,
+      `${otherIncident}/notes`,
+    );
+    const server = await start();
+    const valid = signTestDocumentToken({
+      document: name,
+      userId: ana.id,
+      sessionId: ana.sessionId,
+    });
+    const tokens: [string, string][] = [
+      ["none", ""],
+      ["changed", `${valid.slice(0, -2)}AA`],
+      [
+        "expired",
+        signTestDocumentToken({
+          document: name,
+          userId: ana.id,
+          sessionId: ana.sessionId,
+          expiresAt: Math.floor(Date.now() / 1000) - 1,
+        }),
+      ],
+      ["for another document", await signedFor(ana, otherName)()],
+    ];
+    for (const [, token] of tokens) {
+      const client = open(server.port, name, async () => token);
+      client.type("Should go nowhere.");
+      expect(await client.refused()).toBe(DOCUMENT_REFUSALS.invalidToken);
+      expect(client.provider.isSynced).toBe(false);
+      client.close();
+    }
+    expect(await storedText(name)).toBeNull();
+    // A refusal is not a server fault: no stack trace per attempt.
+    expect(server.output()).not.toContain("[onAuthenticate]");
+  });
+
+  test("refuses a logged-out session and a non-member", async () => {
+    const { ana, name, token } = await makeIncident();
+    const server = await start();
+    const bo = await makeUser("Bo");
+    const stranger = open(server.port, name, signedFor(bo, name));
+    expect(await stranger.refused()).toBe(DOCUMENT_REFUSALS.notFound);
+
+    const tokenBeforeLogout = await token();
+    await endSession(ana.sessionId);
+    const loggedOut = open(server.port, name, async () => tokenBeforeLogout);
+    expect(await loggedOut.refused()).toBe(DOCUMENT_REFUSALS.signedOut);
+  });
+
+  test("a viewer reads, and the server drops the edits their client sends anyway", async () => {
+    const { workspace, name, token } = await makeIncident();
+    const server = await start();
+    const ana = open(server.port, name, token);
+    await ana.synced();
+    ana.type("Root cause: pool size.");
+    await ana.synced();
+
+    const vic = await addMember(workspace, "Vic", "viewer");
+    const viewer = open(server.port, name, signedFor(vic.user, name));
+    expect(await viewer.scope()).toBe("readonly");
+    await waitFor(() => viewer.text() === "Root cause: pool size.");
+
+    // The test client ignores "readonly" and sends the edit, as a changed browser would.
+    viewer.type(" (viewer was here)");
+    await sleep(500);
+    // Not confirmed by the server, not seen by Ana, never stored.
+    expect(viewer.provider.unsyncedChanges).toBeGreaterThan(0);
+    expect(ana.text()).toBe("Root cause: pool size.");
+    ana.close();
+    viewer.close();
+    await waitFor(async () => (await storedText(name)) !== null);
+    expect(await storedText(name)).toBe("Root cause: pool size.");
+    // Ana's own connection could write.
+    expect(await ana.scope()).toBe("read-write");
+  });
+
+  test("a viewer's offline edits, sent in the first sync, are dropped too", async () => {
+    const { workspace, name, token } = await makeIncident();
+    const server = await start();
+    const vic = await addMember(workspace, "Vic", "viewer");
+    // Typed before connecting: they travel in the sync handshake, not as a separate update.
+    const doc = new Y.Doc();
+    doc.getText("notes").insert(0, "Offline viewer edit.");
+    const viewer = open(server.port, name, signedFor(vic.user, name), doc);
+    expect(await viewer.scope()).toBe("readonly");
+    await sleep(500);
+
+    const ana = open(server.port, name, token);
+    await ana.synced();
+    expect(ana.text()).toBe("");
+  });
+
+  test("a demotion closes the document; the reconnect is read-only, and a promotion undoes it", async () => {
+    const { admin, workspace, name } = await makeIncident();
+    const server = await start();
+    const rey = await addMember(workspace, "Rey", "responder");
+    const first = open(server.port, name, signedFor(rey.user, name));
+    expect(await first.scope()).toBe("read-write");
+
+    await changeMemberRole(admin, { userId: rey.user.id, role: "viewer" });
+    expect(await first.closedFor()).toBe(DOCUMENT_REFUSALS.roleChanged);
+    first.close();
+    const second = open(server.port, name, signedFor(rey.user, name));
+    expect(await second.scope()).toBe("readonly");
+
+    await changeMemberRole(admin, { userId: rey.user.id, role: "responder" });
+    expect(await second.closedFor()).toBe(DOCUMENT_REFUSALS.roleChanged);
+    second.close();
+    const third = open(server.port, name, signedFor(rey.user, name));
+    expect(await third.scope()).toBe("read-write");
+  });
+
+  test("removal, logout and a deleted incident close open documents for good", async () => {
+    const { admin, workspace, incidentId, name, token } = await makeIncident();
+    const server = await start();
+    const rey = await addMember(workspace, "Rey", "responder");
+    const vic = await addMember(workspace, "Vic", "viewer");
+    const asAna = open(server.port, name, token);
+    const asRey = open(server.port, name, signedFor(rey.user, name));
+    const asVic = open(server.port, name, signedFor(vic.user, name));
+    await Promise.all([asAna.scope(), asRey.scope(), asVic.scope()]);
+
+    await removeMember(admin, { userId: rey.user.id });
+    await endSession(vic.user.sessionId);
+    expect(await asRey.closedFor()).toBe(DOCUMENT_REFUSALS.notFound);
+    expect(await asVic.closedFor()).toBe(DOCUMENT_REFUSALS.signedOut);
+
+    // Typing after the incident is gone would never be saved: the check closes it too.
+    await deleteIncidentRow(workspace.id, incidentId);
+    expect(await asAna.closedFor()).toBe(DOCUMENT_REFUSALS.notFound);
+  });
+
+  test("a database outage during a check keeps open documents open", async () => {
+    const { name, token } = await makeIncident();
+    const server = await start();
+    const ana = open(server.port, name, token);
+    await ana.synced();
+    const bo = open(server.port, name, token);
+    await bo.synced();
+
+    const restore = await hideTable("members");
+    try {
+      await waitFor(() => server.output().includes("Could not recheck access"));
+    } finally {
+      await restore();
+    }
+    ana.type("Still connected.");
+    await waitFor(() => bo.text() === "Still connected.");
+  });
+
+  test("a database outage while connecting is 'unavailable', which the page retries", async () => {
+    const { name, token } = await makeIncident();
+    const server = await start();
+    const restore = await hideTable("members");
+    try {
+      const ana = open(server.port, name, token);
+      expect(await ana.refused()).toBe(DOCUMENT_REFUSALS.unavailable);
+    } finally {
+      await restore();
+    }
+  });
+});
+
 describe("starting", () => {
   test.each([
     [{ REALTIME_PORT: "abc" }, /REALTIME_PORT must be a port number/],
     [{ REALTIME_LISTEN_ADDRESS: "localhost" }, /must be an IP address/],
     [{ BETTER_AUTH_URL: "not a url" }, /BETTER_AUTH_URL must be/],
+    [{ REALTIME_TOKEN_SECRET: "" }, /REALTIME_TOKEN_SECRET must be set/],
+    [{ REALTIME_TOKEN_SECRET: "too short" }, /REALTIME_TOKEN_SECRET must/],
+    [{ REALTIME_ACCESS_CHECK_SECONDS: "0" }, /REALTIME_ACCESS_CHECK_SECONDS/],
   ])("refuses bad settings: %o", async (extra, message) => {
     const server = spawnServer(await freePort(), extra);
     expect(await server.exited).toBe(1);
