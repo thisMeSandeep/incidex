@@ -7,6 +7,9 @@ import { Persistence } from "./persistence";
 
 type ClientConnection = ReturnType<Hocuspocus["handleConnection"]>;
 
+/** The largest WebSocket message accepted (step 4.3). */
+export const MAX_MESSAGE_BYTES = 2 * 1024 * 1024;
+
 interface SocketData {
   request: Request;
   connection?: ClientConnection;
@@ -64,6 +67,9 @@ export function startRealtime({
       });
     },
     websocket: {
+      // Bun's default is 16 MB. The editor keeps documents far smaller (DOCUMENT_MAX_SIZE), so a
+      // bigger message is not from our page; Bun closes that socket with 1009.
+      maxPayloadLength: MAX_MESSAGE_BYTES,
       open(ws) {
         ws.data.connection = hocuspocus.handleConnection(ws, ws.data.request);
       },

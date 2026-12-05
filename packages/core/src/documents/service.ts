@@ -127,6 +127,8 @@ export interface DocumentAccess {
   actor: Actor;
   /** Viewers read; admins and responders also write. */
   readOnly: boolean;
+  /** The person's name, shown on their cursor (step 4.3). */
+  name: string;
 }
 
 /**
@@ -154,5 +156,9 @@ export async function checkDocumentAccess(
   };
   if (!can(actor, "incidents.read")) throw new NotFound("Incident");
   // Notes are part of the incident: whoever may edit it may edit them.
-  return { actor, readOnly: !can(actor, "incidents.write") };
+  return {
+    actor,
+    readOnly: !can(actor, "incidents.write"),
+    name: access.name ?? "",
+  };
 }

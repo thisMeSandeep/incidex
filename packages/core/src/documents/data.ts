@@ -5,6 +5,7 @@ import {
   incidents,
   members,
   sessions,
+  users,
 } from "@incidex/db";
 import type { DocumentRef, MemberRole } from "@incidex/shared";
 import { and, eq, gt, sql } from "drizzle-orm";
@@ -12,7 +13,8 @@ import { and, eq, gt, sql } from "drizzle-orm";
 /**
  * Everything the realtime server needs to decide about one person and one document, in one
  * round trip (it runs at connect and again every minute for each open connection): is the
- * login session still alive, is the person a member (and as what), does the incident exist.
+ * login session still alive, is the person a member (and as what), does the incident exist,
+ * and the person's name.
  */
 export async function findDocumentAccess(
   db: Executor,
@@ -47,11 +49,17 @@ export async function findDocumentAccess(
         eq(incidents.id, ref.incidentId),
       ),
     );
+  const name = db
+    .select({ name: users.name })
+    .from(users)
+    .where(eq(users.id, who.userId));
   const [row] = await db
     .select({
       signedIn: sql<boolean>`exists (${sessionAlive})`,
       role: sql<MemberRole | null>`(${role})`,
       incidentExists: sql<boolean>`exists (${incident})`,
+      // For cursors: the name others see is the one in the database, not one the browser sends.
+      name: sql<string | null>`(${name})`,
     })
     .from(sql`(select 1) as one_row`);
   if (!row) throw new Error("findDocumentAccess returned no row");

@@ -59,7 +59,7 @@ TypeScript strict, Node 26 (runs Next.js), Bun 1.4 (package manager, workspaces,
 ```
 apps/web          Next.js app (UI, server actions, route handlers, auth)
 apps/web/actions  Server actions, one file per domain (workspaces.ts, members.ts, ...), named <coreService>Action
-apps/realtime     Hocuspocus on Bun.serve (step 4.1): server.ts (sockets, origin check, save on stop), authorization.ts (document token and role on connect, read-only viewers, access checked again every minute; step 4.2), persistence.ts (load and save through core, retries a failed save), main.ts (entry, settings). Runs on Bun; tests spawn the real process
+apps/realtime     Hocuspocus on Bun.serve (step 4.1): server.ts (sockets, origin check, save on stop), authorization.ts (document token and role on connect, read-only viewers, access checked again every minute; step 4.2; cursor names and colours written by the server, step 4.3), persistence.ts (load and save through core, retries a failed save), main.ts (entry, settings). Runs on Bun; tests spawn the real process
 apps/mcp          MCP server for agents: server.ts (createServer), tools/ (one file per domain, always through tools/define.ts), resources.ts, prompts.ts, admit.ts (first steps of every call: caller, rate limit, arguments), result.ts (errors), rate-limit.ts; entries: http.ts (app.ts: token check, Express) and stdio.ts (nothing may write to stdout)
 packages/shared   Zod schemas and types shared by apps and the browser
 packages/core     Service layer, one folder per domain (<domain>/service.ts rules, <domain>/data.ts queries); actor.ts, errors.ts, auth.ts (Better Auth), email/; `@incidex/core/testing` for app tests

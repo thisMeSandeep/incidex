@@ -7,7 +7,7 @@ import {
   listTimelineEvents,
   NotFound,
 } from "@incidex/core";
-import { SEVERITIES, statusChoices } from "@incidex/shared";
+import { documentName, SEVERITIES, statusChoices } from "@incidex/shared";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
@@ -19,10 +19,12 @@ import { deleteFindingAction } from "@/actions/findings";
 import { deleteTimelineEventAction } from "@/actions/timeline-events";
 import { ActionForm } from "@/components/action-form";
 import { LocalTime } from "@/components/local-time";
+import { realtimeUrl } from "@/lib/realtime-url";
 import { requireWorkspace } from "@/lib/session";
 import { AddActionItemForm, EditActionItemForm } from "./action-item-forms";
 import { DetailsForm, FieldSelect } from "./controls";
 import { AddFindingForm, EditFindingForm } from "./finding-forms";
+import { NotesEditor } from "./notes-editor";
 import { AddTimelineEventForm, EditTimelineEventForm } from "./timeline-forms";
 
 export default function IncidentPage({
@@ -41,7 +43,7 @@ async function Incident({
   params: Promise<{ slug: string; id: string }>;
 }) {
   const { slug, id } = await params;
-  const { actor } = await requireWorkspace(slug);
+  const { actor, user, workspace } = await requireWorkspace(slug);
   // Another workspace's incident, an unknown id or a mangled URL: the same 404.
   const incident = await getIncident(actor, { incidentId: id }).catch(
     (error) => {
@@ -112,12 +114,6 @@ async function Incident({
             </>
           )}
         </dl>
-        <Link
-          href={`/w/${slug}/incidents/${incident.id}/notes`}
-          className="text-sm underline"
-        >
-          Shared notes (test page)
-        </Link>
       </section>
 
       {(canWrite || canCommand) && (
@@ -182,6 +178,23 @@ async function Incident({
           </p>
         </section>
       )}
+
+      <section className="flex flex-col gap-3">
+        <h2 className="font-medium">Notes</h2>
+        <NotesEditor
+          url={realtimeUrl()}
+          name={documentName({
+            workspaceId: workspace.id,
+            incidentId: incident.id,
+            kind: "notes",
+          })}
+          slug={slug}
+          incidentId={incident.id}
+          // A first guess; the realtime server decides (step 4.2).
+          readOnly={!canWrite}
+          user={{ id: user.id, name: user.name }}
+        />
+      </section>
 
       <section className="flex flex-col gap-3">
         <h2 className="font-medium">Timeline</h2>

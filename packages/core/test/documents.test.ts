@@ -1,5 +1,5 @@
 import { randomUUIDv7 } from "node:crypto";
-import { documentName, parseDocumentName } from "@incidex/shared";
+import { documentName, parseDocumentName, userColor } from "@incidex/shared";
 import { describe, expect, it } from "vitest";
 import { loadDocument, storeDocument } from "../src/documents/service";
 import { NotFound } from "../src/errors";
@@ -50,6 +50,18 @@ describe("document names", () => {
       .replace("W", w)
       .replace("I", i);
     expect(parseDocumentName(name)).toBeUndefined();
+  });
+});
+
+describe("cursor colours", () => {
+  it("are the same for the same user, valid for the editor, and spread over the palette", () => {
+    const ids = Array.from({ length: 200 }, () => randomUUIDv7());
+    for (const id of ids) {
+      expect(userColor(id)).toBe(userColor(id));
+      // CollaborationCaret only accepts #rrggbb; anything else becomes transparent.
+      expect(userColor(id)).toMatch(/^#[0-9a-f]{6}$/);
+    }
+    expect(new Set(ids.map(userColor)).size).toBe(10);
   });
 });
 

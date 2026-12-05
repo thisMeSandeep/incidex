@@ -26,7 +26,7 @@ import {
   TEST_REALTIME_TOKEN_SECRET,
   testDatabaseUrl,
 } from "@incidex/core/testing";
-import { DOCUMENT_REFUSALS, documentName } from "@incidex/shared";
+import { DOCUMENT_REFUSALS, documentName, userColor } from "@incidex/shared";
 import { afterEach, describe, expect, test } from "vitest";
 import * as Y from "yjs";
 
@@ -685,6 +685,85 @@ describe("authorization", () => {
     } finally {
       await restore();
     }
+  });
+});
+
+describe("cursors", () => {
+  /** The awareness `user` that `observer` sees for the tab with this Yjs client id. */
+  const userSeenBy = (observer: ReturnType<typeof open>, clientId: number) =>
+    observer.provider.awareness?.getStates().get(clientId)?.user as
+      | { id: string; name: string; color: string }
+      | undefined;
+
+  test("names and colours come from the session, not from what the browser claims", async () => {
+    const { ana, name, token } = await makeIncident();
+    const server = await start();
+    const mine = open(server.port, name, token);
+    const observer = open(server.port, name, token);
+    await Promise.all([mine.synced(), observer.synced()]);
+
+    mine.provider.setAwarenessField("user", {
+      name: "Somebody Else",
+      color: "#000000",
+    });
+    await waitFor(() => userSeenBy(observer, mine.doc.clientID) !== undefined);
+    expect(userSeenBy(observer, mine.doc.clientID)).toEqual({
+      id: ana.id,
+      name: "Ana",
+      color: userColor(ana.id),
+    });
+  });
+
+  test("nobody can change or remove another person's cursor", async () => {
+    const { workspace, name, token } = await makeIncident();
+    const server = await start();
+    const ana = open(server.port, name, token);
+    const observer = open(server.port, name, token);
+    await Promise.all([ana.synced(), observer.synced()]);
+    ana.provider.setAwarenessField("cursor", "ana's place");
+    await waitFor(
+      () =>
+        observer.provider.awareness?.getStates().get(ana.doc.clientID)
+          ?.cursor === "ana's place",
+    );
+
+    // Bo's changed client uses Ana's awareness id, then leaves (which removes "its" state).
+    const bo = await addMember(workspace, "Bo", "responder");
+    const forged = new Y.Doc();
+    forged.clientID = ana.doc.clientID;
+    const mallory = open(server.port, name, signedFor(bo.user, name), forged);
+    await mallory.synced();
+    mallory.provider.setAwarenessField("cursor", "somewhere else");
+    await sleep(300);
+    mallory.close();
+    await sleep(300);
+
+    const state = observer.provider.awareness
+      ?.getStates()
+      .get(ana.doc.clientID);
+    expect(state?.cursor).toBe("ana's place");
+    expect(state?.user?.name).toBe("Ana");
+  });
+
+  test("a message over 2 MB closes only that socket", async () => {
+    const { name, token } = await makeIncident();
+    const server = await start();
+    const ana = open(server.port, name, token);
+    const bo = open(server.port, name, token);
+    await Promise.all([ana.synced(), bo.synced()]);
+
+    const socket = new WebSocket(`ws://127.0.0.1:${server.port}`);
+    await new Promise((done) => socket.addEventListener("open", done));
+    const closed = new Promise<number>((done) =>
+      socket.addEventListener("close", (event) => done(event.code)),
+    );
+    socket.send(new Uint8Array(2 * 1024 * 1024 + 1));
+    // 1009: "message too big".
+    expect(await closed).toBe(1009);
+
+    ana.type("still fine");
+    await waitFor(() => bo.text() === "still fine");
+    expect(server.child.exitCode).toBeNull();
   });
 });
 

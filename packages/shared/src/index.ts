@@ -646,6 +646,51 @@ export function parseDocumentName(name: string): DocumentRef | undefined {
   return documentName(ref) === name ? ref : undefined;
 }
 
+/**
+ * The Y.XmlFragment inside every shared document that the editor (Tiptap) is bound to, step 4.3.
+ * Step 4.1's test page kept plain text in a Y.Text named "notes"; that text is not carried
+ * over (there was no production data), and a different name avoids a clash of types.
+ */
+export const DOCUMENT_FIELD = "content";
+
+/**
+ * The most an editor lets one document grow to, in ProseMirror positions (about one per
+ * character, plus two per paragraph or list item). 200,000 is far more than any incident's
+ * notes, and keeps every change well under the realtime server's 2 MB message limit.
+ */
+export const DOCUMENT_MAX_SIZE = 200_000;
+
+/** What the realtime server puts in each awareness state, from the checked session (4.3). */
+export interface AwarenessUser {
+  id: string;
+  name: string;
+  color: string;
+}
+
+/**
+ * Cursor colours: dark enough for white label text (WCAG AA, 4.5:1), distinct from each other.
+ * Tailwind's 700 shades.
+ */
+const USER_COLORS = [
+  "#b91c1c",
+  "#c2410c",
+  "#a16207",
+  "#15803d",
+  "#0f766e",
+  "#0369a1",
+  "#1d4ed8",
+  "#6d28d9",
+  "#a21caf",
+  "#be185d",
+] as const;
+
+/** A person's cursor colour: always the same for the same user, on every page and server. */
+export function userColor(userId: string): string {
+  let hash = 0;
+  for (const char of userId) hash = (hash * 31 + char.charCodeAt(0)) >>> 0;
+  return USER_COLORS[hash % USER_COLORS.length] as string;
+}
+
 /** What the web app is asked for before opening a document (step 4.2). */
 export const documentTokenSchema = z.object({
   incidentId: z.uuid("Not an incident id"),

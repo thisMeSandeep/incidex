@@ -245,7 +245,7 @@ describe("checkDocumentAccess", () => {
         name,
       ),
     );
-    expect(asAdmin).toEqual({ actor: admin, readOnly: false });
+    expect(asAdmin).toEqual({ actor: admin, readOnly: false, name: "Ana" });
     for (const [who, readOnly] of [
       [responder, false],
       [viewer, true],
@@ -257,7 +257,11 @@ describe("checkDocumentAccess", () => {
           name,
         ),
       );
-      expect(access).toEqual({ actor: who.actor, readOnly });
+      expect(access).toEqual({
+        actor: who.actor,
+        readOnly,
+        name: who.user.name,
+      });
     }
   });
 
