@@ -1,7 +1,7 @@
 // Agent and agent token queries (CLAUDE.md rule 8): SQL only, no actor, no permission checks.
 import { agents, agentTokens, type Executor } from "@incidex/db";
 import type { AgentTokenScope } from "@incidex/shared";
-import { and, asc, desc, eq, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
 
 export async function insertAgent(
   db: Executor,
@@ -127,4 +127,19 @@ export async function revokeToken(
     )
     .returning({ id: agentTokens.id, revokedAt: agentTokens.revokedAt });
   return row;
+}
+
+/** The names of these agents, only those in this workspace (agent presence, step 4.6). */
+export async function findAgentNames(
+  db: Executor,
+  workspaceId: string,
+  agentIds: string[],
+) {
+  if (agentIds.length === 0) return [];
+  return db
+    .select({ id: agents.id, name: agents.name })
+    .from(agents)
+    .where(
+      and(eq(agents.workspaceId, workspaceId), inArray(agents.id, agentIds)),
+    );
 }

@@ -1,6 +1,6 @@
 // What a person can attach to a conversation. Read-only, and the same data as the tools: a
 // resource is an address, built from the database on each read; nothing is stored for it.
-import { listIncidents } from "@incidex/core";
+import { listIncidents, recordAgentActivity } from "@incidex/core";
 import { type McpServer, ResourceTemplate } from "@modelcontextprotocol/server";
 import { admit, type McpContext } from "./admit";
 import { protocolFailure } from "./result";
@@ -51,6 +51,8 @@ export function registerResources(
         const { actor } = await admit(context);
         // core checks the id: one that is malformed gets the same answer as an unknown one.
         const incident = await readIncident(actor, String(id), 1);
+        // Read without error, so the id is this workspace's incident (step 4.6).
+        void recordAgentActivity(actor, String(id));
         const more =
           incident.parts > 1
             ? {

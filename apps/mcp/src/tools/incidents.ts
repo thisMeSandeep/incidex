@@ -126,6 +126,8 @@ export function registerIncidentTools(
       description:
         "Open a new incident for a problem people should know about, as soon as you have seen it and before you know the cause. First check that it is not already there: list the open incidents with list_incidents, without q, since others may word it differently. If it is there, add to that one instead. It starts as investigating. Returns the incident as JSON, with the id the other tools need.",
       input: createInput,
+      // The new incident: its page shows the agent that opened it.
+      incidentOf: (_input, incident) => (incident as { id: string }).id,
     },
     createIncident,
   );

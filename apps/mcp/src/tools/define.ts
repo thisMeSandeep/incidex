@@ -1,6 +1,11 @@
 // The one way to add a tool, so that every call goes through the same steps in this order:
-// who is calling, rate limit, arguments, the work, errors as text the agent can act on.
-import type { Actor, Idempotency } from "@incidex/core";
+// who is calling, rate limit, arguments, the work, agent presence, errors as text the agent
+// can act on.
+import {
+  type Actor,
+  type Idempotency,
+  recordAgentActivity,
+} from "@incidex/core";
 import type { CallToolResult, McpServer } from "@modelcontextprotocol/server";
 import type { z } from "zod";
 import {
@@ -17,6 +22,17 @@ interface ToolConfig<S extends z.ZodObject> {
   title: string;
   description: string;
   input: S;
+  /**
+   * The incident this call was about, to show the agent there (step 4.6). By default the
+   * input's `incidentId`; a call about no single incident (list_incidents) shows nowhere.
+   */
+  incidentOf?: (input: z.output<S>, result: unknown) => string | undefined;
+}
+
+/** A finished call: what goes back to the agent, and notes added after it. */
+interface Done {
+  value: unknown;
+  notes?: string[];
 }
 
 export function defineReadTool<S extends z.ZodObject>(
@@ -25,9 +41,9 @@ export function defineReadTool<S extends z.ZodObject>(
   config: ToolConfig<S>,
   run: (actor: Actor, input: z.output<S>) => Promise<unknown>,
 ): void {
-  define(server, context, config, false, async ({ actor }, input) =>
-    success(await run(actor, input)),
-  );
+  define(server, context, config, false, async ({ actor }, input) => ({
+    value: await run(actor, input),
+  }));
 }
 
 /** A write runs once per idempotencyKey, which its schema must require. */
@@ -49,11 +65,12 @@ export function defineWriteTool<
     const onReplay = () => {
       replayed = true;
     };
-    const result = success(
-      await run(actor, input, { tokenId, key: key as string, onReplay }),
-    );
-    if (replayed) result.content.push({ type: "text", text: REPLAYED });
-    return result;
+    const value = await run(actor, input, {
+      tokenId,
+      key: key as string,
+      onReplay,
+    });
+    return { value, notes: replayed ? [REPLAYED] : [] };
   });
 }
 
@@ -64,9 +81,9 @@ const REPLAYED =
 function define<S extends z.ZodObject>(
   server: McpServer,
   context: McpContext,
-  { name, title, description, input }: ToolConfig<S>,
+  { name, title, description, input, incidentOf = incidentIdOf }: ToolConfig<S>,
   isWrite: boolean,
-  run: (caller: Caller, input: z.output<S>) => Promise<CallToolResult>,
+  run: (caller: Caller, input: z.output<S>) => Promise<Done>,
 ): void {
   server.registerTool(
     name,
@@ -87,10 +104,23 @@ function define<S extends z.ZodObject>(
     async (args: unknown) => {
       try {
         const caller = await admit(context);
-        return await run(caller, parseArguments(input, args));
+        const parsed = parseArguments(input, args);
+        const { value, notes = [] } = await run(caller, parsed);
+        // Only after it succeeded: a failed call (another workspace's incident is NotFound)
+        // shows the agent nowhere. Not awaited: presence never delays or fails the call.
+        const incidentId = incidentOf(parsed, value);
+        if (incidentId) void recordAgentActivity(caller.actor, incidentId);
+        const result: CallToolResult = success(value);
+        for (const text of notes) result.content.push({ type: "text", text });
+        return result;
       } catch (error) {
         return failure(error, { isWrite });
       }
     },
   );
+}
+
+function incidentIdOf(input: unknown): string | undefined {
+  const id = (input as { incidentId?: unknown }).incidentId;
+  return typeof id === "string" ? id : undefined;
 }

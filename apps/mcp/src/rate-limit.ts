@@ -1,5 +1,6 @@
-// How many tool calls a token may make. In memory, so per process; phase 4 (4.6) moves the
-// buckets to Redis, where every process shares them, behind the same interface.
+// How many tool calls a token may make. Shared by every process through Redis since step 4.6
+// (SharedRateLimiter); in memory per process (TokenBucketLimiter) while Redis is unreachable.
+import { type BucketResult, takeFromSharedBucket } from "@incidex/core";
 
 export interface RateLimiter {
   /** Takes one call from the key's allowance, if there is one. */
@@ -66,5 +67,62 @@ export class TokenBucketLimiter implements RateLimiter {
   /** For tests. */
   get size(): number {
     return this.#buckets.size;
+  }
+}
+
+type TakeShared = (
+  key: string,
+  settings: { capacity: number; perSeconds: number },
+) => Promise<BucketResult | undefined>;
+
+/**
+ * The same token bucket, kept in Redis, so every MCP process takes from one allowance per
+ * token. While Redis is unreachable or failing, each process limits on its own (the memory
+ * bucket): agents keep working, at up to one allowance per process. Logged once per outage.
+ */
+export class SharedRateLimiter implements RateLimiter {
+  readonly description: string;
+  readonly #capacity: number;
+  readonly #perSeconds: number;
+  readonly #fallback: TokenBucketLimiter;
+  readonly #takeShared: TakeShared;
+  #fallingBack = false;
+
+  /** `takeShared` is for tests. */
+  constructor({
+    capacity = 100,
+    perSeconds = 60,
+    takeShared = takeFromSharedBucket as TakeShared,
+  } = {}) {
+    this.#capacity = capacity;
+    this.#perSeconds = perSeconds;
+    this.#takeShared = takeShared;
+    this.#fallback = new TokenBucketLimiter({ capacity, perSeconds });
+    this.description = this.#fallback.description;
+  }
+
+  async take(key: string) {
+    try {
+      const shared = await this.#takeShared(`mcp:${key}`, {
+        capacity: this.#capacity,
+        perSeconds: this.#perSeconds,
+      });
+      if (shared) {
+        if (this.#fallingBack) {
+          this.#fallingBack = false;
+          console.error("Rate limits are shared through Redis again.");
+        }
+        return shared;
+      }
+    } catch (error) {
+      if (!this.#fallingBack) {
+        console.error(
+          "Could not check the shared rate limit; limiting in this process for now:",
+          error,
+        );
+      }
+    }
+    this.#fallingBack = true;
+    return this.#fallback.take(key);
   }
 }

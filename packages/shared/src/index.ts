@@ -849,18 +849,55 @@ export type RowEvent = z.infer<typeof rowEventSchema>;
 /** What realtime sends a page when it may have missed events (Redis reconnected): refetch. */
 export const RESYNC = { type: "resync" } as const;
 
-/** One stateless message from the realtime server: a row event or a resync. */
-export function parseLiveMessage(
-  payload: string,
-): RowEvent | typeof RESYNC | undefined {
-  let data: unknown;
+// --- Agent presence (step 4.6) ------------------------------------------------------------------
+// Agents hold no WebSocket: each MCP call that names an incident marks the agent active there
+// for a minute (in Redis). When an agent appears on an incident, core publishes a hint on the
+// incident's channel; apps/realtime reads the incident's current list and sends it to the page,
+// and sends it again when someone's minute is up.
+
+/** On an incident's Redis channel: its list of active agents may have changed. */
+export const agentsChangedSchema = z.object({
+  type: z.literal("agents"),
+  workspaceId: z.uuid(),
+  incidentId: z.uuid(),
+});
+
+export type AgentsChanged = z.infer<typeof agentsChangedSchema>;
+
+/** To a page: the agents active on this incident now (the whole list, replacing the last). */
+export const agentsMessageSchema = z.object({
+  type: z.literal("agents"),
+  agents: z
+    .array(z.object({ id: z.uuid(), name: z.string().min(1).max(200) }))
+    .max(500),
+});
+
+export type AgentsMessage = z.infer<typeof agentsMessageSchema>;
+
+function parseJson(payload: string): unknown {
   try {
-    data = JSON.parse(payload);
+    return JSON.parse(payload);
   } catch {
     return undefined;
   }
+}
+
+/** One message on an incident's Redis channel: a row event or an agents hint. */
+export function parseChannelMessage(
+  payload: string,
+): RowEvent | AgentsChanged | undefined {
+  const data = parseJson(payload);
+  const parsed = z.union([rowEventSchema, agentsChangedSchema]).safeParse(data);
+  return parsed.success ? parsed.data : undefined;
+}
+
+/** One stateless message from the realtime server: a row event, a resync or the agents here. */
+export function parseLiveMessage(
+  payload: string,
+): RowEvent | typeof RESYNC | AgentsMessage | undefined {
+  const data = parseJson(payload);
   if ((data as { type?: unknown } | null)?.type === RESYNC.type) return RESYNC;
-  const parsed = rowEventSchema.safeParse(data);
+  const parsed = z.union([rowEventSchema, agentsMessageSchema]).safeParse(data);
   return parsed.success ? parsed.data : undefined;
 }
 

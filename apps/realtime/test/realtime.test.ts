@@ -11,10 +11,11 @@ import {
 import {
   addTimelineEvent,
   changeMemberRole,
-  closePublisher,
+  closeRedis,
   createIncident,
   issueDocumentToken,
   loadDocument,
+  recordAgentActivity,
   removeMember,
 } from "@incidex/core";
 import {
@@ -22,6 +23,7 @@ import {
   deleteIncidentRow,
   endSession,
   hideTable,
+  makeAgent,
   makeUser,
   makeWorkspace,
   signTestDocumentToken,
@@ -871,7 +873,7 @@ describe("starting", () => {
 });
 
 describe("live rows", () => {
-  afterAll(() => closePublisher());
+  afterAll(() => closeRedis());
 
   /** The server, once it relays row events. */
   async function startRelaying(extra: Record<string, string> = {}) {
@@ -1011,6 +1013,118 @@ describe("live rows", () => {
     );
     await proxy.close();
   });
+});
+
+describe("agents here", () => {
+  afterAll(() => closeRedis());
+
+  async function startRelaying() {
+    const server = await start();
+    await waitFor(() => server.output().includes("Relaying live row updates"));
+    return server;
+  }
+
+  /** The agent lists this client received, as names. */
+  const agentLists = (client: ReturnType<typeof open>) =>
+    client.messages.flatMap(({ payload }) => {
+      const message = parseLiveMessage(payload);
+      return message && "agents" in message
+        ? [message.agents.map((agent) => agent.name)]
+        : [];
+    });
+  const lastList = (client: ReturnType<typeof open>) =>
+    agentLists(client).at(-1);
+
+  test("an agent's call shows it to everyone with the incident open, viewers too, and only there", async () => {
+    const { ana, workspace, incidentId, name, token, admin } =
+      await makeIncident();
+    const { id: otherIncident } = await createIncident(admin, {
+      title: "Search is slow",
+      severity: "SEV3",
+    });
+    const otherName = documentName({
+      workspaceId: workspace.id,
+      incidentId: otherIncident,
+      kind: "notes",
+    });
+    const vic = await addMember(workspace, "Vic", "viewer");
+    const server = await startRelaying();
+    const responder = open(server.port, name, token);
+    const viewer = open(server.port, name, signedFor(vic.user, name));
+    const elsewhere = open(server.port, otherName, signedFor(ana, otherName));
+    for (const client of [responder, viewer, elsewhere]) await client.synced();
+    // Each page is told on connecting: nobody yet.
+    await waitFor(() => lastList(responder)?.length === 0);
+
+    const { actor } = await makeAgent(workspace, ana.id, "Claude Code");
+    await recordAgentActivity(actor, incidentId);
+    await waitFor(() => lastList(responder)?.[0] === "Claude Code");
+    await waitFor(() => lastList(viewer)?.[0] === "Claude Code");
+    await sleep(200);
+    expect(agentLists(elsewhere).flat()).toEqual([]);
+  });
+
+  test("a page opened while an agent is active sees it at once", async () => {
+    const { ana, workspace, incidentId, name, token } = await makeIncident();
+    const server = await startRelaying();
+    const first = open(server.port, name, token);
+    await first.synced();
+    const { actor } = await makeAgent(workspace, ana.id, "Cursor");
+    await recordAgentActivity(actor, incidentId);
+    await waitFor(() => lastList(first)?.[0] === "Cursor");
+
+    const later = open(server.port, name, token);
+    await waitFor(() => lastList(later)?.[0] === "Cursor");
+  });
+
+  test("an agent that stops calling is dropped when its time is up; one that keeps calling stays", async () => {
+    const { ana, workspace, incidentId, name, token } = await makeIncident();
+    const server = await startRelaying();
+    const page = open(server.port, name, token);
+    await page.synced();
+    const busy = await makeAgent(workspace, ana.id, "Busy bot");
+    const idle = await makeAgent(workspace, ana.id, "Idle bot");
+    await recordAgentActivity(busy.actor, incidentId, { ttlMs: 1_500 });
+    await recordAgentActivity(idle.actor, incidentId, { ttlMs: 1_500 });
+    await waitFor(() => lastList(page)?.length === 2);
+
+    // Busy calls again before its time is up; Idle does not.
+    await sleep(1_000);
+    await recordAgentActivity(busy.actor, incidentId, { ttlMs: 1_500 });
+    await waitFor(() => lastList(page)?.join() === "Busy bot", 3_000);
+    // Then Busy stops too.
+    await waitFor(() => lastList(page)?.length === 0, 3_000);
+    // Never a list without Busy while it was still calling.
+    const lists = agentLists(page).map((names) => names.join());
+    expect(lists.slice(lists.indexOf("Busy bot,Idle bot"))).toEqual([
+      "Busy bot,Idle bot",
+      "Busy bot",
+      "",
+    ]);
+  });
+
+  test("an agent that appeared while Redis was unreachable for the server shows once it is back", async () => {
+    const proxy = await redisProxy();
+    const { ana, workspace, incidentId, name, token } = await makeIncident();
+    const server = await start(undefined, {
+      REDIS_URL: `redis://127.0.0.1:${proxy.port}`,
+    });
+    await waitFor(() => server.output().includes("Relaying live row updates"));
+    const page = open(server.port, name, token);
+    await page.synced();
+    await waitFor(() => lastList(page)?.length === 0);
+
+    proxy.cut();
+    // Recorded straight in Redis (this test's own connection): the server misses the hint.
+    const { actor } = await makeAgent(workspace, ana.id, "Claude Code");
+    await recordAgentActivity(actor, incidentId);
+    await sleep(500);
+    expect(lastList(page)).toEqual([]);
+
+    proxy.resume();
+    await waitFor(() => lastList(page)?.[0] === "Claude Code", 15_000);
+    await proxy.close();
+  }, 30_000);
 });
 
 /**

@@ -8,6 +8,12 @@ export {
 } from "./action-items/service";
 export { type Action, type Actor, can } from "./actor";
 export {
+  type ActiveAgent,
+  AGENT_PRESENCE_MS,
+  listActiveAgents,
+  recordAgentActivity,
+} from "./agent-presence/service";
+export {
   authenticateAgentToken,
   createAgent,
   createAgentToken,
@@ -36,9 +42,8 @@ export {
   ValidationFailed,
 } from "./errors";
 export {
-  closePublisher,
-  type RowEventSubscription,
-  subscribeRowEvents,
+  type IncidentSubscription,
+  subscribeIncidentEvents,
 } from "./events/service";
 export {
   addFinding,
@@ -70,6 +75,11 @@ export {
   listMembers,
   removeMember,
 } from "./members/service";
+export {
+  type BucketResult,
+  takeFromSharedBucket,
+} from "./rate-limits/service";
+export { closeRedis } from "./redis";
 export {
   addTimelineEvent,
   deleteTimelineEvent,

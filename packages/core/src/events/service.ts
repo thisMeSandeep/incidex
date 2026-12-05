@@ -6,65 +6,14 @@
 // saved, and pages refetch on reconnect and focus, so a lost message only delays a page.
 // That is why publishing swallows every error, and does not wait for a Redis that is down.
 import {
+  type AgentsChanged,
   INCIDENT_CHANNELS,
   incidentChannel,
-  parseLiveMessage,
+  parseChannelMessage,
   type RowEntity,
   type RowEvent,
 } from "@incidex/shared";
-import { Redis } from "ioredis";
-import { redisEnv } from "../env";
-
-/** The longest a publish may add to a write when Redis is up but slow. */
-const PUBLISH_TIMEOUT_MS = 500;
-
-/** How long the first publish of a process waits for the first connection. */
-const FIRST_CONNECT_MS = 2_000;
-
-let publisher: Redis | undefined;
-let everReady = false;
-let warnedDown = false;
-
-function getPublisher(): Redis {
-  if (!publisher) {
-    publisher = new Redis(redisEnv().REDIS_URL, {
-      // Down means "skip", not "queue and send later": a late event is a wrong event.
-      enableOfflineQueue: false,
-      commandTimeout: PUBLISH_TIMEOUT_MS,
-      maxRetriesPerRequest: 0,
-      connectTimeout: 2_000,
-      // Keep reconnecting in the background, at most every 5 s.
-      retryStrategy: (times) => Math.min(times * 200, 5_000),
-    });
-    publisher.on("ready", () => {
-      everReady = true;
-      if (warnedDown) console.error("Redis is back: live updates resume.");
-      warnedDown = false;
-    });
-    // Without a listener, ioredis would print every failed reconnect.
-    publisher.on("error", () => {});
-  }
-  return publisher;
-}
-
-/**
- * Resolves when the client is ready, when its first attempt fails (a refused connection fails
- * at once; waiting longer would only slow the write), or after `ms`.
- */
-function readyWithin(client: Redis, ms: number): Promise<void> {
-  if (client.status === "ready") return Promise.resolve();
-  return new Promise((resolve) => {
-    const done = () => {
-      clearTimeout(timer);
-      client.off("ready", done);
-      client.off("error", done);
-      resolve();
-    };
-    const timer = setTimeout(done, ms);
-    client.once("ready", done);
-    client.once("error", done);
-  });
-}
+import { newSubscriberConnection, usableRedis } from "../redis";
 
 /** What a write publishes: the row after the commit, or the id of the row it deleted. */
 export type RowChange =
@@ -82,44 +31,32 @@ export async function publishRowEvent(
   change: RowChange,
 ): Promise<void> {
   try {
-    const client = getPublisher();
-    // A new process: give the first connection a moment instead of dropping its first events.
-    if (!everReady) await readyWithin(client, FIRST_CONNECT_MS);
-    if (client.status !== "ready") {
-      if (!warnedDown) {
-        warnedDown = true;
-        console.error(
-          "Redis is unreachable: changes are saved, but open pages update only when they refetch.",
-        );
-      }
-      return;
-    }
+    const redis = await usableRedis();
+    if (!redis) return;
     const event = { workspaceId, incidentId, entity, ...change };
     // JSON turns the row's Dates into ISO strings, which is what pages hold.
-    await client.publish(incidentChannel(incidentId), JSON.stringify(event));
+    await redis.publish(incidentChannel(incidentId), JSON.stringify(event));
   } catch (error) {
     console.error(`Could not publish a ${entity} event:`, error);
   }
 }
 
-export interface RowEventSubscription {
+export interface IncidentSubscription {
   stop(): Promise<void>;
 }
 
 /**
- * Listens to every incident's row events (apps/realtime). `onEvent` gets the event and the
- * message as it was published, to pass on unchanged. `onResync` is called after the
- * connection came back from a drop: events published meanwhile are lost, so pages must
- * refetch. Resolves once the subscription is in place.
+ * Listens to every incident's channel (apps/realtime). `onRow` gets a row event and the
+ * message as it was published, to pass on unchanged; `onAgents` an agent presence hint (4.6).
+ * `onResync` is called after the connection came back from a drop: messages published
+ * meanwhile are lost, so pages must refetch. Resolves once the subscription is in place.
  */
-export async function subscribeRowEvents(handlers: {
-  onEvent: (event: RowEvent, message: string) => void;
+export async function subscribeIncidentEvents(handlers: {
+  onRow: (event: RowEvent, message: string) => void;
+  onAgents: (hint: AgentsChanged) => void;
   onResync: () => void;
-}): Promise<RowEventSubscription> {
-  const subscriber = new Redis(redisEnv().REDIS_URL, {
-    // Subscriptions are sent again after a reconnect (autoResubscribe, the default).
-    retryStrategy: (times) => Math.min(times * 200, 5_000),
-  });
+}): Promise<IncidentSubscription> {
+  const subscriber = newSubscriberConnection();
   // Set while the connection is down (also before the first one): events published meanwhile
   // never arrive, so the next "ready" tells pages to refetch.
   let missed = false;
@@ -148,9 +85,11 @@ export async function subscribeRowEvents(handlers: {
   subscriber.on("error", down);
   let stopping = false;
   subscriber.on("pmessage", (_pattern, _channel, message: string) => {
-    const event = parseLiveMessage(message);
+    const event = parseChannelMessage(message);
     // Only core publishes here, but a bad message must not reach pages either way.
-    if (event && "op" in event) handlers.onEvent(event, message);
+    if (!event) return;
+    if ("op" in event) handlers.onRow(event, message);
+    else handlers.onAgents(event);
   });
   await subscriber.psubscribe(INCIDENT_CHANNELS);
   return {
@@ -159,12 +98,4 @@ export async function subscribeRowEvents(handlers: {
       await subscriber.quit().catch(() => subscriber.disconnect());
     },
   };
-}
-
-/** Closes the publisher, so a script or test process can exit. */
-export async function closePublisher(): Promise<void> {
-  const client = publisher;
-  publisher = undefined;
-  everReady = false;
-  await client?.quit().catch(() => client.disconnect());
 }

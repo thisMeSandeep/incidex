@@ -17,7 +17,7 @@ import express, {
   type Response,
 } from "express";
 import type { Caller } from "./admit";
-import { type RateLimiter, TokenBucketLimiter } from "./rate-limit";
+import { type RateLimiter, SharedRateLimiter } from "./rate-limit";
 import { createServer } from "./server";
 
 // The largest tool input is a 20,000-character text, at most 120 KB as JSON (\uXXXX escapes).
@@ -33,7 +33,7 @@ interface AppOptions {
 }
 
 export function createApp({
-  limiter = new TokenBucketLimiter(),
+  limiter = new SharedRateLimiter(),
   publicHost,
 }: AppOptions = {}) {
   const handler = createMcpHandler(

@@ -11,6 +11,7 @@ import {
   applyRowEvent,
   byOccurredAt,
   parseLiveMessage,
+  RESYNC,
   type RowEvent,
 } from "@incidex/shared";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -101,10 +102,12 @@ export function LiveTimeline({
     const onStateless = ({ payload }: { payload: string }) => {
       const message = parseLiveMessage(payload);
       if (!message) return;
-      if (!("op" in message)) {
+      if (message === RESYNC) {
         void queryClient.invalidateQueries({ queryKey });
         return;
       }
+      // The agents here (4.6) are the presence list's.
+      if (!("op" in message)) return;
       if (
         message.entity !== "timelineEvent" ||
         message.incidentId !== incidentId

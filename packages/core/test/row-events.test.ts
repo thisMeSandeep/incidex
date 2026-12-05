@@ -25,9 +25,8 @@ import {
 } from "../src/agents/service";
 import { NotFound, ValidationFailed } from "../src/errors";
 import {
-  closePublisher,
-  type RowEventSubscription,
-  subscribeRowEvents,
+  type IncidentSubscription,
+  subscribeIncidentEvents,
 } from "../src/events/service";
 import {
   addFinding,
@@ -35,6 +34,7 @@ import {
   updateFinding,
 } from "../src/findings/service";
 import { createIncident, updateIncident } from "../src/incidents/service";
+import { closeRedis } from "../src/redis";
 import {
   addTimelineEvent,
   deleteTimelineEvent,
@@ -42,15 +42,16 @@ import {
 } from "../src/timeline-events/service";
 import { makeAgent, makeUser, makeWorkspace } from "./helpers";
 
-let subscription: RowEventSubscription;
+let subscription: IncidentSubscription;
 const received: { event: RowEvent; message: string }[] = [];
 let admin: Actor;
 let ana: { id: string };
 let workspace: { id: string; slug: string };
 
 beforeAll(async () => {
-  subscription = await subscribeRowEvents({
-    onEvent: (event, message) => received.push({ event, message }),
+  subscription = await subscribeIncidentEvents({
+    onRow: (event, message) => received.push({ event, message }),
+    onAgents: () => {},
     onResync: () => {},
   });
   ana = await makeUser("Ana");
@@ -61,7 +62,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   await subscription.stop();
-  await closePublisher();
+  await closeRedis();
 });
 
 afterEach(() => {
@@ -281,7 +282,7 @@ describe("when Redis is down", () => {
     vi.resetModules();
     const errors = vi.spyOn(console, "error").mockImplementation(() => {});
     const timeline = await import("../src/timeline-events/service");
-    const events = await import("../src/events/service");
+    const redis = await import("../src/redis");
     try {
       const started = Date.now();
       const first = await timeline.addTimelineEvent(admin, {
@@ -301,7 +302,7 @@ describe("when Redis is down", () => {
       );
       expect(warnings).toHaveLength(1);
     } finally {
-      await events.closePublisher();
+      await redis.closeRedis();
       vi.unstubAllEnvs();
     }
   });

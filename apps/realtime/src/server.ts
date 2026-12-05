@@ -2,6 +2,7 @@
 // Node (its WebSocket adapter refuses Bun), so this file does what that class does: hand each
 // socket to Hocuspocus, pass on its messages, closes and pongs, and save before stopping.
 import { Hocuspocus } from "@hocuspocus/server";
+import { AgentPresence } from "./agents";
 import { Authorization } from "./authorization";
 import { Persistence } from "./persistence";
 import { Relay } from "./relay";
@@ -44,13 +45,15 @@ export function startRealtime({
   accessCheckMs,
 }: RealtimeOptions): Realtime {
   const authorization = new Authorization();
+  const agents = new AgentPresence();
   const hocuspocus = new Hocuspocus({
     name: "incidex-realtime",
     quiet: true,
-    extensions: [authorization, new Persistence()],
+    extensions: [authorization, new Persistence(), agents],
   });
   authorization.watch(hocuspocus, accessCheckMs);
-  const relay = new Relay();
+  agents.attach(hocuspocus);
+  const relay = new Relay(agents);
   const relaying = relay.start(hocuspocus);
 
   const server = Bun.serve<SocketData>({
@@ -107,6 +110,7 @@ export function startRealtime({
     void server.stop();
     authorization.stop();
     void relay.stop();
+    agents.stop();
     const allUnloaded = new Promise<void>((resolve) => {
       hocuspocus.configuration.extensions.push({
         async afterUnloadDocument({ instance }) {
