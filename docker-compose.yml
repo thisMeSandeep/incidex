@@ -19,5 +19,17 @@ services:
       timeout: 3s
       retries: 10
 
+  # Pub/sub for live row updates (step 4.5); rate limits (4.6) and BullMQ queues (5.3) later.
+  # Nothing in it needs keeping yet, so no volume: `down` empties it.
+  redis:
+    image: redis:7.4.12-alpine
+    ports:
+      - "127.0.0.1:6379:6379" # this machine only
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
 volumes:
   postgres-data:

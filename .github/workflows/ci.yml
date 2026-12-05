@@ -43,9 +43,20 @@ jobs:
           --health-interval 5s
           --health-timeout 3s
           --health-retries 10
+      # Same image as docker-compose.yml (step 4.5: core publishes row events, tests listen).
+      redis:
+        image: redis:7.4.12-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
 
     env:
       TEST_DATABASE_URL: postgres://incidex:incidex@localhost:5432/incidex_test
+      REDIS_URL: redis://localhost:6379
 
     steps:
       # Actions are pinned to a commit SHA: a tag can be moved, a SHA cannot.

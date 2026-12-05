@@ -12,6 +12,7 @@
     "@hocuspocus/provider": "4.9.0",
     "@incidex/core": "workspace:*",
     "@incidex/shared": "workspace:*",
+    "@tanstack/react-query": "5.108.4",
     "@tiptap/core": "3.35.1",
     "@tiptap/extension-collaboration": "3.35.1",
     "@tiptap/extension-collaboration-caret": "3.35.1",

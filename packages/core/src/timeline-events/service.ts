@@ -16,6 +16,8 @@ import {
 import { assertRoom } from "../agent-limits";
 import { getDb } from "../db";
 import { NotFound } from "../errors";
+import { publishRowEvent } from "../events/service";
+
 import { type Idempotency, once } from "../idempotency/service";
 import * as incidentsData from "../incidents/data";
 import { parse } from "../validate";
@@ -53,29 +55,46 @@ export async function addTimelineEvent(
   const { incidentId, occurredAt, eventType, body } = data;
   assertCan(actor, "timelineEvents.write");
 
-  return once(actor, idempotency, "addTimelineEvent", data, async (tx) => {
-    if (
-      !(await incidentsData.incidentExists(tx, actor.workspaceId, incidentId))
-    ) {
-      throw new NotFound("Incident");
-    }
-    await assertRoom(
-      actor,
-      () =>
-        timelineData.countByAgent(tx, actor.workspaceId, incidentId, actor.id),
-      MAX_TIMELINE_EVENTS_PER_AGENT,
-      "timeline events",
-    );
-    const row = await timelineData.insertTimelineEvent(tx, {
-      workspaceId: actor.workspaceId,
-      incidentId,
-      occurredAt: occurredAt ?? new Date(),
-      eventType,
-      body,
-      ...authorColumns(actor),
-    });
-    return mustFind(tx, actor, row.id);
+  const event = await once(
+    actor,
+    idempotency,
+    "addTimelineEvent",
+    data,
+    async (tx) => {
+      if (
+        !(await incidentsData.incidentExists(tx, actor.workspaceId, incidentId))
+      ) {
+        throw new NotFound("Incident");
+      }
+      await assertRoom(
+        actor,
+        () =>
+          timelineData.countByAgent(
+            tx,
+            actor.workspaceId,
+            incidentId,
+            actor.id,
+          ),
+        MAX_TIMELINE_EVENTS_PER_AGENT,
+        "timeline events",
+      );
+      const row = await timelineData.insertTimelineEvent(tx, {
+        workspaceId: actor.workspaceId,
+        incidentId,
+        occurredAt: occurredAt ?? new Date(),
+        eventType,
+        body,
+        ...authorColumns(actor),
+      });
+      return mustFind(tx, actor, row.id);
+    },
+  );
+  // After the commit (step 4.5): pages with the incident open add it.
+  await publishRowEvent(actor.workspaceId, incidentId, "timelineEvent", {
+    op: "upsert",
+    row: event,
   });
+  return event;
 }
 
 /**
@@ -107,7 +126,12 @@ export async function updateTimelineEvent(actor: Actor, input: unknown) {
     { ...changes, ...editorColumns(actor) },
   );
   if (!updated) throw new NotFound("Timeline event");
-  return mustFind(getDb(), actor, timelineEventId);
+  const event = await mustFind(getDb(), actor, timelineEventId);
+  await publishRowEvent(actor.workspaceId, event.incidentId, "timelineEvent", {
+    op: "upsert",
+    row: event,
+  });
+  return event;
 }
 
 /** Deletes the event for good (hard delete, decided in step 2.2). People only. */
@@ -121,6 +145,12 @@ export async function deleteTimelineEvent(actor: Actor, input: unknown) {
     timelineEventId,
   );
   if (!deleted) throw new NotFound("Timeline event");
+  await publishRowEvent(
+    actor.workspaceId,
+    deleted.incidentId,
+    "timelineEvent",
+    { op: "delete", id: deleted.id },
+  );
 }
 
 async function mustFind(db: Executor, actor: Actor, timelineEventId: string) {

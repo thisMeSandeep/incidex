@@ -77,6 +77,10 @@ try {
 console.error(
   `Incidex realtime server on ws://${address.data}:${realtime.port} (for pages on ${allowedOrigin})`,
 );
+// Not awaited: documents are served while Redis is down; live row updates start when it is up.
+void realtime.relaying.then(() =>
+  console.error("Relaying live row updates from Redis."),
+);
 
 let stopping = false;
 for (const signal of ["SIGINT", "SIGTERM"] as const) {

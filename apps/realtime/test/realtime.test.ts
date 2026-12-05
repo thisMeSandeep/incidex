@@ -2,14 +2,16 @@
 // would. Restarts, crashes and a failing database are real too.
 import { type ChildProcess, spawn } from "node:child_process";
 import { request } from "node:http";
-import { createServer } from "node:net";
+import { connect, createServer, type Socket } from "node:net";
 import { resolve } from "node:path";
 import {
   HocuspocusProvider,
   HocuspocusProviderWebsocket,
 } from "@hocuspocus/provider";
 import {
+  addTimelineEvent,
   changeMemberRole,
+  closePublisher,
   createIncident,
   issueDocumentToken,
   loadDocument,
@@ -26,8 +28,13 @@ import {
   TEST_REALTIME_TOKEN_SECRET,
   testDatabaseUrl,
 } from "@incidex/core/testing";
-import { DOCUMENT_REFUSALS, documentName, userColor } from "@incidex/shared";
-import { afterEach, describe, expect, test } from "vitest";
+import {
+  DOCUMENT_REFUSALS,
+  documentName,
+  parseLiveMessage,
+  userColor,
+} from "@incidex/shared";
+import { afterAll, afterEach, describe, expect, test } from "vitest";
 import * as Y from "yjs";
 
 const appDir = resolve(import.meta.dirname, "..");
@@ -65,6 +72,7 @@ function spawnServer(port: number, extra: Record<string, string> = {}) {
       REALTIME_TOKEN_SECRET: TEST_REALTIME_TOKEN_SECRET,
       // Every second instead of every minute, so role changes show up quickly.
       REALTIME_ACCESS_CHECK_SECONDS: "1",
+      ...(process.env.REDIS_URL ? { REDIS_URL: process.env.REDIS_URL } : {}),
       ...extra,
     },
   });
@@ -133,6 +141,8 @@ function open(
 ) {
   let refused: string | undefined;
   let closedFor: string | undefined;
+  /** Stateless messages from the server, as received. */
+  const messages: { at: number; payload: string }[] = [];
   // Its own socket, as the reconnect settings live there. A provider given a socket does not
   // attach to it or close it by itself: `close` below does both.
   const socket = new HocuspocusProviderWebsocket({
@@ -161,6 +171,9 @@ function open(
     onClose: ({ event }) => {
       if (event.reason) closedFor = event.reason;
     },
+    onStateless: ({ payload }) => {
+      messages.push({ at: Date.now(), payload });
+    },
   });
   provider.attach();
   const close = () => {
@@ -174,6 +187,7 @@ function open(
     provider,
     close,
     text: () => text.toString(),
+    messages,
     type: (value: string) => text.insert(text.length, value),
     refused: async () => {
       await waitFor(() => refused !== undefined);
@@ -855,3 +869,189 @@ describe("starting", () => {
     expect(second.output()).toMatch(/Port \d+ is in use/);
   });
 });
+
+describe("live rows", () => {
+  afterAll(() => closePublisher());
+
+  /** The server, once it relays row events. */
+  async function startRelaying(extra: Record<string, string> = {}) {
+    const server = await start(undefined, extra);
+    await waitFor(() => server.output().includes("Relaying live row updates"));
+    return server;
+  }
+
+  /** Row events this client received, parsed. */
+  const rowEvents = (client: ReturnType<typeof open>) =>
+    client.messages.flatMap(({ payload }) => {
+      const message = parseLiveMessage(payload);
+      return message && "op" in message ? [message] : [];
+    });
+
+  test("an added event reaches everyone with the incident open, viewers too, within 500 ms", async () => {
+    const { admin, workspace, incidentId, name, token } = await makeIncident();
+    const vic = await addMember(workspace, "Vic", "viewer");
+    const server = await startRelaying();
+    const ana = open(server.port, name, token);
+    const viewer = open(server.port, name, signedFor(vic.user, name));
+    await ana.synced();
+    await viewer.synced();
+
+    const sent = Date.now();
+    const event = await addTimelineEvent(admin, {
+      incidentId,
+      eventType: "detection",
+      body: "Agent: error rate at 20%.",
+    });
+    await waitFor(
+      () => rowEvents(ana).length > 0 && rowEvents(viewer).length > 0,
+    );
+    for (const client of [ana, viewer]) {
+      expect(rowEvents(client)).toEqual([
+        expect.objectContaining({
+          entity: "timelineEvent",
+          op: "upsert",
+          row: expect.objectContaining({ id: event.id, body: event.body }),
+        }),
+      ]);
+      expect((client.messages[0]?.at ?? Infinity) - sent).toBeLessThan(500);
+    }
+  });
+
+  test("another incident's events do not arrive, also in the same workspace", async () => {
+    const { admin, name, token } = await makeIncident();
+    const { id: otherIncident } = await createIncident(admin, {
+      title: "Search is slow",
+      severity: "SEV3",
+    });
+    const elsewhere = await makeIncident();
+    const server = await startRelaying();
+    const ana = open(server.port, name, token);
+    await ana.synced();
+
+    await addTimelineEvent(admin, {
+      incidentId: otherIncident,
+      eventType: "detection",
+      body: "Not for this page.",
+    });
+    await addTimelineEvent(elsewhere.admin, {
+      incidentId: elsewhere.incidentId,
+      eventType: "detection",
+      body: "Another workspace.",
+    });
+    await sleep(300);
+    expect(rowEvents(ana)).toEqual([]);
+  });
+
+  test("a client's own stateless message reaches nobody else", async () => {
+    const { name, token, admin, incidentId } = await makeIncident();
+    const server = await startRelaying();
+    const ana = open(server.port, name, token);
+    const other = open(server.port, name, token);
+    await ana.synced();
+    await other.synced();
+
+    // What a changed page could send to make others show a row nobody wrote.
+    ana.provider.sendStateless(
+      JSON.stringify({
+        workspaceId: "00000000-0000-4000-8000-000000000000",
+        incidentId,
+        entity: "timelineEvent",
+        op: "delete",
+        id: "00000000-0000-4000-8000-000000000001",
+      }),
+    );
+    // A real event afterwards: once it arrives, the fake one would have too.
+    await addTimelineEvent(admin, {
+      incidentId,
+      eventType: "action",
+      body: "marker",
+    });
+    await waitFor(() => rowEvents(other).length > 0);
+    expect(rowEvents(other)).toEqual([
+      expect.objectContaining({ op: "upsert" }),
+    ]);
+  });
+
+  test("with Redis unreachable, documents still work; when it is back, pages are told to refetch and events flow again", async () => {
+    const proxy = await redisProxy();
+    const { admin, incidentId, name, token } = await makeIncident();
+    proxy.cut();
+    const server = await start(undefined, {
+      REDIS_URL: `redis://127.0.0.1:${proxy.port}`,
+    });
+    const ana = open(server.port, name, token);
+    const other = open(server.port, name, token);
+    await ana.synced();
+    await other.synced();
+    ana.type("still editing");
+    await waitFor(() => other.text() === "still editing");
+    await waitFor(() => server.output().includes("Cannot reach Redis"));
+
+    proxy.resume();
+    await waitFor(() =>
+      ana.messages.some(({ payload }) => payload.includes('"resync"')),
+    );
+    await waitFor(() => server.output().includes("Relaying live row updates"));
+    await addTimelineEvent(admin, {
+      incidentId,
+      eventType: "action",
+      body: "After the outage.",
+    });
+    await waitFor(() => rowEvents(ana).length > 0);
+
+    // A drop while running: the same again.
+    const before = ana.messages.length;
+    proxy.cut();
+    await sleep(300);
+    proxy.resume();
+    await waitFor(() =>
+      ana.messages
+        .slice(before)
+        .some(({ payload }) => payload.includes('"resync"')),
+    );
+    await proxy.close();
+  });
+});
+
+/**
+ * A TCP proxy in front of the real Redis that the test can cut: `cut()` closes every connection
+ * through it and refuses new ones, `resume()` lets them through again.
+ */
+async function redisProxy() {
+  const target = new URL(process.env.REDIS_URL ?? "redis://127.0.0.1:6379");
+  const sockets = new Set<Socket>();
+  let open = true;
+  const server = createServer((client) => {
+    if (!open) {
+      client.destroy();
+      return;
+    }
+    const upstream = connect(Number(target.port || 6379), target.hostname);
+    for (const socket of [client, upstream]) {
+      sockets.add(socket);
+      socket.on("close", () => sockets.delete(socket));
+      socket.on("error", () => {});
+    }
+    client.pipe(upstream).pipe(client);
+    client.on("close", () => upstream.destroy());
+    upstream.on("close", () => client.destroy());
+  });
+  await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
+  const address = server.address();
+  if (address === null || typeof address === "string") throw new Error();
+  return {
+    port: address.port,
+    cut() {
+      open = false;
+      for (const socket of sockets) socket.destroy();
+    },
+    resume() {
+      open = true;
+    },
+    close: () =>
+      new Promise<void>((done) => {
+        for (const socket of sockets) socket.destroy();
+        server.close(() => done());
+      }),
+  };
+}

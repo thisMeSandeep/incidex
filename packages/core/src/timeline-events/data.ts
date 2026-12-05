@@ -159,8 +159,12 @@ export async function deleteTimelineEvent(
         eq(timelineEvents.id, timelineEventId),
       ),
     )
-    .returning({ id: timelineEvents.id });
-  return row?.id;
+    .returning({
+      id: timelineEvents.id,
+      incidentId: timelineEvents.incidentId,
+    });
+  // The incident too: the delete is announced on its channel (step 4.5).
+  return row;
 }
 
 /** How many of the incident's timeline events this agent wrote. */

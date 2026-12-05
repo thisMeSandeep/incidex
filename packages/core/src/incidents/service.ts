@@ -8,6 +8,8 @@ import {
 import { type Actor, assertCan, authorColumns } from "../actor";
 import { getDb } from "../db";
 import { NotFound } from "../errors";
+import { publishRowEvent } from "../events/service";
+
 import { type Idempotency, once } from "../idempotency/service";
 import { lockAssignee } from "../members/service";
 import * as timelineData from "../timeline-events/data";
@@ -25,17 +27,28 @@ export async function createIncident(
   const data = parse(createIncidentSchema, input);
   assertCan(actor, "incidents.write");
 
-  return once(actor, idempotency, "createIncident", data, async (tx) => {
-    const { id } = await incidentsData.insertIncident(tx, {
-      workspaceId: actor.workspaceId,
-      title: data.title,
-      description: data.description,
-      severity: data.severity,
-      startedAt: data.startedAt ?? new Date(),
-      ...authorColumns(actor),
-    });
-    return mustFind(tx, actor, id);
+  const incident = await once(
+    actor,
+    idempotency,
+    "createIncident",
+    data,
+    async (tx) => {
+      const { id } = await incidentsData.insertIncident(tx, {
+        workspaceId: actor.workspaceId,
+        title: data.title,
+        description: data.description,
+        severity: data.severity,
+        startedAt: data.startedAt ?? new Date(),
+        ...authorColumns(actor),
+      });
+      return mustFind(tx, actor, id);
+    },
+  );
+  await publishRowEvent(actor.workspaceId, incident.id, "incident", {
+    op: "upsert",
+    row: incident,
   });
+  return incident;
 }
 
 /**
@@ -100,45 +113,72 @@ export async function updateIncident(
   if (touchesFields) assertCan(actor, "incidents.write");
   if (commanderId !== undefined) assertCan(actor, "incidents.command");
 
-  return once(actor, idempotency, "updateIncident", data, async (tx) => {
-    // Lock order: the member row (lockAssignee), then the incident row. A demotion locks in
-    // the same order (members, then incidents), so the two can never deadlock.
-    if (commanderId) {
-      await lockAssignee(tx, actor.workspaceId, commanderId, "commanderId");
-    }
+  // Set only when this call (not a replay of it) recorded a status change on the timeline.
+  let statusEventId: string | undefined;
+  const incident = await once(
+    actor,
+    idempotency,
+    "updateIncident",
+    data,
+    async (tx) => {
+      // Lock order: the member row (lockAssignee), then the incident row. A demotion locks in
+      // the same order (members, then incidents), so the two can never deadlock.
+      if (commanderId) {
+        await lockAssignee(tx, actor.workspaceId, commanderId, "commanderId");
+      }
 
-    let statusChange: { from: string; to: string } | undefined;
-    if (fields.status !== undefined) {
-      const from = await incidentsData.lockIncidentStatus(
+      let statusChange: { from: string; to: string } | undefined;
+      if (fields.status !== undefined) {
+        const from = await incidentsData.lockIncidentStatus(
+          tx,
+          actor.workspaceId,
+          incidentId,
+        );
+        if (!from) throw new NotFound("Incident");
+        assertStatusChange(actor, from, fields.status);
+        if (from !== fields.status) statusChange = { from, to: fields.status };
+      }
+
+      const updated = await incidentsData.updateIncident(
         tx,
         actor.workspaceId,
         incidentId,
+        { ...fields, commanderId },
       );
-      if (!from) throw new NotFound("Incident");
-      assertStatusChange(actor, from, fields.status);
-      if (from !== fields.status) statusChange = { from, to: fields.status };
-    }
+      if (!updated) throw new NotFound("Incident");
 
-    const updated = await incidentsData.updateIncident(
-      tx,
+      if (statusChange) {
+        ({ id: statusEventId } = await timelineData.insertTimelineEvent(tx, {
+          workspaceId: actor.workspaceId,
+          incidentId,
+          occurredAt: new Date(),
+          eventType: "action",
+          body: `Status changed from ${statusChange.from} to ${statusChange.to}.`,
+          ...authorColumns(actor),
+        }));
+      }
+      return mustFind(tx, actor, incidentId);
+    },
+  );
+  // After the commit (step 4.5). The status change's timeline event too, read as committed.
+  await publishRowEvent(actor.workspaceId, incidentId, "incident", {
+    op: "upsert",
+    row: incident,
+  });
+  if (statusEventId) {
+    const event = await timelineData.findTimelineEvent(
+      getDb(),
       actor.workspaceId,
-      incidentId,
-      { ...fields, commanderId },
+      statusEventId,
     );
-    if (!updated) throw new NotFound("Incident");
-
-    if (statusChange) {
-      await timelineData.insertTimelineEvent(tx, {
-        workspaceId: actor.workspaceId,
-        incidentId,
-        occurredAt: new Date(),
-        eventType: "action",
-        body: `Status changed from ${statusChange.from} to ${statusChange.to}.`,
-        ...authorColumns(actor),
+    if (event) {
+      await publishRowEvent(actor.workspaceId, incidentId, "timelineEvent", {
+        op: "upsert",
+        row: event,
       });
     }
-    return mustFind(tx, actor, incidentId);
-  });
+  }
+  return incident;
 }
 
 async function mustFind(db: Executor, actor: Actor, incidentId: string) {

@@ -138,8 +138,9 @@ export async function deleteActionItem(
         eq(actionItems.id, actionItemId),
       ),
     )
-    .returning({ id: actionItems.id });
-  return row?.id;
+    .returning({ id: actionItems.id, incidentId: actionItems.incidentId });
+  // The incident too: the delete is announced on its channel (step 4.5).
+  return row;
 }
 
 /**

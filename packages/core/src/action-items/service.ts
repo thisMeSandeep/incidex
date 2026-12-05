@@ -10,6 +10,8 @@ import { type Actor, assertCan, authorColumns } from "../actor";
 import { assertRoom } from "../agent-limits";
 import { getDb } from "../db";
 import { NotFound } from "../errors";
+import { publishRowEvent } from "../events/service";
+
 import { type Idempotency, once } from "../idempotency/service";
 import * as incidentsData from "../incidents/data";
 import { lockAssignee } from "../members/service";
@@ -48,35 +50,47 @@ export async function createActionItem(
   const { incidentId, title, ownerId, dueDate } = data;
   assertCan(actor, "actionItems.write");
 
-  return once(actor, idempotency, "createActionItem", data, async (tx) => {
-    if (
-      !(await incidentsData.incidentExists(tx, actor.workspaceId, incidentId))
-    ) {
-      throw new NotFound("Incident");
-    }
-    if (ownerId) await lockAssignee(tx, actor.workspaceId, ownerId, "ownerId");
-    await assertRoom(
-      actor,
-      () =>
-        actionItemsData.countByAgent(
-          tx,
-          actor.workspaceId,
-          incidentId,
-          actor.id,
-        ),
-      MAX_ACTION_ITEMS_PER_AGENT,
-      "action items",
-    );
-    const row = await actionItemsData.insertActionItem(tx, {
-      workspaceId: actor.workspaceId,
-      incidentId,
-      title,
-      ownerId: ownerId ?? null,
-      dueDate: dueDate ?? null,
-      ...authorColumns(actor),
-    });
-    return mustFind(tx, actor, row.id);
+  const item = await once(
+    actor,
+    idempotency,
+    "createActionItem",
+    data,
+    async (tx) => {
+      if (
+        !(await incidentsData.incidentExists(tx, actor.workspaceId, incidentId))
+      ) {
+        throw new NotFound("Incident");
+      }
+      if (ownerId)
+        await lockAssignee(tx, actor.workspaceId, ownerId, "ownerId");
+      await assertRoom(
+        actor,
+        () =>
+          actionItemsData.countByAgent(
+            tx,
+            actor.workspaceId,
+            incidentId,
+            actor.id,
+          ),
+        MAX_ACTION_ITEMS_PER_AGENT,
+        "action items",
+      );
+      const row = await actionItemsData.insertActionItem(tx, {
+        workspaceId: actor.workspaceId,
+        incidentId,
+        title,
+        ownerId: ownerId ?? null,
+        dueDate: dueDate ?? null,
+        ...authorColumns(actor),
+      });
+      return mustFind(tx, actor, row.id);
+    },
+  );
+  await publishRowEvent(actor.workspaceId, incidentId, "actionItem", {
+    op: "upsert",
+    row: item,
   });
+  return item;
 }
 
 /** Changes the fields given and leaves the others alone (like updateIncident). */
@@ -96,7 +110,7 @@ export async function updateActionItem(actor: Actor, input: unknown) {
     );
     if (!updated) throw new NotFound("Action item");
   });
-  return mustFind(getDb(), actor, actionItemId);
+  return publishItem(actor, actionItemId);
 }
 
 /** Marks done or not done. Sending the same value twice is harmless (no toggle). */
@@ -110,7 +124,7 @@ export async function setActionItemDone(actor: Actor, input: unknown) {
     done,
   );
   if (!updated) throw new NotFound("Action item");
-  return mustFind(getDb(), actor, actionItemId);
+  return publishItem(actor, actionItemId);
 }
 
 export async function deleteActionItem(actor: Actor, input: unknown) {
@@ -122,6 +136,20 @@ export async function deleteActionItem(actor: Actor, input: unknown) {
     actionItemId,
   );
   if (!deleted) throw new NotFound("Action item");
+  await publishRowEvent(actor.workspaceId, deleted.incidentId, "actionItem", {
+    op: "delete",
+    id: deleted.id,
+  });
+}
+
+/** Reads the item as committed and announces it (step 4.5). */
+async function publishItem(actor: Actor, actionItemId: string) {
+  const item = await mustFind(getDb(), actor, actionItemId);
+  await publishRowEvent(actor.workspaceId, item.incidentId, "actionItem", {
+    op: "upsert",
+    row: item,
+  });
+  return item;
 }
 
 async function mustFind(db: Executor, actor: Actor, actionItemId: string) {

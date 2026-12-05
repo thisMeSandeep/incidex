@@ -114,14 +114,15 @@ export function EditTimelineEventForm({
   event,
 }: {
   slug: string;
-  event: { id: string; occurredAt: Date; eventType: string; body: string };
+  /** Dates as ISO strings, as the live timeline holds them (step 4.5). */
+  event: { id: string; occurredAt: string; eventType: string; body: string };
 }) {
   const [state, action, pending] = useActionState(
     updateTimelineEventAction,
     {},
   );
   const loaded = {
-    occurredAt: event.occurredAt.toISOString(),
+    occurredAt: event.occurredAt,
     eventType: event.eventType,
     body: event.body,
   };

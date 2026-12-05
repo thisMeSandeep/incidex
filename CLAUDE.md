@@ -43,7 +43,7 @@ The design lives in `docs/`. Read the relevant file before working on a step:
 2. Every `core` function takes an actor `{ type: "human" | "agent", id, workspaceId, role }` and checks permissions itself.
 3. Every input is validated with a Zod 4 schema from `packages/shared`. The same schemas serve the web forms and the MCP tool inputs.
 4. Every query filters by `workspace_id`. A user from another workspace gets `NotFound`, not `Forbidden`.
-5. Tests run against real Postgres (and later Redis) from Docker Compose, using the `incidex_test` database. No mocks for the database, no Testcontainers.
+5. Tests run against real Postgres and Redis from Docker Compose, using the `incidex_test` database. No mocks for the database, no Testcontainers.
 6. Structured data (incidents, timeline events, findings, action items, solutions, approvals, audit log) lives in Postgres rows. Only free text (notes, postmortem) lives in Yjs documents. Agents never write into Yjs directly.
 7. Untrusted text (logs, agent-written content) is stored as data. It never goes into a system prompt, changes permissions or triggers actions.
 8. `packages/core/src` is organised by domain: one folder per domain (`incidents/`, `members/`, `invitations/`, `workspaces/`, ...) holding `service.ts` and `data.ts`, plus small helpers the domain needs (e.g. `incidents/cursor.ts`). Queries live only in `<domain>/data.ts`, which `core` does not export. A data function takes an executor (the pool or a transaction) first, and a `workspaceId` unless it is a user-level lookup. It has no actor, no permission checks and no Zod, and returns rows or `undefined`. A service may call another domain's data functions inside its transaction (e.g. `members/service.ts` clears commanders through `incidents/data.ts`). Services (`<domain>/service.ts`) own the actor, input validation, permission check, transaction and typed errors. Shared pieces sit at the top of `src/`: `actor.ts`, `errors.ts`, `validate.ts`, `db.ts`, `env.ts`, `auth.ts`, `email/`.
@@ -59,14 +59,14 @@ TypeScript strict, Node 26 (runs Next.js), Bun 1.4 (package manager, workspaces,
 ```
 apps/web          Next.js app (UI, server actions, route handlers, auth)
 apps/web/actions  Server actions, one file per domain (workspaces.ts, members.ts, ...), named <coreService>Action
-apps/realtime     Hocuspocus on Bun.serve (step 4.1): server.ts (sockets, origin check, save on stop), authorization.ts (document token and role on connect, read-only viewers, access checked again every minute; step 4.2; cursor names and colours written by the server, step 4.3), persistence.ts (load and save through core, retries a failed save), main.ts (entry, settings). Runs on Bun; tests spawn the real process
+apps/realtime     Hocuspocus on Bun.serve (step 4.1): server.ts (sockets, origin check, save on stop), relay.ts (row events from Redis to the incident's connections as stateless messages, resync after a Redis outage; step 4.5), authorization.ts (document token and role on connect, read-only viewers, access checked again every minute; step 4.2; cursor names and colours written by the server, step 4.3), persistence.ts (load and save through core, retries a failed save), main.ts (entry, settings). Runs on Bun; tests spawn the real process
 apps/mcp          MCP server for agents: server.ts (createServer), tools/ (one file per domain, always through tools/define.ts), resources.ts, prompts.ts, admit.ts (first steps of every call: caller, rate limit, arguments), result.ts (errors), rate-limit.ts; entries: http.ts (app.ts: token check, Express) and stdio.ts (nothing may write to stdout)
 packages/shared   Zod schemas and types shared by apps and the browser
-packages/core     Service layer, one folder per domain (<domain>/service.ts rules, <domain>/data.ts queries); actor.ts, errors.ts, auth.ts (Better Auth), email/; `@incidex/core/testing` for app tests
+packages/core     Service layer, one folder per domain (<domain>/service.ts rules, <domain>/data.ts queries); actor.ts, errors.ts, auth.ts (Better Auth), email/, events/ (publishes each committed row write to Redis, never failing the write; step 4.5); `@incidex/core/testing` for app tests
 packages/db       Drizzle schema, migrations, client, seed and test helpers (only packages/core may import it)
 demo/quotes       Tiny project with a deliberate bug, for running agents against Incidex; not a workspace (demo/README.md)
 docker/postgres   Init scripts for local Postgres (creates incidex_test)
-docker-compose.yml  Local Postgres (pgvector image), port 5432 on localhost only
+docker-compose.yml  Local Postgres (pgvector image) and Redis, ports 5432 and 6379 on localhost only
 docker-compose.prod.yml  Production stack (web on 127.0.0.1:3001, mcp on 127.0.0.1:3003, postgres, migrate); deploy.yml copies it to the VM. Caddy runs on the VM, not here. Run locally only with `-p <other name>`: its project name is the dev one's.
 .env.production.example  Production settings for ~/incidex/.env on the VM
 ```
@@ -80,7 +80,7 @@ Later steps add `packages/ai`. Images: `apps/web/Dockerfile` (web), `apps/mcp/Do
 Run from the repository root:
 
 ```sh
-docker compose up -d --wait   # local Postgres; databases incidex and incidex_test
+docker compose up -d --wait   # local Postgres (databases incidex and incidex_test) and Redis
 cp .env.example .env          # once
 bun install
 bun run dev      # all dev servers (Next.js on http://localhost:3000, MCP on http://127.0.0.1:3002/mcp, realtime on ws://127.0.0.1:3004)

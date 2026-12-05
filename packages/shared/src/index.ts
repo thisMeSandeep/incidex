@@ -800,3 +800,111 @@ export const DOCUMENT_REFUSALS = {
   /** Only for an open document: the person's role changed. Reconnect to get the new access. */
   roleChanged: "role-changed",
 } as const;
+
+// --- Live row events (step 4.5) ----------------------------------------------------------------
+// After a write commits, core publishes the row to Redis; apps/realtime relays it to everyone
+// with the incident open, as a Hocuspocus stateless message; the page puts it in its cache.
+// A hint, not the truth: a message can be lost (a crash between commit and publish, Redis
+// down), so pages also refetch on reconnect, on focus and when told to ("resync").
+
+export const ROW_ENTITIES = [
+  "incident",
+  "timelineEvent",
+  "finding",
+  "actionItem",
+] as const;
+
+export type RowEntity = (typeof ROW_ENTITIES)[number];
+
+/** The Redis channel for one incident's row events. */
+export function incidentChannel(incidentId: string): string {
+  return `incident:${incidentId}`;
+}
+
+/** Every incident channel, for PSUBSCRIBE. */
+export const INCIDENT_CHANNELS = "incident:*";
+
+const rowEventBase = {
+  workspaceId: z.uuid(),
+  incidentId: z.uuid(),
+  entity: z.enum(ROW_ENTITIES),
+};
+
+/**
+ * The row as JSON (dates as ISO strings). Only what ordering needs is checked; the rest is the
+ * row as core read it after the commit.
+ */
+const wireRowSchema = z.looseObject({
+  id: z.uuid(),
+  updatedAt: z.iso.datetime({ offset: true }),
+});
+
+export const rowEventSchema = z.discriminatedUnion("op", [
+  z.object({ ...rowEventBase, op: z.literal("upsert"), row: wireRowSchema }),
+  z.object({ ...rowEventBase, op: z.literal("delete"), id: z.uuid() }),
+]);
+
+export type RowEvent = z.infer<typeof rowEventSchema>;
+
+/** What realtime sends a page when it may have missed events (Redis reconnected): refetch. */
+export const RESYNC = { type: "resync" } as const;
+
+/** One stateless message from the realtime server: a row event or a resync. */
+export function parseLiveMessage(
+  payload: string,
+): RowEvent | typeof RESYNC | undefined {
+  let data: unknown;
+  try {
+    data = JSON.parse(payload);
+  } catch {
+    return undefined;
+  }
+  if ((data as { type?: unknown } | null)?.type === RESYNC.type) return RESYNC;
+  const parsed = rowEventSchema.safeParse(data);
+  return parsed.success ? parsed.data : undefined;
+}
+
+/** A row in the browser's cache: at least an id and when it last changed. */
+export interface CachedRow {
+  id: string;
+  updatedAt: string;
+}
+
+/**
+ * The list after one event. An upsert replaces the row unless the list already holds a newer
+ * version (messages from different writers can arrive out of order); a delete removes it and
+ * records the id in `deleted`, so a late upsert cannot bring it back. Returns the same array
+ * when nothing changed, so the page does not re-render.
+ */
+export function applyRowEvent<T extends CachedRow>(
+  rows: T[],
+  event: RowEvent,
+  deleted: Set<string>,
+  order: (a: T, b: T) => number,
+): T[] {
+  if (event.op === "delete") {
+    deleted.add(event.id);
+    const kept = rows.filter((row) => row.id !== event.id);
+    return kept.length === rows.length ? rows : kept;
+  }
+  const row = event.row as unknown as T;
+  if (deleted.has(row.id)) return rows;
+  const index = rows.findIndex((existing) => existing.id === row.id);
+  if (index === -1) return [...rows, row].sort(order);
+  const existing = rows[index] as T;
+  if (Date.parse(existing.updatedAt) > Date.parse(row.updatedAt)) return rows;
+  const next = [...rows];
+  next[index] = row;
+  return next.sort(order);
+}
+
+/** Timeline order: when it happened, then id (as the server sorts it). */
+export function byOccurredAt(
+  a: { occurredAt: string; id: string },
+  b: { occurredAt: string; id: string },
+): number {
+  return (
+    Date.parse(a.occurredAt) - Date.parse(b.occurredAt) ||
+    (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)
+  );
+}

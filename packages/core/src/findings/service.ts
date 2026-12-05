@@ -16,6 +16,8 @@ import {
 import { assertRoom } from "../agent-limits";
 import { getDb } from "../db";
 import { NotFound } from "../errors";
+import { publishRowEvent } from "../events/service";
+
 import { type Idempotency, once } from "../idempotency/service";
 import * as incidentsData from "../incidents/data";
 import { parse } from "../validate";
@@ -53,27 +55,43 @@ export async function addFinding(
   const { incidentId, ...values } = data;
   assertCan(actor, "findings.write");
 
-  return once(actor, idempotency, "addFinding", data, async (tx) => {
-    if (
-      !(await incidentsData.incidentExists(tx, actor.workspaceId, incidentId))
-    ) {
-      throw new NotFound("Incident");
-    }
-    await assertRoom(
-      actor,
-      () =>
-        findingsData.countByAgent(tx, actor.workspaceId, incidentId, actor.id),
-      MAX_FINDINGS_PER_AGENT,
-      "findings",
-    );
-    const row = await findingsData.insertFinding(tx, {
-      workspaceId: actor.workspaceId,
-      incidentId,
-      ...values,
-      ...authorColumns(actor),
-    });
-    return mustFind(tx, actor, row.id);
+  const finding = await once(
+    actor,
+    idempotency,
+    "addFinding",
+    data,
+    async (tx) => {
+      if (
+        !(await incidentsData.incidentExists(tx, actor.workspaceId, incidentId))
+      ) {
+        throw new NotFound("Incident");
+      }
+      await assertRoom(
+        actor,
+        () =>
+          findingsData.countByAgent(
+            tx,
+            actor.workspaceId,
+            incidentId,
+            actor.id,
+          ),
+        MAX_FINDINGS_PER_AGENT,
+        "findings",
+      );
+      const row = await findingsData.insertFinding(tx, {
+        workspaceId: actor.workspaceId,
+        incidentId,
+        ...values,
+        ...authorColumns(actor),
+      });
+      return mustFind(tx, actor, row.id);
+    },
+  );
+  await publishRowEvent(actor.workspaceId, incidentId, "finding", {
+    op: "upsert",
+    row: finding,
   });
+  return finding;
 }
 
 /**
@@ -102,7 +120,12 @@ export async function updateFinding(actor: Actor, input: unknown) {
     { ...changes, ...editorColumns(actor) },
   );
   if (!updated) throw new NotFound("Finding");
-  return mustFind(getDb(), actor, findingId);
+  const finding = await mustFind(getDb(), actor, findingId);
+  await publishRowEvent(actor.workspaceId, finding.incidentId, "finding", {
+    op: "upsert",
+    row: finding,
+  });
+  return finding;
 }
 
 /** Deletes the finding for good (hard delete, decided in step 2.2). People only. */
@@ -116,6 +139,10 @@ export async function deleteFinding(actor: Actor, input: unknown) {
     findingId,
   );
   if (!deleted) throw new NotFound("Finding");
+  await publishRowEvent(actor.workspaceId, deleted.incidentId, "finding", {
+    op: "delete",
+    id: deleted.id,
+  });
 }
 
 async function mustFind(db: Executor, actor: Actor, findingId: string) {

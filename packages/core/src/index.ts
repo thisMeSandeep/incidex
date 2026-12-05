@@ -36,6 +36,11 @@ export {
   ValidationFailed,
 } from "./errors";
 export {
+  closePublisher,
+  type RowEventSubscription,
+  subscribeRowEvents,
+} from "./events/service";
+export {
   addFinding,
   deleteFinding,
   listFindings,

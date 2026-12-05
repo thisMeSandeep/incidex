@@ -150,8 +150,9 @@ export async function deleteFinding(
     .where(
       and(eq(findings.workspaceId, workspaceId), eq(findings.id, findingId)),
     )
-    .returning({ id: findings.id });
-  return row?.id;
+    .returning({ id: findings.id, incidentId: findings.incidentId });
+  // The incident too: the delete is announced on its channel (step 4.5).
+  return row;
 }
 
 /** How many of the incident's findings this agent wrote. */

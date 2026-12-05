@@ -71,9 +71,18 @@ const realtimeSchema = z.object({
   REALTIME_TOKEN_SECRET: z.string().min(32),
 });
 
+/** Redis (step 4.5): pub/sub for live row updates. */
+const redisSchema = z.object({
+  // Local Docker Compose by default; production sets it (docker-compose.prod.yml).
+  REDIS_URL: optional(z.url()).transform(
+    (url) => url ?? "redis://127.0.0.1:6379",
+  ),
+});
+
 /** Only what the database needs, so core's tests run without auth or email secrets. */
 export const databaseEnv = reader(databaseSchema);
 export const realtimeEnv = reader(realtimeSchema);
+export const redisEnv = reader(redisSchema);
 export const authEnv = reader(authSchema);
 export const emailEnv = reader(emailSchema);
 const appEnv = reader(appSchema);

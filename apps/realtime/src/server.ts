@@ -4,6 +4,7 @@
 import { Hocuspocus } from "@hocuspocus/server";
 import { Authorization } from "./authorization";
 import { Persistence } from "./persistence";
+import { Relay } from "./relay";
 
 type ClientConnection = ReturnType<Hocuspocus["handleConnection"]>;
 
@@ -26,6 +27,8 @@ export interface RealtimeOptions {
 
 export interface Realtime {
   port: number;
+  /** Resolves when row events from Redis are relayed (step 4.5); waits while Redis is down. */
+  relaying: Promise<void>;
   /**
    * Stops accepting connections, closes the open ones and saves every document, waiting at
    * most `timeoutMs`. Returns the names of documents that could not be saved in time.
@@ -47,6 +50,8 @@ export function startRealtime({
     extensions: [authorization, new Persistence()],
   });
   authorization.watch(hocuspocus, accessCheckMs);
+  const relay = new Relay();
+  const relaying = relay.start(hocuspocus);
 
   const server = Bun.serve<SocketData>({
     port,
@@ -101,6 +106,7 @@ export function startRealtime({
     // No new connections. Open sockets stay until Hocuspocus closes them below.
     void server.stop();
     authorization.stop();
+    void relay.stop();
     const allUnloaded = new Promise<void>((resolve) => {
       hocuspocus.configuration.extensions.push({
         async afterUnloadDocument({ instance }) {
@@ -124,5 +130,5 @@ export function startRealtime({
     return [...hocuspocus.documents.keys()];
   }
 
-  return { port: server.port ?? port, stop };
+  return { port: server.port ?? port, relaying, stop };
 }
