@@ -767,6 +767,73 @@ describe("cursors", () => {
   });
 });
 
+describe("presence", () => {
+  /** The user ids in `observer`'s awareness, other than its own tab. */
+  const idsSeenBy = (observer: ReturnType<typeof open>) =>
+    [...(observer.provider.awareness?.getStates() ?? new Map())]
+      .filter(([clientId]) => clientId !== observer.doc.clientID)
+      .map(([, state]) => (state as { user?: { id: string } }).user?.id);
+
+  test("viewers count as here; closing a tab removes it from the others at once", async () => {
+    const { workspace, name, token } = await makeIncident();
+    const server = await start();
+    const ana = open(server.port, name, token);
+    await ana.synced();
+    const vic = await addMember(workspace, "Vic", "viewer");
+    const viewer = open(server.port, name, signedFor(vic.user, name));
+    await viewer.synced();
+    // What the editor does on load: announce who is here.
+    viewer.provider.setAwarenessField("user", { name: "Vic" });
+
+    await waitFor(() => idsSeenBy(ana).includes(vic.user.id));
+    const started = Date.now();
+    viewer.close();
+    await waitFor(() => !idsSeenBy(ana).includes(vic.user.id));
+    expect(Date.now() - started).toBeLessThan(2_000);
+  });
+
+  test("a member removed while here disappears from the others", async () => {
+    const { admin, workspace, name, token } = await makeIncident();
+    const server = await start();
+    const ana = open(server.port, name, token);
+    await ana.synced();
+    const rey = await addMember(workspace, "Rey", "responder");
+    const removed = open(server.port, name, signedFor(rey.user, name));
+    await removed.synced();
+    removed.provider.setAwarenessField("user", { name: "Rey" });
+    await waitFor(() => idsSeenBy(ana).includes(rey.user.id));
+
+    await removeMember(admin, { userId: rey.user.id });
+    // The access check (every second in tests) closes Rey's document.
+    await waitFor(() => !idsSeenBy(ana).includes(rey.user.id));
+  });
+
+  test("a tab that goes silent without closing (laptop lid) is gone within about 30 s", {
+    timeout: 50_000,
+  }, async () => {
+    const { workspace, name, token } = await makeIncident();
+    const server = await start();
+    const ana = open(server.port, name, token);
+    await ana.synced();
+    const bo = await addMember(workspace, "Bo", "responder");
+    const sleeper = open(server.port, name, signedFor(bo.user, name));
+    await sleeper.synced();
+    sleeper.provider.setAwarenessField("user", { name: "Bo" });
+    await waitFor(() => idsSeenBy(ana).includes(bo.user.id));
+
+    // Stop the 15-second renewal; the socket stays open, as with a suspended laptop.
+    clearInterval(
+      (sleeper.provider.awareness as unknown as { _checkInterval: number })
+        ._checkInterval,
+    );
+    const started = Date.now();
+    await waitFor(() => !idsSeenBy(ana).includes(bo.user.id), 40_000);
+    const seconds = (Date.now() - started) / 1000;
+    expect(seconds).toBeGreaterThan(14);
+    expect(seconds).toBeLessThan(35);
+  });
+});
+
 describe("starting", () => {
   test.each([
     [{ REALTIME_PORT: "abc" }, /REALTIME_PORT must be a port number/],

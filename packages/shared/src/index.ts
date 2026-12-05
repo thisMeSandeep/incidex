@@ -691,6 +691,87 @@ export function userColor(userId: string): string {
   return USER_COLORS[hash % USER_COLORS.length] as string;
 }
 
+// --- Presence (step 4.4) ----------------------------------------------------------------------
+// Who has this incident open now, from the awareness states of its notes document. Each tab
+// repeats its state every 15 s; a state not heard from for 30 s is dropped, so a closed laptop
+// leaves by itself. The `user` part is written by the realtime server (4.3), never trusted from
+// the browser.
+
+const awarenessUserSchema = z.object({
+  id: z.string().min(1),
+  name: z.string(),
+  color: z.string(),
+});
+
+export interface PresentPerson extends AwarenessUser {
+  /** How many of this person's tabs are open here. */
+  tabs: number;
+  /** The person looking at the list. */
+  you: boolean;
+}
+
+/** You first, then by name. */
+function byPresence(a: PresentPerson, b: PresentPerson): number {
+  if (a.you !== b.you) return a.you ? -1 : 1;
+  return a.name.localeCompare(b.name) || a.id.localeCompare(b.id);
+}
+
+/**
+ * The people behind a document's awareness states (Yjs client id → state), one entry per
+ * person however many tabs they have. States without a valid `user` are skipped.
+ */
+export function peopleHere(
+  states: Iterable<[number, unknown]>,
+  myUserId: string,
+): PresentPerson[] {
+  const people = new Map<string, PresentPerson>();
+  for (const [, state] of states) {
+    const parsed = awarenessUserSchema.safeParse(
+      (state as { user?: unknown } | null)?.user,
+    );
+    if (!parsed.success) continue;
+    const { id, name, color } = parsed.data;
+    const known = people.get(id);
+    if (known) {
+      known.tabs += 1;
+      continue;
+    }
+    people.set(id, {
+      id,
+      name: name.trim() || "Someone",
+      color,
+      tabs: 1,
+      you: id === myUserId,
+    });
+  }
+  return [...people.values()].sort(byPresence);
+}
+
+export interface ShownPerson extends PresentPerson {
+  /** When they stopped being here, if they did: still shown until the grace period ends. */
+  leftAt?: number;
+}
+
+/**
+ * The list to show: everyone here now, plus anyone who left less than `graceMs` ago. A reload
+ * leaves and comes back within a second; without this the list would flicker on every reload.
+ */
+export function keepRecentlyLeft(
+  shown: ShownPerson[],
+  here: PresentPerson[],
+  now: number,
+  graceMs: number,
+): ShownPerson[] {
+  const result: ShownPerson[] = [...here];
+  const present = new Set(here.map((person) => person.id));
+  for (const person of shown) {
+    if (present.has(person.id)) continue;
+    const leftAt = person.leftAt ?? now;
+    if (now - leftAt < graceMs) result.push({ ...person, leftAt });
+  }
+  return result.sort(byPresence);
+}
+
 /** What the web app is asked for before opening a document (step 4.2). */
 export const documentTokenSchema = z.object({
   incidentId: z.uuid("Not an incident id"),
