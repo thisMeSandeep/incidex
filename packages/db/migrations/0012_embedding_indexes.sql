@@ -1,0 +1,2 @@
+CREATE INDEX "incidents_embedding_idx" ON "incidents" USING hnsw ("embedding" vector_cosine_ops);--> statement-breakpoint
+CREATE INDEX "solutions_embedding_idx" ON "solutions" USING hnsw ("embedding" vector_cosine_ops);

@@ -1,6 +1,6 @@
 // The schema: phase 1, agents and authors (step 2.1), timeline events and findings (2.2),
 // agent tokens (3.2), idempotency keys (3.3), shared documents (4.1), solutions (5.1), their
-// keyword search (5.2) and embeddings on solutions and incidents (5.3).
+// keyword search (5.2), embeddings on solutions and incidents (5.3) and their HNSW indexes (5.4).
 // Every table, column and index here is explained in docs/06-data-model.md.
 import { randomUUIDv7 } from "node:crypto";
 import {
@@ -454,6 +454,11 @@ export const incidents = pgTable(
     }).onDelete("set null"),
     ...authorConstraints("incidents", t),
     embeddingCheck("incidents", t),
+    // Search by meaning (step 5.4): nearest embeddings by cosine distance, approximately.
+    index("incidents_embedding_idx").using(
+      "hnsw",
+      t.embedding.op("vector_cosine_ops"),
+    ),
     check(
       "incidents_title_check",
       sql`char_length(${t.title}) BETWEEN 1 AND 200`,
@@ -653,6 +658,10 @@ export const solutions = pgTable(
     check("solutions_tags_check", sql`cardinality(${t.tags}) <= 10`),
     check("solutions_usage_count_check", sql`${t.usageCount} >= 0`),
     embeddingCheck("solutions", t),
+    index("solutions_embedding_idx").using(
+      "hnsw",
+      t.embedding.op("vector_cosine_ops"),
+    ),
     // The list page, newest first: ids are UUID v7, so id order is creation order.
     index("solutions_list_idx").on(t.workspaceId, t.id.desc().nullsFirst()),
     // An incident's solutions, and the SET NULL when an incident is deleted.

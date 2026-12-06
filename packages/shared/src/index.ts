@@ -774,6 +774,30 @@ export const searchSolutionsSchema = z.object({
 
 export type SearchSolutionsInput = z.input<typeof searchSolutionsSchema>;
 
+/**
+ * Incidents like one (step 5.4): by an incident's id (its meaning), or by words describing a
+ * problem (keywords and meaning). Exactly one of the two.
+ */
+export const searchSimilarIncidentsSchema = z
+  .object({
+    incidentId: z.uuid("incidentId must be an incident id (a UUID)").optional(),
+    q: searchSolutionsSchema.shape.q.optional(),
+    limit: z.coerce
+      .number()
+      .int()
+      .min(1)
+      .max(20, "limit must be at most 20")
+      .default(5),
+  })
+  .refine((v) => (v.incidentId === undefined) !== (v.q === undefined), {
+    path: ["incidentId"],
+    message:
+      "Give incidentId (incidents like that one) or q (words describing the problem), not both.",
+  });
+export type SearchSimilarIncidentsInput = z.input<
+  typeof searchSimilarIncidentsSchema
+>;
+
 // --- Shared documents (step 4.1) ----------------------------------------------------------
 // Free text edited together (Yjs, through apps/realtime). The name is what a browser asks
 // the realtime server for, and it says where the document is stored: with the workspace in

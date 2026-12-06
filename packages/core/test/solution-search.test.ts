@@ -1,17 +1,25 @@
 // Keyword search over solutions (step 5.2, learning/fts/learn.md): what matches, in which order,
 // what is refused, and that the GIN index is what finds the matches. Real Postgres.
+
+import { solutions } from "@incidex/db";
 import { sql } from "drizzle-orm";
 import { describe, expect, it } from "vitest";
+import type { Actor } from "../src/actor";
 import { getDb } from "../src/db";
+import { fusedSearchQuery } from "../src/embeddings/data";
 import { ValidationFailed } from "../src/errors";
-import * as solutionsData from "../src/solutions/data";
 import { keywordText } from "../src/solutions/keywords";
 import {
   deleteSolution,
   recordSolution,
-  searchSolutions,
+  searchSolutions as search,
   updateSolution,
 } from "../src/solutions/service";
+
+/** The results alone. Embeddings are off in tests unless one sets a model (5.4's tests do). */
+const searchSolutions = async (actor: Actor, input: unknown) =>
+  (await search(actor, input)).items;
+
 import { addMember, makeAgent, makeUser, makeWorkspace } from "./helpers";
 
 async function setup() {
@@ -154,12 +162,14 @@ describe("the order", () => {
     );
   });
 
-  it("returns the whole solution with its rank", async () => {
+  it("returns the whole solution, and how it matched", async () => {
     const { viewer, record } = await setup();
     const saved = await record({ title: "Disk full", tags: ["disk"] });
-    const [hit] = await searchSolutions(viewer, { q: "disk" });
-    expect(hit).toMatchObject({ ...saved, rank: expect.any(Number) });
-    expect(hit?.rank).toBeGreaterThan(0);
+    const result = await search(viewer, { q: "disk" });
+    expect(result.byMeaning).toBe("off");
+    expect(result.items).toEqual([
+      { ...saved, match: { by: "keywords", similarity: null } },
+    ]);
   });
 });
 
@@ -258,12 +268,9 @@ describe("the index", () => {
       FROM generate_series(1, 20000) AS i`);
     await getDb().execute(sql`ANALYZE solutions`);
 
-    const query = solutionsData
-      .searchSolutions(getDb(), workspace.id, "zookeeper", 10)
-      .toSQL();
-    const { rows } = await getDb().$client.query(
-      `EXPLAIN (ANALYZE, FORMAT JSON) ${query.sql}`,
-      query.params,
+    // The query a search runs (step 5.4's fused query), with keywords only.
+    const { rows } = await getDb().execute(
+      sql`EXPLAIN (ANALYZE, FORMAT JSON) ${fusedSearchQuery(solutions, workspace.id, { text: "zookeeper", maxDistance: 0.6, limit: 10 })}`,
     );
     // Every node of the plan, with the table it reads and the index it uses.
     type Node = {
@@ -277,7 +284,7 @@ describe("the index", () => {
       nodes.push(node);
       for (const child of node.Plans ?? []) walk(child);
     };
-    walk(rows[0]["QUERY PLAN"][0].Plan);
+    walk((rows[0] as { "QUERY PLAN": [{ Plan: Node }] })["QUERY PLAN"][0].Plan);
     expect(nodes).toContainEqual(
       expect.objectContaining({
         "Node Type": "Bitmap Index Scan",

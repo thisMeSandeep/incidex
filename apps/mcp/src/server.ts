@@ -12,7 +12,7 @@ import { registerTimelineEventTools } from "./tools/timeline-events";
 const INSTRUCTIONS = `Incidex records incidents: what happened, what was found, and what is left to do. People and agents work on the same incidents.
 
 Keep the incident up to date while you work, not afterwards, so that anyone who opens it knows what you know now:
-1. Once you have seen the problem yourself (run what fails), look through the open incidents with list_incidents, without q. If nobody has reported it, call create_incident before you look for the cause. Call search_solutions with the error's distinctive words: it may have been fixed before.
+1. Once you have seen the problem yourself (run what fails), look through the open incidents with list_incidents, without q. If nobody has reported it, call create_incident before you look for the cause. Call search_solutions with the error and what fails: it may have been fixed before. search_similar_incidents shows earlier incidents like it and how they were fixed.
 2. While you investigate, add each thing when you learn it: add_timeline_event for what you saw or did, add_finding for a possible cause, also when it turns out wrong.
 3. When evidence shows the cause, add it with add_finding (root_cause) and call update_status.
 4. Once the fix is verified, call record_solution, so that whoever meets this problem next finds it.

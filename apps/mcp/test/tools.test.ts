@@ -15,9 +15,12 @@ import {
 } from "@incidex/core";
 import {
   addMember,
+  conceptEmbedder,
+  embedRow,
   makeAgent,
   makeUser,
   makeWorkspace,
+  setQueryEmbedderForTests,
 } from "@incidex/core/testing";
 import { Client, InMemoryTransport } from "@modelcontextprotocol/client";
 import { afterEach, beforeAll, describe, expect, test, vi } from "vitest";
@@ -46,7 +49,10 @@ beforeAll(async () => {
   writer = () => authenticateAgentToken(token);
 });
 
-afterEach(() => vi.restoreAllMocks());
+afterEach(() => {
+  vi.restoreAllMocks();
+  setQueryEmbedderForTests(null);
+});
 
 async function connect(
   getCaller: GetCaller = async () => ({ actor: agent, tokenId: readTokenId }),
@@ -80,7 +86,12 @@ async function callJson(name: string, args?: Record<string, unknown>) {
   return JSON.parse(text);
 }
 
-const READS = ["list_incidents", "get_incident", "search_solutions"];
+const READS = [
+  "list_incidents",
+  "get_incident",
+  "search_solutions",
+  "search_similar_incidents",
+];
 const WRITES = [
   "create_incident",
   "update_status",
@@ -91,7 +102,7 @@ const WRITES = [
 ];
 
 describe("what the server offers", () => {
-  test("nine tools, with every argument described, and no way to delete", async () => {
+  test("ten tools, with every argument described, and no way to delete", async () => {
     const { tools } = await (await connect()).listTools();
     expect(tools.map((t) => t.name).sort()).toEqual(
       [...READS, ...WRITES].sort(),
@@ -578,7 +589,41 @@ describe("search_solutions", () => {
     // Long text is cut, with a pointer to the rest.
     expect(items[0].symptoms.length).toBeLessThan(1_100);
     expect(items[0].symptoms).toMatch(/cut; read the solution:\/\/ address/);
-    expect(items[0].rank).toBeGreaterThan(items[1].rank);
+    expect(items[0]).toMatchObject({ matchedBy: "keywords", similarity: null });
+  });
+
+  test("finds by meaning, says how each matched, and says when meaning was not used", async () => {
+    const model = conceptEmbedder();
+    setQueryEmbedderForTests(model);
+    const saved = await recordSolution(responder, {
+      title: "Postgres pool exhausted",
+      symptoms: "slots reserved",
+      fix: "DB_POOL_SIZE=50",
+    });
+    await embedRow(
+      { kind: "solution", workspaceId: workspace.id, id: saved.id },
+      model,
+    );
+    const found = await callJson("search_solutions", {
+      q: "database connections",
+    });
+    expect(found.note).toBeUndefined();
+    expect(found.items).toEqual([
+      expect.objectContaining({
+        id: saved.id,
+        matchedBy: "meaning",
+        similarity: expect.any(Number),
+      }),
+    ]);
+
+    setQueryEmbedderForTests(null);
+    const keywordsOnly = await callJson("search_solutions", {
+      q: "database connections",
+    });
+    expect(keywordsOnly.items).toEqual([]);
+    expect(keywordsOnly.note).toMatch(
+      /^Search by meaning is not set up on this server: these are keyword matches only/,
+    );
   });
 
   test("nothing found says what to try; words too common are an error that says why", async () => {
@@ -587,7 +632,7 @@ describe("search_solutions", () => {
     });
     expect(none).toMatchObject({
       items: [],
-      note: expect.stringMatching(/fewer or other words/),
+      note: expect.stringMatching(/matches these words or their meaning/),
     });
     const common = await call("search_solutions", { q: "the of and" });
     expect(common.isError).toBe(true);
@@ -611,6 +656,61 @@ describe("search_solutions", () => {
     });
     expect(isError).toBe(true);
     expect(text).toMatch(/limit must be at most 20/);
+  });
+});
+
+describe("search_similar_incidents", () => {
+  test("incidents like one, with the solutions recorded on them", async () => {
+    const model = conceptEmbedder();
+    setQueryEmbedderForTests(model);
+    const incident = async (title: string) => {
+      const saved = await createIncident(responder, {
+        title,
+        severity: "SEV2",
+      });
+      await embedRow(
+        { kind: "incident", workspaceId: workspace.id, id: saved.id },
+        model,
+      );
+      return saved;
+    };
+    const current = await incident("Postgres connections exhausted");
+    const earlier = await incident("Database pool saturated");
+    const fix = await recordSolution(responder, {
+      incidentId: earlier.id,
+      title: "Raised the pool",
+      symptoms: "slots",
+      fix: "DB_POOL_SIZE=50",
+    });
+    const { items, note } = await callJson("search_similar_incidents", {
+      incidentId: current.id,
+    });
+    expect(note).toBeUndefined();
+    expect(items[0]).toMatchObject({
+      id: earlier.id,
+      matchedBy: "meaning",
+      solutions: [{ id: fix.id, title: "Raised the pool" }],
+    });
+    expect(items.map((i: { id: string }) => i.id)).not.toContain(current.id);
+  });
+
+  test("without meaning, by incident: says to search with q; both or neither: an error", async () => {
+    const current = await createIncident(responder, {
+      title: "Checkout slow",
+      severity: "SEV3",
+    });
+    expect(
+      await callJson("search_similar_incidents", { incidentId: current.id }),
+    ).toEqual({
+      items: [],
+      note: expect.stringMatching(/search with q instead/),
+    });
+    const both = await call("search_similar_incidents", {
+      incidentId: current.id,
+      q: "slow",
+    });
+    expect(both.isError).toBe(true);
+    expect(both.text).toMatch(/incidentId .* or q/);
   });
 });
 

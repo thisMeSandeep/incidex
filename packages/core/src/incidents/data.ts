@@ -255,3 +255,26 @@ export async function incidentExists(
     );
   return Boolean(row);
 }
+
+/** Incidents by id, briefly, in no particular order (similar incidents, step 5.4). */
+export function findIncidentSummaries(
+  db: Executor,
+  workspaceId: string,
+  ids: string[],
+) {
+  if (ids.length === 0) return Promise.resolve([]);
+  return db
+    .select({
+      id: incidents.id,
+      title: incidents.title,
+      description: incidents.description,
+      severity: incidents.severity,
+      status: incidents.status,
+      startedAt: incidents.startedAt,
+      resolvedAt: incidents.resolvedAt,
+    })
+    .from(incidents)
+    .where(
+      and(eq(incidents.workspaceId, workspaceId), inArray(incidents.id, ids)),
+    );
+}

@@ -5,9 +5,13 @@ import { testDatabaseUrl, truncateAll } from "@incidex/db/testing";
 import { and, eq, sql } from "drizzle-orm";
 import { getDb } from "../src/db";
 import { signDocumentToken } from "../src/documents/token";
+import { setQueryEmbedderForTests } from "../src/embeddings/query";
 import { emptyEmbeddingQueue } from "../src/embeddings/service";
 
 export { migrateTestDb, testDatabaseUrl } from "@incidex/db/testing";
+export { setQueryEmbedderForTests } from "../src/embeddings/query";
+export { embedRow } from "../src/embeddings/service";
+export { conceptEmbedder } from "./concept-embedder";
 export {
   addMember,
   deleteAgent,
@@ -30,9 +34,15 @@ export function setTestRealtimeSecret(): void {
   process.env.REALTIME_TOKEN_SECRET = TEST_REALTIME_TOKEN_SECRET;
 }
 
-/** Points this process at the *_test database. Call before the first query. */
+/**
+ * Points this process at the *_test database. Call before the first query. Also keeps it
+ * from calling OpenRouter with a key from the developer's .env (step 5.4): searches run on
+ * keywords alone unless a test sets a model with setQueryEmbedderForTests.
+ */
 export function pointAtTestDatabase(): void {
   process.env.DATABASE_URL = testDatabaseUrl();
+  process.env.OPENROUTER_API_KEY = "";
+  setQueryEmbedderForTests(null);
 }
 
 /**

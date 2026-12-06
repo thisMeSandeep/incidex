@@ -1,4 +1,5 @@
 import type { Executor } from "@incidex/db";
+import { solutions } from "@incidex/db";
 import {
   incidentIdSchema,
   listSolutionsSchema,
@@ -17,6 +18,8 @@ import {
 } from "../actor";
 import { assertRoom } from "../agent-limits";
 import { getDb } from "../db";
+import { embedQuery } from "../embeddings/query";
+import { hybridSearch, inHitOrder } from "../embeddings/search";
 import { queueEmbedding } from "../embeddings/service";
 import { NotFound, ValidationFailed } from "../errors";
 import { publishRowEvent } from "../events/service";
@@ -122,23 +125,43 @@ export async function listSolutions(actor: Actor, input: unknown = {}) {
   };
 }
 
+const TOO_COMMON =
+  "These words are too common to search for (like the, of, and). Search for distinctive words: the error message, the service, the setting.";
+
 /**
- * Keyword search (step 5.2): the workspace's solutions that contain every word, best match
- * first, at most `limit`. Readers may search, like they may read. Words too common to search for
- * are a ValidationFailed, so "nothing found" always means nothing matched.
+ * Search (steps 5.2 and 5.4): the workspace's solutions that contain every word, and those
+ * closest in meaning, merged by reciprocal rank fusion, best first, at most `limit`. Each says
+ * how it matched. Readers may search, like they may read. Without embeddings (no key, or
+ * OpenRouter down) it is keywords alone, and `byMeaning` says why.
  */
 export async function searchSolutions(actor: Actor, input: unknown) {
   assertCan(actor, "incidents.read");
   const { q, limit } = parse(searchSolutionsSchema, input);
   const text = keywordText(q);
   const db = getDb();
-  if (await solutionsData.isEmptyKeywordQuery(db, text)) {
-    throw new ValidationFailed({
-      q: "These words are too common to search for (like the, of, and). Search for distinctive words: the error message, the service, the setting.",
-    });
+  const wordsUsable = !(await solutionsData.isEmptyKeywordQuery(db, text));
+  // "It is down" has no searchable word, but it has a meaning.
+  const meaning = await embedQuery(q);
+  if (!wordsUsable && meaning.status !== "used") {
+    throw new ValidationFailed({ q: TOO_COMMON });
   }
-  return solutionsData.searchSolutions(db, actor.workspaceId, text, limit);
+  const hits = await hybridSearch(solutions, actor.workspaceId, {
+    text: wordsUsable ? text : undefined,
+    meaning,
+    limit,
+  });
+  const rows = await solutionsData.findSolutionsByIds(
+    db,
+    actor.workspaceId,
+    hits.map((hit) => hit.id),
+  );
+  return { items: inHitOrder(hits, rows), byMeaning: meaning.status };
 }
+
+/** One search result: a solution, and how it matched. */
+export type SolutionHit = Awaited<
+  ReturnType<typeof searchSolutions>
+>["items"][number];
 
 /** An incident's solutions, oldest first. An unknown incident is NotFound, not []. */
 export async function listIncidentSolutions(actor: Actor, input: unknown) {

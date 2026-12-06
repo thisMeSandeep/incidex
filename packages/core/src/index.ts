@@ -31,6 +31,7 @@ export {
   readTokenFor,
   storeDocument,
 } from "./documents/service";
+export type { Match, MeaningStatus } from "./embeddings/search";
 export {
   type EmbeddingWorker,
   startEmbeddingWorker,
@@ -61,6 +62,7 @@ export {
   createIncident,
   getIncident,
   listIncidents,
+  searchSimilarIncidents,
   updateIncident,
 } from "./incidents/service";
 export {
@@ -91,6 +93,7 @@ export {
   listSolutions,
   recordSolution,
   type Solution,
+  type SolutionHit,
   searchSolutions,
   updateSolution,
 } from "./solutions/service";

@@ -1,7 +1,7 @@
 // Solution queries (CLAUDE.md rule 8): SQL only, no actor, no permission checks. Every
 // function filters by workspace_id.
 import { type Executor, incidents, solutions } from "@incidex/db";
-import { and, asc, desc, eq, lt, type SQL, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, lt, type SQL, sql } from "drizzle-orm";
 import type { AuthorColumns, EditorColumns } from "../actor";
 import {
   authorFields,
@@ -168,28 +168,39 @@ export async function isEmptyKeywordQuery(db: Executor, text: string) {
   return rows[0]?.empty ?? true;
 }
 
-/**
- * The workspace's solutions that contain every word, best first (learning/fts/learn.md §5): the
- * GIN index finds the matches, ts_rank orders only those. Normalization 1 divides by the log of
- * the length, so a long pasted log does not outrank a short exact match. Ties: newest first.
- */
-export function searchSolutions(
+/** Solutions by id, in no particular order (a search orders them). */
+export function findSolutionsByIds(
   db: Executor,
   workspaceId: string,
-  text: string,
-  limit: number,
+  ids: string[],
 ) {
-  const query = keywords(text);
-  const rank = sql<number>`ts_rank(${solutions.search}, ${query}, 1)`;
-  return selectSolutionsWith(db, { rank: rank.as("rank") })
+  if (ids.length === 0) return Promise.resolve([]);
+  return selectSolutions(db).where(
+    and(eq(solutions.workspaceId, workspaceId), inArray(solutions.id, ids)),
+  );
+}
+
+/** The titles of the solutions recorded on these incidents (similar incidents show them). */
+export function solutionTitlesForIncidents(
+  db: Executor,
+  workspaceId: string,
+  incidentIds: string[],
+) {
+  if (incidentIds.length === 0) return Promise.resolve([]);
+  return db
+    .select({
+      id: solutions.id,
+      title: solutions.title,
+      incidentId: solutions.incidentId,
+    })
+    .from(solutions)
     .where(
       and(
         eq(solutions.workspaceId, workspaceId),
-        sql`${solutions.search} @@ ${query}`,
+        inArray(solutions.incidentId, incidentIds),
       ),
     )
-    .orderBy(desc(rank), desc(solutions.id))
-    .limit(limit);
+    .orderBy(asc(solutions.id));
 }
 
 /** One incident's solutions in the order they were recorded (index: workspace, incident). */

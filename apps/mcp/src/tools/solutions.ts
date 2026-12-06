@@ -1,4 +1,9 @@
-import { recordSolution, type Solution, searchSolutions } from "@incidex/core";
+import {
+  type MeaningStatus,
+  recordSolution,
+  type SolutionHit,
+  searchSolutions,
+} from "@incidex/core";
 import {
   recordSolutionSchema,
   SOLUTION_TAG_MAX,
@@ -45,7 +50,7 @@ const recordInput = z.strictObject({
 
 const searchInput = z.strictObject({
   q: searchSolutionsSchema.shape.q.describe(
-    'A few distinctive words from the problem: the error code or message, the service, the setting, like ECONNREFUSED postgres or "connection slots are reserved". Every word must appear in a solution, so fewer words find more. "Quotes" for an exact phrase, -word to leave one out.',
+    'The problem, in a few words or a sentence: the error code or message, the service, the setting, what users see, like ECONNREFUSED postgres or "checkout fails because the database ran out of connections". Matched by keywords (every word must appear; "quotes" for a phrase, -word to leave one out) and by meaning (other wording that says the same).',
   ),
   limit: z
     .int("limit must be a whole number")
@@ -63,7 +68,7 @@ const cut = (text: string) =>
     : text;
 
 /** One result as the agent reads it. */
-function brief(solution: Solution & { rank: number }) {
+function brief(solution: SolutionHit) {
   return {
     id: solution.id,
     address: `solution://${solution.id}`,
@@ -79,13 +84,22 @@ function brief(solution: Solution & { rank: number }) {
     recordedBy: solution.createdByName,
     recordedByType: solution.createdByType,
     recordedAt: solution.createdAt,
-    // Only for ordering these results; it means nothing on its own.
-    rank: Math.round(solution.rank * 1000) / 1000,
+    // keywords, meaning or both; similarity 0 to 1 when matched by meaning.
+    matchedBy: solution.match.by,
+    similarity: solution.match.similarity,
   };
 }
 
+/** What the agent should know about how this search was made, when it was not the full one. */
+export function meaningNote(status: MeaningStatus): string | undefined {
+  if (status === "used") return undefined;
+  return status === "off"
+    ? "Search by meaning is not set up on this server: these are keyword matches only, and every word must appear."
+    : "Search by meaning is unavailable right now: these are keyword matches only, and every word must appear. Try again later, or with fewer words.";
+}
+
 const NONE =
-  "No solution contains all of these words. Try fewer or other words (the error code, the service name), or this is new: investigate it and record_solution once it is fixed.";
+  "No solution matches these words or their meaning. Try other words (the error code, the service name), or this is new: investigate it and record_solution once it is fixed.";
 
 export function registerSolutionTools(
   server: McpServer,
@@ -98,14 +112,19 @@ export function registerSolutionTools(
       name: "search_solutions",
       title: "Search solutions",
       description:
-        "Look for fixes recorded earlier, by people or agents, before you start debugging: someone may have solved this already. Searches titles, tags, symptoms, root causes and fixes by keywords (not by meaning yet). Returns JSON: items, best match first, each with its symptoms, root cause, fix, the commit or pull request, and the incident it came from. Check that a fix fits your case before applying it; read solution://<id> for the full text.",
+        "Look for fixes recorded earlier, by people or agents, before you start debugging: someone may have solved this already. Searches titles, tags, symptoms, root causes and fixes by keywords and by meaning, so other wording of the same problem is found too. Returns JSON: items, best match first, each with its symptoms, root cause, fix, the commit or pull request, the incident it came from, and how it matched (matchedBy, similarity). A match by meaning alone is a lead, not proof: check that the fix fits your case before applying it; read solution://<id> for the full text.",
       input: searchInput,
     },
     async (actor, input) => {
-      const rows = await searchSolutions(actor, input);
-      return rows.length > 0
-        ? { items: rows.map(brief) }
-        : { items: [], note: NONE };
+      const { items, byMeaning } = await searchSolutions(actor, input);
+      const notes = [
+        meaningNote(byMeaning),
+        items.length === 0 ? NONE : undefined,
+      ].filter(Boolean);
+      return {
+        items: items.map(brief),
+        ...(notes.length > 0 && { note: notes.join(" ") }),
+      };
     },
   );
 

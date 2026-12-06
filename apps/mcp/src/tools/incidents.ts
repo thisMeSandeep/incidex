@@ -6,6 +6,7 @@ import {
   listFindings,
   listIncidents,
   listTimelineEvents,
+  searchSimilarIncidents,
   updateIncident,
 } from "@incidex/core";
 import {
@@ -13,6 +14,7 @@ import {
   incidentPartSchema,
   incidentStatusSchema,
   listIncidentsSchema,
+  searchSolutionsSchema,
 } from "@incidex/shared";
 import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
@@ -20,6 +22,28 @@ import type { McpContext } from "../admit";
 import { idempotencyKey, incidentId, instant } from "./common";
 import { defineReadTool, defineWriteTool } from "./define";
 import { incidentPart } from "./incident-parts";
+import { meaningNote } from "./solutions";
+
+// An object, not the shared schema's refine: the advertised JSON schema stays plain; core
+// checks that exactly one of incidentId and q is given, and says so.
+const similarInput = z.strictObject({
+  incidentId: incidentId
+    .optional()
+    .describe(
+      "Find incidents like this one (a UUID, from list_incidents or create_incident). Give this or q.",
+    ),
+  q: searchSolutionsSchema.shape.q
+    .optional()
+    .describe(
+      "Or describe the problem in a few words or a sentence (the error, the service, what users see). Give this or incidentId.",
+    ),
+  limit: z
+    .int("limit must be a whole number")
+    .min(1, "limit must be at least 1")
+    .max(20, "limit must be at most 20")
+    .default(5)
+    .describe("How many incidents to return, best first (1 to 20, default 5)."),
+});
 
 // Strict: a misspelled argument is refused rather than ignored, because ignoring a filter
 // returns a full list that looks filtered.
@@ -102,6 +126,38 @@ export function registerIncidentTools(
       input: listInput,
     },
     listIncidents,
+  );
+
+  defineReadTool(
+    server,
+    context,
+    {
+      name: "search_similar_incidents",
+      title: "Search similar incidents",
+      description:
+        "Find past or open incidents like this one: the same problem may have happened before, and how it ended tells you where to look. By incidentId (closest in meaning) or by q (keywords and meaning). Returns JSON: items, best first, each with title, description, severity, status, times, how it matched (matchedBy, similarity 0 to 1), and the solutions recorded on it (read them with solution://<id>). Similar is not the same: check before you rely on it.",
+      input: similarInput,
+    },
+    async (actor, input) => {
+      const { items, byMeaning } = await searchSimilarIncidents(actor, input);
+      const notes = [
+        input.incidentId && byMeaning !== "used"
+          ? "Incidents like this one are found by meaning, which is not available right now: search with q instead, using the error's words."
+          : meaningNote(byMeaning),
+        items.length === 0 && byMeaning === "used"
+          ? "No similar incident found."
+          : undefined,
+      ].filter(Boolean);
+      return {
+        items: items.map(({ match, ...incident }) => ({
+          ...incident,
+          description: incident.description.slice(0, 1_000),
+          matchedBy: match.by,
+          similarity: match.similarity,
+        })),
+        ...(notes.length > 0 && { note: notes.join(" ") }),
+      };
+    },
   );
 
   defineReadTool(

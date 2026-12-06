@@ -1,6 +1,8 @@
 import {
   can,
   listSolutions,
+  type Match,
+  type MeaningStatus,
   type Solution,
   searchSolutions,
   ValidationFailed,
@@ -44,15 +46,16 @@ async function Solutions({
 
   // With words: the best keyword matches (step 5.2), no pages. Without: newest first, paged.
   // Both come from the URL, which anyone can edit: a bad value is a message, not a crash.
-  let items: (Solution & { rank?: number })[] = [];
+  let items: (Solution & { match?: Match })[] = [];
+  let byMeaning: MeaningStatus | undefined;
   let nextCursor: string | undefined;
   let error: string | undefined;
   try {
     if (q) {
-      items = await searchSolutions(actor, {
+      ({ items, byMeaning } = await searchSolutions(actor, {
         q,
         limit: SOLUTION_SEARCH_LIMIT_MAX,
-      });
+      }));
     } else {
       ({ items, nextCursor } = await listSolutions(actor, { cursor }));
     }
@@ -77,7 +80,7 @@ async function Solutions({
         <input
           name="q"
           type="search"
-          placeholder='Words from the error, like ECONNREFUSED or "slots are reserved"'
+          placeholder='The error or the problem, like ECONNREFUSED or "database ran out of connections"'
           defaultValue={q}
           aria-label="Search solutions"
           className={`${inputClass} min-w-64 flex-1`}
@@ -92,6 +95,14 @@ async function Solutions({
         )}
       </Form>
 
+      {q && byMeaning && byMeaning !== "used" && (
+        <p className="text-sm text-amber-700 dark:text-amber-400">
+          {byMeaning === "off"
+            ? "Search by meaning is not set up (no OpenRouter key): matching words only, and every word must appear."
+            : "Search by meaning is unavailable right now: matching words only, and every word must appear."}
+        </p>
+      )}
+
       {error ? (
         <p role="alert" className="text-sm text-red-600">
           {error}{" "}
@@ -102,7 +113,7 @@ async function Solutions({
       ) : items.length === 0 ? (
         <p className="text-sm text-zinc-500">
           {q
-            ? "No solution contains all of these words. Try fewer or other words."
+            ? "No solution matches these words or their meaning. Try other words."
             : cursor
               ? "No more solutions."
               : "No solutions yet."}
@@ -113,7 +124,7 @@ async function Solutions({
             <p className="text-sm text-zinc-500">
               {items.length === SOLUTION_SEARCH_LIMIT_MAX
                 ? `The best ${items.length} matches. Add a word to narrow them down.`
-                : `${items.length} ${items.length === 1 ? "solution contains" : "solutions contain"} every word, best match first.`}
+                : `${items.length} ${items.length === 1 ? "match" : "matches"}, best first.`}
             </p>
           )}
           <ul className="divide-y divide-zinc-200 rounded-md border border-zinc-200 dark:divide-zinc-800 dark:border-zinc-800">
@@ -126,6 +137,13 @@ async function Solutions({
                   <span className="font-medium break-words">
                     {solution.title}
                   </span>
+                  {solution.match && (
+                    <span className="text-xs text-zinc-500">
+                      {solution.match.by === "keywords"
+                        ? "Matches your words"
+                        : `${solution.match.by === "both" ? "Matches your words and meaning" : "Similar in meaning"} (${Math.round((solution.match.similarity ?? 0) * 100)}%)`}
+                    </span>
+                  )}
                   {q && (
                     // What was done, so a result can be judged without opening it.
                     <span className="line-clamp-2 text-sm break-words">

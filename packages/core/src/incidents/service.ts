@@ -1,18 +1,24 @@
 import type { Executor } from "@incidex/db";
+import { incidents } from "@incidex/db";
 import {
   createIncidentSchema,
   incidentIdSchema,
   listIncidentsSchema,
+  searchSimilarIncidentsSchema,
   updateIncidentSchema,
 } from "@incidex/shared";
 import { type Actor, assertCan, authorColumns } from "../actor";
 import { getDb } from "../db";
-import { queueEmbedding } from "../embeddings/service";
-import { NotFound } from "../errors";
+import * as embeddingsData from "../embeddings/data";
+import { embedQuery, type QueryVector, queryModel } from "../embeddings/query";
+import { hybridSearch, inHitOrder } from "../embeddings/search";
+import { incidentText, queueEmbedding } from "../embeddings/service";
+import { NotFound, ValidationFailed } from "../errors";
 import { publishRowEvent } from "../events/service";
-
 import { type Idempotency, once } from "../idempotency/service";
 import { lockAssignee } from "../members/service";
+import * as solutionsData from "../solutions/data";
+import { keywordText } from "../solutions/keywords";
 import * as timelineData from "../timeline-events/data";
 import { parse } from "../validate";
 import { decodeCursor, encodeCursor } from "./cursor";
@@ -204,4 +210,70 @@ async function mustFind(db: Executor, actor: Actor, incidentId: string) {
   );
   if (!incident) throw new NotFound("Incident");
   return incident;
+}
+
+/**
+ * Incidents like one (step 5.4): with `incidentId`, the workspace's incidents closest to it in
+ * meaning (itself left out); with `q`, those matching the words or their meaning, like a
+ * solution search. Each comes with how it matched and the solutions recorded on it, which is
+ * what someone looking at a similar incident wants: how it was fixed.
+ */
+export async function searchSimilarIncidents(actor: Actor, input: unknown) {
+  assertCan(actor, "incidents.read");
+  const { incidentId, q, limit } = parse(searchSimilarIncidentsSchema, input);
+  const db = getDb();
+  let text: string | undefined;
+  let meaning: QueryVector;
+  if (incidentId) {
+    const source = await embeddingsData.findIncidentForSimilarity(
+      db,
+      actor.workspaceId,
+      incidentId,
+    );
+    if (!source) throw new NotFound("Incident");
+    // Its stored embedding when the search model made it; otherwise (just saved, or another
+    // model) its text is embedded now.
+    meaning =
+      source.embedding && source.embeddingModel === queryModel()
+        ? {
+            status: "used",
+            vector: source.embedding,
+            model: source.embeddingModel,
+          }
+        : await embedQuery(incidentText(source));
+    // By meaning only: as keywords, a whole description would need every word to match.
+    if (meaning.status !== "used") {
+      return { items: [], byMeaning: meaning.status };
+    }
+  } else {
+    const query = q ?? "";
+    const words = keywordText(query);
+    const wordsUsable = !(await solutionsData.isEmptyKeywordQuery(db, words));
+    meaning = await embedQuery(query);
+    if (!wordsUsable && meaning.status !== "used") {
+      throw new ValidationFailed({
+        q: "These words are too common to search for (like the, of, and). Describe the problem: the error, the service, what users see.",
+      });
+    }
+    text = wordsUsable ? words : undefined;
+  }
+
+  const hits = await hybridSearch(incidents, actor.workspaceId, {
+    text,
+    meaning,
+    excludeId: incidentId,
+    limit,
+  });
+  const ids = hits.map((hit) => hit.id);
+  const [rows, fixes] = await Promise.all([
+    incidentsData.findIncidentSummaries(db, actor.workspaceId, ids),
+    solutionsData.solutionTitlesForIncidents(db, actor.workspaceId, ids),
+  ]);
+  const items = inHitOrder(hits, rows).map((incident) => ({
+    ...incident,
+    solutions: fixes
+      .filter((fix) => fix.incidentId === incident.id)
+      .map(({ id, title }) => ({ id, title })),
+  }));
+  return { items, byMeaning: meaning.status };
 }

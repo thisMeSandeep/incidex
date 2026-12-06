@@ -85,6 +85,13 @@
       "when": 1796566935255,
       "tag": "0011_embeddings",
       "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1796568964655,
+      "tag": "0012_embedding_indexes",
+      "breakpoints": true
     }
   ]
 }

@@ -51,6 +51,11 @@ services:
       DATABASE_URL: postgres://incidex:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@postgres:5432/incidex
       # Required: without it every agent would get 403 while the health check stays green.
       MCP_PUBLIC_HOST: ${MCP_PUBLIC_HOST:?set MCP_PUBLIC_HOST in .env}
+      # Search by meaning (step 5.4): search_solutions and search_similar_incidents embed the
+      # query. Optional: without a key they search by keywords alone and say so. The model must
+      # be the one the embeddings worker uses, or stored embeddings are never compared.
+      OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
+      EMBEDDING_MODEL: ${EMBEDDING_MODEL:-}
     depends_on:
       postgres:
         condition: service_healthy

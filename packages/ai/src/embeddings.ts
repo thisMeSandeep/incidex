@@ -69,13 +69,16 @@ export function openRouterEmbedder(options: EmbedderOptions): Embedder {
 
 /**
  * The embedder from the environment: OPENROUTER_API_KEY (required) and EMBEDDING_MODEL
- * (default mongodb/voyage-4). Undefined without a key. The caller loads .env first.
+ * (default mongodb/voyage-4). Undefined without a key. The caller loads .env first. A search
+ * passes a shorter timeout than the worker's: someone is waiting.
  */
-export function configuredEmbedder(): Embedder | undefined {
+export function configuredEmbedder(
+  options: { timeoutMs?: number } = {},
+): Embedder | undefined {
   const apiKey = process.env.OPENROUTER_API_KEY?.trim();
   if (!apiKey) return undefined;
   const model = process.env.EMBEDDING_MODEL?.trim() || undefined;
-  return openRouterEmbedder({ apiKey, model });
+  return openRouterEmbedder({ apiKey, model, timeoutMs: options.timeoutMs });
 }
 
 const PERMANENT: Record<number, string> = {
