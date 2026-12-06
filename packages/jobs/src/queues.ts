@@ -13,6 +13,13 @@ export interface QueueDefinition<T> {
   describe(name: string, data: T): string;
   /** What happens after the last failed attempt, for the log: "until the next sweep". */
   afterGivingUp: string;
+  /**
+   * Wait this long after the last `add` for the same key before running (step 5.5). Another
+   * add meanwhile replaces the waiting job and starts the wait again; one while the job runs
+   * is kept and runs after it, so the last change is never lost. `addBulk` (the sweep) does
+   * not wait.
+   */
+  debounce?: { ms: number; key: (data: T) => string };
 }
 
 const embeddingTarget = z.object({
@@ -39,6 +46,9 @@ export const embeddingsQueue: QueueDefinition<EmbeddingTarget> = {
   },
   describe: (_name, data) => `Embedding of ${data.kind} ${data.id}`,
   afterGivingUp: "until the next sweep",
+  // An agent often creates an incident and updates it straight after: embed the last text,
+  // once (step 5.5). Short, so similar incidents still show within a few seconds.
+  debounce: { ms: 1_500, key: (data) => `${data.kind}:${data.id}` },
 };
 
 /**

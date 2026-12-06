@@ -91,12 +91,20 @@ export {
   getSolution,
   listIncidentSolutions,
   listSolutions,
+  markSolutionUsed,
   recordSolution,
   type Solution,
   type SolutionHit,
   searchSolutions,
+  unmarkSolutionUsed,
   updateSolution,
 } from "./solutions/service";
+export {
+  type IncidentSuggestions,
+  incidentSuggestions,
+  type SuggestedFix,
+  type SuggestionStatus,
+} from "./suggestions/service";
 export {
   addTimelineEvent,
   deleteTimelineEvent,

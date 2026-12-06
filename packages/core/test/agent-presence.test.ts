@@ -34,6 +34,7 @@ beforeAll(async () => {
   subscription = await subscribeIncidentEvents({
     onRow: () => {},
     onAgents: (hint) => hints.push(hint),
+    onSuggestions: () => {},
     onResync: () => {},
   });
   ana = await makeUser("Ana");

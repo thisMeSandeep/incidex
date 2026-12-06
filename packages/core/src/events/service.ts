@@ -12,6 +12,7 @@ import {
   parseChannelMessage,
   type RowEntity,
   type RowEvent,
+  type SuggestionsChanged,
 } from "@incidex/shared";
 import { newSubscriberConnection, usableRedis } from "../redis";
 
@@ -41,19 +42,44 @@ export async function publishRowEvent(
   }
 }
 
+/**
+ * Tells pages with this incident open that its suggestions changed (step 5.5): its embedding
+ * was stored, or a fix was marked used. They fetch them again. Never throws.
+ */
+export async function publishSuggestionsChanged(
+  workspaceId: string,
+  incidentId: string,
+): Promise<void> {
+  try {
+    const redis = await usableRedis();
+    if (!redis) return;
+    const hint: SuggestionsChanged = {
+      type: "suggestions",
+      workspaceId,
+      incidentId,
+    };
+    await redis.publish(incidentChannel(incidentId), JSON.stringify(hint));
+  } catch (error) {
+    console.error("Could not publish a suggestions hint:", error);
+  }
+}
+
 export interface IncidentSubscription {
   stop(): Promise<void>;
 }
 
 /**
  * Listens to every incident's channel (apps/realtime). `onRow` gets a row event and the
- * message as it was published, to pass on unchanged; `onAgents` an agent presence hint (4.6).
+ * message as it was published, to pass on unchanged; `onAgents` an agent presence hint (4.6);
+ * `onSuggestions` a suggestions hint (5.5), also passed on unchanged.
  * `onResync` is called after the connection came back from a drop: messages published
  * meanwhile are lost, so pages must refetch. Resolves once the subscription is in place.
  */
 export async function subscribeIncidentEvents(handlers: {
   onRow: (event: RowEvent, message: string) => void;
   onAgents: (hint: AgentsChanged) => void;
+  /** The incident's suggestions changed (5.5): pass the message on to its pages. */
+  onSuggestions: (hint: SuggestionsChanged, message: string) => void;
   onResync: () => void;
 }): Promise<IncidentSubscription> {
   const subscriber = newSubscriberConnection();
@@ -89,7 +115,8 @@ export async function subscribeIncidentEvents(handlers: {
     // Only core publishes here, but a bad message must not reach pages either way.
     if (!event) return;
     if ("op" in event) handlers.onRow(event, message);
-    else handlers.onAgents(event);
+    else if (event.type === "agents") handlers.onAgents(event);
+    else handlers.onSuggestions(event, message);
   });
   await subscriber.psubscribe(INCIDENT_CHANNELS);
   return {

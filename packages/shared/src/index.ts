@@ -798,6 +798,13 @@ export type SearchSimilarIncidentsInput = z.input<
   typeof searchSimilarIncidentsSchema
 >;
 
+/** A solution used on an incident (step 5.5): counted once per incident. */
+export const solutionUseSchema = z.object({
+  solutionId: z.uuid("Unknown solution"),
+  incidentId: z.uuid("Unknown incident"),
+});
+export type SolutionUseInput = z.infer<typeof solutionUseSchema>;
+
 // --- Shared documents (step 4.1) ----------------------------------------------------------
 // Free text edited together (Yjs, through apps/realtime). The name is what a browser asks
 // the realtime server for, and it says where the document is stored: with the workspace in
@@ -1080,22 +1087,42 @@ function parseJson(payload: string): unknown {
   }
 }
 
-/** One message on an incident's Redis channel: a row event or an agents hint. */
+// --- Similar incidents (step 5.5) ---------------------------------------------------------------
+// The incident page's suggestions (similar incidents, their fixes) changed: its embedding was
+// stored, or a fix was marked used. A hint with no data: each page fetches the suggestions
+// with its own session, so what it sees is checked like any read. Realtime passes it on as is.
+
+export const suggestionsChangedSchema = z.object({
+  type: z.literal("suggestions"),
+  workspaceId: z.uuid(),
+  incidentId: z.uuid(),
+});
+
+export type SuggestionsChanged = z.infer<typeof suggestionsChangedSchema>;
+
+/** One message on an incident's Redis channel: a row event, an agents or a suggestions hint. */
 export function parseChannelMessage(
   payload: string,
-): RowEvent | AgentsChanged | undefined {
+): RowEvent | AgentsChanged | SuggestionsChanged | undefined {
   const data = parseJson(payload);
-  const parsed = z.union([rowEventSchema, agentsChangedSchema]).safeParse(data);
+  const parsed = z
+    .union([rowEventSchema, agentsChangedSchema, suggestionsChangedSchema])
+    .safeParse(data);
   return parsed.success ? parsed.data : undefined;
 }
 
-/** One stateless message from the realtime server: a row event, a resync or the agents here. */
+/**
+ * One stateless message from the realtime server: a row event, a resync, the agents here, or
+ * "the suggestions changed".
+ */
 export function parseLiveMessage(
   payload: string,
-): RowEvent | typeof RESYNC | AgentsMessage | undefined {
+): RowEvent | typeof RESYNC | AgentsMessage | SuggestionsChanged | undefined {
   const data = parseJson(payload);
   if ((data as { type?: unknown } | null)?.type === RESYNC.type) return RESYNC;
-  const parsed = z.union([rowEventSchema, agentsMessageSchema]).safeParse(data);
+  const parsed = z
+    .union([rowEventSchema, agentsMessageSchema, suggestionsChangedSchema])
+    .safeParse(data);
   return parsed.success ? parsed.data : undefined;
 }
 

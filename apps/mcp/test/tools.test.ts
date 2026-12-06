@@ -99,10 +99,11 @@ const WRITES = [
   "add_finding",
   "add_action_item",
   "record_solution",
+  "mark_solution_used",
 ];
 
 describe("what the server offers", () => {
-  test("ten tools, with every argument described, and no way to delete", async () => {
+  test("eleven tools, with every argument described, and no way to delete", async () => {
     const { tools } = await (await connect()).listTools();
     expect(tools.map((t) => t.name).sort()).toEqual(
       [...READS, ...WRITES].sort(),
@@ -466,6 +467,7 @@ describe("write tools", () => {
       },
       add_action_item: { incidentId, title: "x" },
       record_solution: { incidentId, title: "x", symptoms: "x", fix: "x" },
+      mark_solution_used: { incidentId, solutionId: randomUUIDv7() },
     };
     const { text, isError } = await call(name, {
       ...args[name],
@@ -560,6 +562,68 @@ describe("record_solution", () => {
     );
     expect(foreign).toEqual(unknown);
     expect(foreign.isError).toBe(true);
+  });
+});
+
+describe("mark_solution_used", () => {
+  async function applied() {
+    const { id: incidentId } = await createIncident(responder, {
+      title: "Checkout 500s again",
+      severity: "SEV2",
+    });
+    const fix = await recordSolution(responder, {
+      title: "Raised the pool",
+      symptoms: "slots reserved",
+      fix: "DB_POOL_SIZE=50",
+    });
+    return { incidentId, solutionId: fix.id };
+  }
+  const key = () => `mark-used-${randomUUIDv7()}`;
+
+  test("counts once per incident; a retry with the same key is a replay", async () => {
+    const ids = await applied();
+    const client = await connect(writer);
+    const args = { ...ids, idempotencyKey: key() };
+    const first = await call("mark_solution_used", args, client);
+    expect(JSON.parse(first.text)).toEqual({
+      ...ids,
+      usageCount: 1,
+      alreadyMarked: false,
+    });
+    const retry = await call("mark_solution_used", args, client);
+    // The first call's answer, not "already marked": nothing was written again.
+    expect(JSON.parse(retry.text)).toEqual(JSON.parse(first.text));
+    const again = await call(
+      "mark_solution_used",
+      { ...ids, idempotencyKey: key() },
+      client,
+    );
+    expect(JSON.parse(again.text)).toMatchObject({
+      usageCount: 1,
+      alreadyMarked: true,
+    });
+  });
+
+  test("another workspace's solution gets the same answer as an unknown one", async () => {
+    const { incidentId } = await applied();
+    const eve = await makeWorkspace(await makeUser("Eve"));
+    const theirs = await recordSolution(eve.actor, {
+      title: "Theirs",
+      symptoms: "x",
+      fix: "y",
+    });
+    const client = await connect(writer);
+    const mark = (solutionId: string) =>
+      call(
+        "mark_solution_used",
+        { incidentId, solutionId, idempotencyKey: key() },
+        client,
+      );
+    const foreign = await mark(theirs.id);
+    const unknown = await mark(randomUUIDv7());
+    expect(foreign).toEqual(unknown);
+    expect(foreign.isError).toBe(true);
+    expect(foreign.text).toMatch(/Solution/);
   });
 });
 

@@ -156,6 +156,67 @@ describe("producer and worker", () => {
   });
 });
 
+describe("debounce", () => {
+  // Same payload type, its own queue name, every job on one key.
+  const debounced: QueueDefinition<{ n: number }> = {
+    ...testQueue,
+    name: "debounced",
+    debounce: { ms: 300, key: () => "same row" },
+  };
+  afterEach(() => emptyQueue(debounced, redisUrl, prefix));
+  afterAll(() => openQueue(debounced, connection, prefix).close());
+
+  it("adds close together run once, with the last payload, after the wait", async () => {
+    const ran: number[] = [];
+    const queue = producer(debounced, connection, prefix);
+    const started = Date.now();
+    for (const n of [1, 2, 3]) await queue.add("n", { n });
+    workers.push(
+      startWorker(debounced, {
+        redisUrl,
+        prefix,
+        label: "Debounced worker",
+        run: async (job) => {
+          ran.push(job.data.n);
+        },
+      }),
+    );
+    await waitFor(() => ran.length > 0);
+    expect(Date.now() - started).toBeGreaterThanOrEqual(300);
+    await new Promise((r) => setTimeout(r, 500));
+    expect(ran).toEqual([3]);
+  });
+
+  it("an add while the job runs is kept and runs after it: the last change is not lost", async () => {
+    const ran: number[] = [];
+    let release = () => {};
+    const blocked = new Promise<void>((r) => {
+      release = r;
+    });
+    const queue = producer(debounced, connection, prefix);
+    workers.push(
+      startWorker(debounced, {
+        redisUrl,
+        prefix,
+        label: "Debounced worker",
+        run: async (job) => {
+          ran.push(job.data.n);
+          if (job.data.n === 1) await blocked;
+        },
+      }),
+    );
+    await queue.add("n", { n: 1 });
+    await waitFor(() => ran.length === 1);
+    // Job 1 is running: these must not be dropped, and only the newest is worth running.
+    await queue.add("n", { n: 2 });
+    await queue.add("n", { n: 3 });
+    release();
+    await waitFor(() => ran.length === 2, 3_000);
+    await new Promise((r) => setTimeout(r, 500));
+    expect(ran).toEqual([1, 3]);
+  });
+});
+
 describe("queuePrefix", () => {
   it("is the database's name, so each database has its own queues", () => {
     expect(queuePrefix("postgres://u:p@localhost:5432/incidex")).toBe(

@@ -27,7 +27,7 @@ import {
 import { useLive } from "./live-connection";
 
 /** Why the last refetch failed, when it is not worth retrying by itself. */
-class RefetchFailed extends Error {
+export class RefetchFailed extends Error {
   constructor(readonly status: number) {
     super(`refetch: ${status}`);
   }

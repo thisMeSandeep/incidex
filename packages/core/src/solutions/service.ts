@@ -6,6 +6,7 @@ import {
   recordSolutionSchema,
   searchSolutionsSchema,
   solutionIdSchema,
+  solutionUseSchema,
   updateSolutionSchema,
 } from "@incidex/shared";
 import {
@@ -22,7 +23,7 @@ import { embedQuery } from "../embeddings/query";
 import { hybridSearch, inHitOrder } from "../embeddings/search";
 import { queueEmbedding } from "../embeddings/service";
 import { NotFound, ValidationFailed } from "../errors";
-import { publishRowEvent } from "../events/service";
+import { publishRowEvent, publishSuggestionsChanged } from "../events/service";
 import { type Idempotency, once } from "../idempotency/service";
 import * as incidentsData from "../incidents/data";
 import { parse } from "../validate";
@@ -237,6 +238,105 @@ export async function deleteSolution(actor: Actor, input: unknown) {
       op: "delete",
       id: deleted.id,
     });
+  }
+}
+
+/**
+ * "Used this fix" (step 5.5): the solution was applied on this incident. Counted once per
+ * incident: marking it again (a double click, a second person, an agent's retry) changes
+ * nothing and says so. People on the incident page; agents through mark_solution_used.
+ */
+export async function markSolutionUsed(
+  actor: Actor,
+  input: unknown,
+  idempotency?: Idempotency,
+) {
+  const data = parse(solutionUseSchema, input);
+  assertCan(actor, "solutions.write");
+  const { solutionId, incidentId } = data;
+  const result = await once(
+    actor,
+    idempotency,
+    "markSolutionUsed",
+    data,
+    async (tx) => {
+      await lockUseTargets(tx, actor, solutionId, incidentId);
+      const added = await solutionsData.insertUse(tx, {
+        workspaceId: actor.workspaceId,
+        solutionId,
+        incidentId,
+        ...authorColumns(actor),
+      });
+      // The count moves only with a row actually added, in the same transaction.
+      const usageCount = added
+        ? await solutionsData.addToUsageCount(
+            tx,
+            actor.workspaceId,
+            solutionId,
+            1,
+          )
+        : await solutionsData.findUsageCount(tx, actor.workspaceId, solutionId);
+      return {
+        solutionId,
+        incidentId,
+        usageCount: usageCount ?? 0,
+        alreadyMarked: !added,
+      };
+    },
+  );
+  if (!result.alreadyMarked) {
+    await publishSuggestionsChanged(actor.workspaceId, incidentId);
+  }
+  return result;
+}
+
+/** Undoes "Used this fix" on this incident. Undoing what is not marked changes nothing. */
+export async function unmarkSolutionUsed(actor: Actor, input: unknown) {
+  const { solutionId, incidentId } = parse(solutionUseSchema, input);
+  assertCan(actor, "solutions.write");
+  const result = await getDb().transaction(async (tx) => {
+    await lockUseTargets(tx, actor, solutionId, incidentId);
+    const removed = await solutionsData.deleteUse(
+      tx,
+      actor.workspaceId,
+      solutionId,
+      incidentId,
+    );
+    const usageCount = removed
+      ? await solutionsData.addToUsageCount(
+          tx,
+          actor.workspaceId,
+          solutionId,
+          -1,
+        )
+      : await solutionsData.findUsageCount(tx, actor.workspaceId, solutionId);
+    return { solutionId, incidentId, usageCount: usageCount ?? 0, removed };
+  });
+  if (result.removed) {
+    await publishSuggestionsChanged(actor.workspaceId, incidentId);
+  }
+  return result;
+}
+
+/**
+ * Both must exist in the actor's workspace (another workspace's id is NotFound) and stay
+ * until the transaction ends: neither can be deleted under the use.
+ */
+async function lockUseTargets(
+  tx: Executor,
+  actor: Actor,
+  solutionId: string,
+  incidentId: string,
+) {
+  if (
+    !(await incidentsData.lockIncidentKey(tx, actor.workspaceId, incidentId))
+  ) {
+    throw new NotFound("Incident");
+  }
+  if (
+    !(await solutionsData.lockSolutionKey(tx, actor.workspaceId, solutionId))
+  ) {
+    throw new NotFound("Solution");
   }
 }
 

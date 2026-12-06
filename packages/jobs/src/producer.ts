@@ -44,7 +44,22 @@ export function producer<T>(
   const queue = openQueue(definition, connection, prefix);
   return {
     async add(name, data) {
-      await queue.add(name, definition.payload.parse(data));
+      const payload = definition.payload.parse(data);
+      const debounce = definition.debounce;
+      await queue.add(
+        name,
+        payload,
+        debounce && {
+          delay: debounce.ms,
+          // BullMQ's debounce: replace a job still waiting (and restart its delay); while one
+          // runs, keep the newest and add it when that one finishes.
+          deduplication: {
+            id: debounce.key(payload),
+            replace: true,
+            keepLastIfActive: true,
+          },
+        },
+      );
     },
     async addBulk(jobs) {
       if (jobs.length === 0) return;

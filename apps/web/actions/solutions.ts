@@ -1,6 +1,12 @@
 "use server";
 
-import { deleteSolution, recordSolution, updateSolution } from "@incidex/core";
+import {
+  deleteSolution,
+  markSolutionUsed,
+  recordSolution,
+  unmarkSolutionUsed,
+  updateSolution,
+} from "@incidex/core";
 import { refresh } from "next/cache";
 import { redirect } from "next/navigation";
 import {
@@ -72,4 +78,40 @@ export async function deleteSolutionAction(
     return toActionState(error);
   }
   redirect(`/w/${formData.get("slug")}/solutions`);
+}
+
+/** "Used this fix" on a suggestion (step 5.5). Counted once per incident. */
+export async function markSolutionUsedAction(
+  _state: ActionState,
+  formData: FormData,
+): Promise<ActionState> {
+  const actor = await requireActorFromForm(formData);
+  try {
+    const { alreadyMarked } = await markSolutionUsed(actor, {
+      solutionId: formData.get("solutionId"),
+      incidentId: formData.get("incidentId"),
+    });
+    return {
+      ok: alreadyMarked ? "Already marked as used here." : "Marked as used.",
+    };
+  } catch (error) {
+    return toActionState(error);
+  }
+}
+
+/** Undoes "Used this fix" on this incident. */
+export async function unmarkSolutionUsedAction(
+  _state: ActionState,
+  formData: FormData,
+): Promise<ActionState> {
+  const actor = await requireActorFromForm(formData);
+  try {
+    await unmarkSolutionUsed(actor, {
+      solutionId: formData.get("solutionId"),
+      incidentId: formData.get("incidentId"),
+    });
+    return { ok: "No longer marked as used." };
+  } catch (error) {
+    return toActionState(error);
+  }
 }

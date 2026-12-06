@@ -1,5 +1,6 @@
 import {
   type MeaningStatus,
+  markSolutionUsed,
   recordSolution,
   type SolutionHit,
   searchSolutions,
@@ -9,6 +10,7 @@ import {
   SOLUTION_TAG_MAX,
   SOLUTION_TAGS_MAX,
   searchSolutionsSchema,
+  solutionUseSchema,
 } from "@incidex/shared";
 import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
@@ -45,6 +47,16 @@ const recordInput = z.strictObject({
     .describe(
       `Up to ${SOLUTION_TAGS_MAX} short tags (letters, digits, dashes; at most ${SOLUTION_TAG_MAX} characters each), like postgres or connection-pool.`,
     ),
+  idempotencyKey,
+});
+
+const useInput = z.strictObject({
+  solutionId: solutionUseSchema.shape.solutionId.describe(
+    "The solution you applied (a UUID), from search_solutions.",
+  ),
+  incidentId: incidentId.describe(
+    "The incident you applied it on (a UUID), from list_incidents or create_incident.",
+  ),
   idempotencyKey,
 });
 
@@ -139,5 +151,18 @@ export function registerSolutionTools(
       input: recordInput,
     },
     recordSolution,
+  );
+
+  defineWriteTool(
+    server,
+    context,
+    {
+      name: "mark_solution_used",
+      title: "Mark solution used",
+      description:
+        "Say that you applied a solution found with search_solutions to this incident, once the fix worked. It raises the solution's usage count, which tells people and agents later which fixes are worth trying, and shows on the incident's page. Counted once per incident: marking it again changes nothing (alreadyMarked: true). Not for a fix you only read about. Returns JSON: solutionId, incidentId, usageCount, alreadyMarked.",
+      input: useInput,
+    },
+    markSolutionUsed,
   );
 }

@@ -1,6 +1,7 @@
 import {
   can,
   getIncident,
+  incidentSuggestions,
   listActionItems,
   listFindings,
   listIncidentSolutions,
@@ -31,6 +32,7 @@ import { LiveSolutions, type SolutionRow } from "./live-solutions";
 import { LiveTimeline, type TimelineRow } from "./live-timeline";
 import { NotesEditor } from "./notes-editor";
 import { PresenceList } from "./presence-list";
+import { SimilarIncidents, type SuggestionsWire } from "./similar-incidents";
 
 export default function IncidentPage({
   params,
@@ -64,13 +66,15 @@ async function Incident({
   const canEditTimeline = can(actor, "timelineEvents.write");
   const canEditFindings = can(actor, "findings.write");
   const canRecordSolutions = can(actor, "solutions.write");
-  const [items, events, findings, solutions, members] = await Promise.all([
-    listActionItems(actor, { incidentId: incident.id }),
-    listTimelineEvents(actor, { incidentId: incident.id }),
-    listFindings(actor, { incidentId: incident.id }),
-    listIncidentSolutions(actor, { incidentId: incident.id }),
-    canCommand || canEditItems ? listMembers(actor) : Promise.resolve([]),
-  ]);
+  const [items, events, findings, solutions, suggestions, members] =
+    await Promise.all([
+      listActionItems(actor, { incidentId: incident.id }),
+      listTimelineEvents(actor, { incidentId: incident.id }),
+      listFindings(actor, { incidentId: incident.id }),
+      listIncidentSolutions(actor, { incidentId: incident.id }),
+      incidentSuggestions(actor, { incidentId: incident.id }),
+      canCommand || canEditItems ? listMembers(actor) : Promise.resolve([]),
+    ]);
   // Who can be given work: commanders and action-item owners (06-data-model.md §7.2).
   const assignable = members.filter((m) => m.role !== "viewer");
   const ids = { slug, incidentId: incident.id };
@@ -202,6 +206,19 @@ async function Incident({
               </p>
             </section>
           )}
+
+          <section className="flex flex-col gap-3">
+            <h2 className="font-medium">Similar incidents</h2>
+            {/* Live (5.5): they appear once the incident is embedded, without a refresh. */}
+            <SimilarIncidents
+              slug={slug}
+              incidentId={incident.id}
+              initial={
+                JSON.parse(JSON.stringify(suggestions)) as SuggestionsWire
+              }
+              canMark={canRecordSolutions}
+            />
+          </section>
 
           <section className="flex flex-col gap-3">
             <h2 className="font-medium">Notes</h2>

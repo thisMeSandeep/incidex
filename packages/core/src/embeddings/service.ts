@@ -30,6 +30,7 @@ import {
 } from "@incidex/jobs";
 import { getDb } from "../db";
 import { databaseEnv, redisEnv } from "../env";
+import { publishSuggestionsChanged } from "../events/service";
 import { usableRedis } from "../redis";
 import type { IncidentSource, SolutionSource } from "./data";
 import * as data from "./data";
@@ -113,7 +114,10 @@ export async function embedRow(
     vector,
     embedder.model,
   );
-  return stored ? "stored" : "changed";
+  if (!stored) return "changed";
+  // Its page can now show similar incidents (5.5): it fetches them again.
+  await publishSuggestionsChanged(workspaceId, id);
+  return "stored";
 }
 
 /** One text, labelled, the way someone would describe the problem and its fix. */

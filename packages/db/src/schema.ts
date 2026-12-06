@@ -657,6 +657,8 @@ export const solutions = pgTable(
     ),
     check("solutions_tags_check", sql`cardinality(${t.tags}) <= 10`),
     check("solutions_usage_count_check", sql`${t.usageCount} >= 0`),
+    // Adds no rule (id is already unique); the target of solution_uses' composite key (5.5).
+    unique("solutions_workspace_id_id_key").on(t.workspaceId, t.id),
     embeddingCheck("solutions", t),
     index("solutions_embedding_idx").using(
       "hnsw",
@@ -667,6 +669,44 @@ export const solutions = pgTable(
     // An incident's solutions, and the SET NULL when an incident is deleted.
     index("solutions_incident_idx").on(t.workspaceId, t.incidentId),
     index("solutions_search_idx").using("gin", t.search),
+  ],
+);
+
+/**
+ * A solution used on an incident (step 5.5): someone pressed "Used this fix" on a suggestion,
+ * or an agent called mark_solution_used. One row per solution and incident, so a double click,
+ * two people or a retry count once; solutions.usage_count moves with the rows that are
+ * actually inserted or deleted (docs/06-data-model.md §4.13).
+ */
+export const solutionUses = pgTable(
+  "solution_uses",
+  {
+    workspaceId: uuid("workspace_id").notNull(),
+    solutionId: uuid("solution_id").notNull(),
+    incidentId: uuid("incident_id").notNull(),
+    // Who marked it.
+    ...authorColumns(),
+    createdAt: timestamps.createdAt,
+  },
+  (t) => [
+    primaryKey({
+      name: "solution_uses_pkey",
+      columns: [t.solutionId, t.incidentId],
+    }),
+    // Both in the same workspace, by the database's own rule; gone with either.
+    foreignKey({
+      name: "solution_uses_solution_fkey",
+      columns: [t.workspaceId, t.solutionId],
+      foreignColumns: [solutions.workspaceId, solutions.id],
+    }).onDelete("cascade"),
+    foreignKey({
+      name: "solution_uses_incident_fkey",
+      columns: [t.workspaceId, t.incidentId],
+      foreignColumns: [incidents.workspaceId, incidents.id],
+    }).onDelete("cascade"),
+    ...authorConstraints("solution_uses", t),
+    // The fixes used on an incident, and the cascade when an incident is deleted.
+    index("solution_uses_incident_idx").on(t.workspaceId, t.incidentId),
   ],
 );
 

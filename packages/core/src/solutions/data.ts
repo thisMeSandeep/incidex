@@ -1,7 +1,8 @@
 // Solution queries (CLAUDE.md rule 8): SQL only, no actor, no permission checks. Every
 // function filters by workspace_id.
-import { type Executor, incidents, solutions } from "@incidex/db";
+import { type Executor, incidents, solutions, solutionUses } from "@incidex/db";
 import { and, asc, desc, eq, inArray, lt, type SQL, sql } from "drizzle-orm";
+import type { PgColumn } from "drizzle-orm/pg-core";
 import type { AuthorColumns, EditorColumns } from "../actor";
 import {
   authorFields,
@@ -30,10 +31,9 @@ function selectSolutions(db: Executor) {
 }
 
 /** The same, with extra fields (a search adds its rank). */
-function selectSolutionsWith<E extends Record<string, SQL.Aliased | SQL>>(
-  db: Executor,
-  extra: E,
-) {
+function selectSolutionsWith<
+  E extends Record<string, SQL.Aliased | SQL | PgColumn>,
+>(db: Executor, extra: E) {
   return (
     db
       .select({
@@ -284,4 +284,157 @@ export function countByAgent(
       eq(solutions.createdByAgentId, agentId),
     ),
   );
+}
+
+// --- Uses (step 5.5) ----------------------------------------------------------------------------
+
+/**
+ * Locks the solution against deletion until the transaction ends (FOR KEY SHARE), so a use
+ * cannot point at a solution deleted meanwhile. False if it does not exist.
+ */
+export async function lockSolutionKey(
+  db: Executor,
+  workspaceId: string,
+  solutionId: string,
+) {
+  const [row] = await db
+    .select({ id: solutions.id })
+    .from(solutions)
+    .where(
+      and(eq(solutions.workspaceId, workspaceId), eq(solutions.id, solutionId)),
+    )
+    .for("key share");
+  return Boolean(row);
+}
+
+/**
+ * Records the use; false if it was already recorded (a double click, a second person). A
+ * second insert of the same pair waits for the first to commit, then does nothing.
+ */
+export async function insertUse(
+  db: Executor,
+  values: {
+    workspaceId: string;
+    solutionId: string;
+    incidentId: string;
+  } & AuthorColumns,
+) {
+  const rows = await db
+    .insert(solutionUses)
+    .values(values)
+    .onConflictDoNothing()
+    .returning({ solutionId: solutionUses.solutionId });
+  return rows.length > 0;
+}
+
+/** Removes the use; false if there was none. */
+export async function deleteUse(
+  db: Executor,
+  workspaceId: string,
+  solutionId: string,
+  incidentId: string,
+) {
+  const rows = await db
+    .delete(solutionUses)
+    .where(
+      and(
+        eq(solutionUses.workspaceId, workspaceId),
+        eq(solutionUses.solutionId, solutionId),
+        eq(solutionUses.incidentId, incidentId),
+      ),
+    )
+    .returning({ solutionId: solutionUses.solutionId });
+  return rows.length > 0;
+}
+
+/**
+ * Moves usage_count by one, never below 0, and returns it. updated_at is left alone: a use
+ * is not an edit of the solution.
+ */
+export async function addToUsageCount(
+  db: Executor,
+  workspaceId: string,
+  solutionId: string,
+  delta: 1 | -1,
+) {
+  const [row] = await db
+    .update(solutions)
+    .set({ usageCount: sql`greatest(0, ${solutions.usageCount} + ${delta})` })
+    .where(
+      and(eq(solutions.workspaceId, workspaceId), eq(solutions.id, solutionId)),
+    )
+    .returning({ usageCount: solutions.usageCount });
+  return row?.usageCount;
+}
+
+export async function findUsageCount(
+  db: Executor,
+  workspaceId: string,
+  solutionId: string,
+) {
+  const [row] = await db
+    .select({ usageCount: solutions.usageCount })
+    .from(solutions)
+    .where(
+      and(eq(solutions.workspaceId, workspaceId), eq(solutions.id, solutionId)),
+    );
+  return row?.usageCount;
+}
+
+const usedBy = writerTables("used_by");
+const usedByOn = writerJoins(
+  usedBy,
+  solutionUses.createdByUserId,
+  solutionUses.createdByAgentId,
+);
+
+/** The solutions used on an incident, in the order they were marked, with who marked them. */
+export function listUsedOnIncident(
+  db: Executor,
+  workspaceId: string,
+  incidentId: string,
+) {
+  const by = authorFields(
+    usedBy,
+    solutionUses.createdByUserId,
+    solutionUses.createdByAgentId,
+  );
+  return selectSolutionsWith(db, {
+    usedAt: solutionUses.createdAt,
+    usedByName: by.createdByName,
+    usedByType: by.createdByType,
+  })
+    .innerJoin(
+      solutionUses,
+      and(
+        eq(solutionUses.workspaceId, solutions.workspaceId),
+        eq(solutionUses.solutionId, solutions.id),
+      ),
+    )
+    .leftJoin(usedBy.user, usedByOn.user)
+    .leftJoin(usedBy.agent, usedByOn.agent)
+    .where(
+      and(
+        eq(solutionUses.workspaceId, workspaceId),
+        eq(solutionUses.incidentId, incidentId),
+      ),
+    )
+    .orderBy(asc(solutionUses.createdAt));
+}
+
+/** Full solutions recorded on these incidents (their fixes are suggested for similar ones). */
+export function findSolutionsOnIncidents(
+  db: Executor,
+  workspaceId: string,
+  incidentIds: string[],
+) {
+  if (incidentIds.length === 0) return Promise.resolve([]);
+  return selectSolutions(db)
+    .where(
+      and(
+        eq(solutions.workspaceId, workspaceId),
+        inArray(solutions.incidentId, incidentIds),
+      ),
+    )
+    .orderBy(asc(solutions.id));
 }

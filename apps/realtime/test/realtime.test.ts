@@ -15,7 +15,9 @@ import {
   createIncident,
   issueDocumentToken,
   loadDocument,
+  markSolutionUsed,
   recordAgentActivity,
+  recordSolution,
   removeMember,
 } from "@incidex/core";
 import {
@@ -944,6 +946,40 @@ describe("live rows", () => {
     });
     await sleep(300);
     expect(rowEvents(ana)).toEqual([]);
+  });
+
+  test("a suggestions hint (5.5) reaches that incident's pages, and only them", async () => {
+    const { admin, incidentId, name, token } = await makeIncident();
+    const { id: otherIncident } = await createIncident(admin, {
+      title: "Search is slow",
+      severity: "SEV3",
+    });
+    const fix = await recordSolution(admin, {
+      title: "Raised the pool",
+      symptoms: "slots reserved",
+      fix: "DB_POOL_SIZE=50",
+    });
+    const server = await startRelaying();
+    const ana = open(server.port, name, token);
+    await ana.synced();
+    const hints = () =>
+      ana.messages.flatMap(({ payload }) => {
+        const message = parseLiveMessage(payload);
+        return message && "type" in message && message.type === "suggestions"
+          ? [message]
+          : [];
+      });
+
+    await markSolutionUsed(admin, {
+      solutionId: fix.id,
+      incidentId: otherIncident,
+    });
+    await markSolutionUsed(admin, { solutionId: fix.id, incidentId });
+    await waitFor(() => hints().length > 0);
+    await sleep(200);
+    expect(hints()).toEqual([
+      { type: "suggestions", workspaceId: admin.workspaceId, incidentId },
+    ]);
   });
 
   test("a client's own stateless message reaches nobody else", async () => {

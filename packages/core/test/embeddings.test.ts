@@ -299,8 +299,9 @@ describe("the worker (BullMQ, real Redis)", () => {
     await start(fakeEmbedder());
     const started = Date.now();
     const saved = await solution();
-    await waitFor(filled(saved.id), 3_000);
-    expect(Date.now() - started).toBeLessThan(3_000);
+    // 1.5 s of debounce (step 5.5), then the call.
+    await waitFor(filled(saved.id), 4_000);
+    expect(Date.now() - started).toBeLessThan(4_000);
   });
 
   it("a failed job is retried, and then stored", async () => {

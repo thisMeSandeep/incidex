@@ -35,6 +35,7 @@ beforeAll(async () => {
       if (event.op === "upsert") published.push(event.row.id);
     },
     onAgents: () => {},
+    onSuggestions: () => {},
     onResync: () => {},
   });
 });
