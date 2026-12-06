@@ -81,6 +81,9 @@ const PERMISSIONS = {
   // have extra limits on top (assertMayEdit, assertMayDelete).
   "timelineEvents.write": ["admin", "responder"],
   "findings.write": ["admin", "responder"],
+  // Record, edit and delete solutions (step 5.1); reading them is incidents.read. Agents only
+  // record, on an incident, and edit their own (assertMayEdit); they never delete.
+  "solutions.write": ["admin", "responder"],
   "agents.manage": ["admin"], // create agents; create, list and revoke their tokens
   "members.read": ["admin", "responder", "viewer"],
   "members.manage": ["admin"], // invite, revoke invites, change roles, remove members

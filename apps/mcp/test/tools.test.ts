@@ -86,10 +86,11 @@ const WRITES = [
   "add_timeline_event",
   "add_finding",
   "add_action_item",
+  "record_solution",
 ];
 
 describe("what the server offers", () => {
-  test("seven tools, with every argument described, and no way to delete", async () => {
+  test("eight tools, with every argument described, and no way to delete", async () => {
     const { tools } = await (await connect()).listTools();
     expect(tools.map((t) => t.name)).toEqual([...READS, ...WRITES]);
     for (const tool of tools) {
@@ -450,6 +451,7 @@ describe("write tools", () => {
         confidence: "low",
       },
       add_action_item: { incidentId, title: "x" },
+      record_solution: { incidentId, title: "x", symptoms: "x", fix: "x" },
     };
     const { text, isError } = await call(name, {
       ...args[name],
@@ -457,6 +459,93 @@ describe("write tools", () => {
     });
     expect(isError).toBe(true);
     expect(text).toMatch(/read-only.*read_write/);
+  });
+});
+
+describe("record_solution", () => {
+  const solution = (
+    incidentId: string,
+    extra: Record<string, unknown> = {},
+  ) => ({
+    incidentId,
+    title: "Checkout 500s: pool too small",
+    symptoms: "ERROR: remaining connection slots are reserved",
+    rootCause: "v2.14 lowered the pool to 10",
+    fix: "DB_POOL_SIZE=50",
+    link: "https://github.com/acme/api/pull/42",
+    tags: ["Postgres", "connection-pool"],
+    idempotencyKey: `record-solution-${randomUUIDv7()}`,
+    ...extra,
+  });
+
+  test("records it on the incident, as the agent, with tags made lower-case", async () => {
+    const { id } = await createIncident(responder, {
+      title: "Checkout 500s",
+      severity: "SEV2",
+    });
+    const client = await connect(writer);
+    const { text, isError } = await call(
+      "record_solution",
+      solution(id),
+      client,
+    );
+    expect(isError, text).toBe(false);
+    expect(JSON.parse(text)).toMatchObject({
+      incidentId: id,
+      incidentTitle: "Checkout 500s",
+      tags: ["postgres", "connection-pool"],
+      createdByType: "agent",
+      createdByName: "Claude Code",
+    });
+  });
+
+  test("the same key twice records it once", async () => {
+    const { id } = await createIncident(responder, {
+      title: "Twice",
+      severity: "SEV3",
+    });
+    const client = await connect(writer);
+    const args = solution(id);
+    const first = await call("record_solution", args, client);
+    const second = await call("record_solution", args, client);
+    expect(JSON.parse(second.text).id).toBe(JSON.parse(first.text).id);
+  });
+
+  test("needs an incident, and a link that is http(s)", async () => {
+    const client = await connect(writer);
+    const { incidentId: _, ...noIncident } = solution(randomUUIDv7());
+    const missing = await call("record_solution", noIncident, client);
+    expect(missing.isError).toBe(true);
+    expect(missing.text).toMatch(/incidentId/);
+
+    const { id } = await createIncident(responder, {
+      title: "Bad link",
+      severity: "SEV3",
+    });
+    const badLink = await call(
+      "record_solution",
+      solution(id, { link: "javascript:alert(1)" }),
+      client,
+    );
+    expect(badLink.isError).toBe(true);
+    expect(badLink.text).toMatch(/http or https/);
+  });
+
+  test("another workspace's incident gets the same answer as an unknown one", async () => {
+    const eve = await makeWorkspace(await makeUser("Eve"));
+    const { id: theirs } = await createIncident(eve.actor, {
+      title: "Theirs",
+      severity: "SEV2",
+    });
+    const client = await connect(writer);
+    const foreign = await call("record_solution", solution(theirs), client);
+    const unknown = await call(
+      "record_solution",
+      solution(randomUUIDv7()),
+      client,
+    );
+    expect(foreign).toEqual(unknown);
+    expect(foreign.isError).toBe(true);
   });
 });
 

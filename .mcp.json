@@ -3,7 +3,9 @@
     "incidex": {
       "type": "http",
       "url": "http://127.0.0.1:3002/mcp",
-      "headers": { "Authorization": "Bearer ${INCIDEX_AGENT_TOKEN}" }
+      "headers": {
+        "Authorization": "Bearer inx_IuqtdMo_DsdwV-EDMk2gfDwcVGgpV0a_cUAtdPDYz3I"
+      }
     }
   }
 }

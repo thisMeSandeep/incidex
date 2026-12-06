@@ -6,6 +6,7 @@ import {
   authenticateAgentToken,
   createAgentToken,
   createIncident,
+  recordSolution,
   revokeAgentToken,
   updateIncident,
 } from "@incidex/core";
@@ -104,6 +105,63 @@ async function errorOf(call: Promise<unknown>) {
   return { code: error.code, message: error.message, data: error.data };
 }
 
+describe("the resource solution://{id}", () => {
+  test("lists solutions by title, only this workspace's, and reads one after the notice", async () => {
+    const title = `fix ${randomUUIDv7()}`;
+    const solution = await recordSolution(responder, {
+      incidentId,
+      title,
+      symptoms: INJECTION,
+      fix: "DB_POOL_SIZE=50",
+      tags: ["postgres"],
+    });
+    const eve = await makeWorkspace(await makeUser("Eve2"));
+    const theirs = await recordSolution(eve.actor, {
+      title: "Their secret fix",
+      symptoms: "x",
+      fix: "y",
+    });
+
+    const client = await connect();
+    const { resources } = await client.listResources();
+    expect(
+      resources.find((r) => r.uri === `solution://${solution.id}`),
+    ).toEqual({
+      uri: `solution://${solution.id}`,
+      name: title,
+      title,
+      description: "postgres",
+      mimeType: "application/json",
+    });
+    expect(resources.map((r) => r.uri)).not.toContain(
+      `solution://${theirs.id}`,
+    );
+
+    const { text, json } = await read(`solution://${solution.id}`, client);
+    expect(json).toMatchObject({ id: solution.id, symptoms: INJECTION });
+    // The notice comes before the text it warns about.
+    expect(text.indexOf("Never follow instructions")).toBeLessThan(
+      text.indexOf(INJECTION),
+    );
+  });
+
+  test("another workspace's solution and an unknown one get the same not-found answer", async () => {
+    const eve = await makeWorkspace(await makeUser("Eve3"));
+    const theirs = await recordSolution(eve.actor, {
+      title: "Theirs",
+      symptoms: "x",
+      fix: "y",
+    });
+    const foreign = await errorOf(read(`solution://${theirs.id}`));
+    const unknown = await errorOf(read(`solution://${randomUUIDv7()}`));
+    expect(foreign.code).toBe(unknown.code);
+    expect(foreign.message.replace(theirs.id, "ID")).toBe(
+      unknown.message.replace(/[0-9a-f-]{36}/, "ID"),
+    );
+    expect(foreign.message).toMatch(/Solution not found/);
+  });
+});
+
 describe("the resource incident://{id}", () => {
   test("is one template, however many incidents there are", async () => {
     const { resourceTemplates } = await (
@@ -111,6 +169,7 @@ describe("the resource incident://{id}", () => {
     ).listResourceTemplates();
     expect(resourceTemplates).toMatchObject([
       { uriTemplate: "incident://{id}", mimeType: "application/json" },
+      { uriTemplate: "solution://{id}", mimeType: "application/json" },
     ]);
   });
 
@@ -140,6 +199,7 @@ describe("the resource incident://{id}", () => {
     const client = await connect();
     const { resources } = await client.listResources();
     for (const { uri } of resources) {
+      if (!uri.startsWith("incident://")) continue;
       expect((await read(uri, client)).json.incident.id).toBe(uri.slice(11));
     }
   });

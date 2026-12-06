@@ -210,6 +210,26 @@ export async function lockIncidentStatus(
   return row?.status;
 }
 
+/**
+ * Whether the incident exists, keeping it from being deleted until the transaction ends (FOR
+ * KEY SHARE, the lock a foreign key check takes): a row that will point at it cannot lose
+ * it between this check and the insert. Edits to the incident are not blocked.
+ */
+export async function lockIncidentKey(
+  db: Executor,
+  workspaceId: string,
+  incidentId: string,
+) {
+  const [row] = await db
+    .select({ id: incidents.id })
+    .from(incidents)
+    .where(
+      and(eq(incidents.workspaceId, workspaceId), eq(incidents.id, incidentId)),
+    )
+    .for("key share");
+  return Boolean(row);
+}
+
 /** Whether the incident exists in this workspace (before adding things to it). */
 export async function incidentExists(
   db: Executor,

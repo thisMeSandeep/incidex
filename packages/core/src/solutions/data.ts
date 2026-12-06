@@ -1,0 +1,209 @@
+// Solution queries (CLAUDE.md rule 8): SQL only, no actor, no permission checks. Every
+// function filters by workspace_id.
+import { type Executor, incidents, solutions } from "@incidex/db";
+import { and, asc, desc, eq, lt, sql } from "drizzle-orm";
+import type { AuthorColumns, EditorColumns } from "../actor";
+import {
+  authorFields,
+  editorFields,
+  writerJoins,
+  writerTables,
+} from "../authors";
+
+const author = writerTables("author");
+const editor = writerTables("editor");
+const authorOn = writerJoins(
+  author,
+  solutions.createdByUserId,
+  solutions.createdByAgentId,
+);
+const editorOn = writerJoins(
+  editor,
+  solutions.updatedByUserId,
+  solutions.updatedByAgentId,
+);
+
+/** Solutions with their incident's title and their writers' names. */
+function selectSolutions(db: Executor) {
+  return (
+    db
+      .select({
+        id: solutions.id,
+        incidentId: solutions.incidentId,
+        incidentTitle: incidents.title,
+        title: solutions.title,
+        symptoms: solutions.symptoms,
+        rootCause: solutions.rootCause,
+        fix: solutions.fix,
+        link: solutions.link,
+        tags: solutions.tags,
+        usageCount: solutions.usageCount,
+        ...authorFields(
+          author,
+          solutions.createdByUserId,
+          solutions.createdByAgentId,
+        ),
+        ...editorFields(
+          editor,
+          solutions.updatedByUserId,
+          solutions.updatedByAgentId,
+        ),
+        createdAt: solutions.createdAt,
+        updatedAt: solutions.updatedAt,
+      })
+      .from(solutions)
+      // Both columns, like the composite key: the incident is always the solution's workspace's.
+      .leftJoin(
+        incidents,
+        and(
+          eq(incidents.workspaceId, solutions.workspaceId),
+          eq(incidents.id, solutions.incidentId),
+        ),
+      )
+      .leftJoin(author.user, authorOn.user)
+      .leftJoin(author.agent, authorOn.agent)
+      .leftJoin(editor.user, editorOn.user)
+      .leftJoin(editor.agent, editorOn.agent)
+  );
+}
+
+export interface SolutionValues {
+  incidentId: string | null;
+  title: string;
+  symptoms: string;
+  rootCause: string;
+  fix: string;
+  link: string;
+  tags: string[];
+}
+
+export async function insertSolution(
+  db: Executor,
+  values: { workspaceId: string } & SolutionValues & AuthorColumns,
+) {
+  const [row] = await db
+    .insert(solutions)
+    .values(values)
+    .returning({ id: solutions.id });
+  if (!row) throw new Error("insert into solutions returned no row");
+  return row;
+}
+
+export async function findSolution(
+  db: Executor,
+  workspaceId: string,
+  solutionId: string,
+) {
+  const [row] = await selectSolutions(db).where(
+    and(eq(solutions.workspaceId, workspaceId), eq(solutions.id, solutionId)),
+  );
+  return row;
+}
+
+/**
+ * Who wrote the solution and the incident it is on, locked until the transaction ends (FOR
+ * UPDATE): an edit that moves it to another incident announces the move on the right channels
+ * even when two edits run at once. Undefined if it does not exist.
+ */
+export async function lockSolution(
+  db: Executor,
+  workspaceId: string,
+  solutionId: string,
+) {
+  const [row] = await db
+    .select({
+      createdByAgentId: solutions.createdByAgentId,
+      incidentId: solutions.incidentId,
+    })
+    .from(solutions)
+    .where(
+      and(eq(solutions.workspaceId, workspaceId), eq(solutions.id, solutionId)),
+    )
+    .for("update");
+  return row;
+}
+
+/**
+ * The workspace's solutions, newest first, one page at a time (index: workspace, id DESC).
+ * Ids are UUID v7, so id order is creation order and the id alone is the page cursor.
+ */
+export function listSolutions(
+  db: Executor,
+  workspaceId: string,
+  { cursor, limit }: { cursor?: string; limit: number },
+) {
+  return selectSolutions(db)
+    .where(
+      and(
+        eq(solutions.workspaceId, workspaceId),
+        cursor ? lt(solutions.id, cursor) : undefined,
+      ),
+    )
+    .orderBy(desc(solutions.id))
+    .limit(limit);
+}
+
+/** One incident's solutions in the order they were recorded (index: workspace, incident). */
+export function listIncidentSolutions(
+  db: Executor,
+  workspaceId: string,
+  incidentId: string,
+) {
+  return selectSolutions(db)
+    .where(
+      and(
+        eq(solutions.workspaceId, workspaceId),
+        eq(solutions.incidentId, incidentId),
+      ),
+    )
+    .orderBy(asc(solutions.createdAt), asc(solutions.id));
+}
+
+/** Changes only the fields given and records the editor. Returns the id, or undefined. */
+export async function updateSolution(
+  db: Executor,
+  workspaceId: string,
+  solutionId: string,
+  changes: Partial<SolutionValues> & EditorColumns,
+) {
+  const [row] = await db
+    .update(solutions)
+    .set({ ...changes, updatedAt: sql`now()` })
+    .where(
+      and(eq(solutions.workspaceId, workspaceId), eq(solutions.id, solutionId)),
+    )
+    .returning({ id: solutions.id });
+  return row?.id;
+}
+
+export async function deleteSolution(
+  db: Executor,
+  workspaceId: string,
+  solutionId: string,
+) {
+  const [row] = await db
+    .delete(solutions)
+    .where(
+      and(eq(solutions.workspaceId, workspaceId), eq(solutions.id, solutionId)),
+    )
+    // The incident too: the delete is announced on its channel.
+    .returning({ id: solutions.id, incidentId: solutions.incidentId });
+  return row;
+}
+
+/** How many of the incident's solutions this agent recorded. */
+export function countByAgent(
+  db: Executor,
+  workspaceId: string,
+  incidentId: string,
+  agentId: string,
+) {
+  return db.$count(
+    solutions,
+    and(
+      eq(solutions.workspaceId, workspaceId),
+      eq(solutions.incidentId, incidentId),
+      eq(solutions.createdByAgentId, agentId),
+    ),
+  );
+}

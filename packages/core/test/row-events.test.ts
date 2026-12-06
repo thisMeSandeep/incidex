@@ -36,6 +36,11 @@ import {
 import { createIncident, updateIncident } from "../src/incidents/service";
 import { closeRedis } from "../src/redis";
 import {
+  deleteSolution,
+  recordSolution,
+  updateSolution,
+} from "../src/solutions/service";
+import {
   addTimelineEvent,
   deleteTimelineEvent,
   updateTimelineEvent,
@@ -252,6 +257,59 @@ describe("findings and action items", () => {
     expect(events[5]).toMatchObject({ row: { id: item.id } });
     const done = events[5];
     expect(done?.op === "upsert" && done.row.doneAt).toBeTruthy();
+  });
+});
+
+describe("solutions", () => {
+  const solution = (incidentId?: string) => ({
+    incidentId,
+    title: "Pool too small",
+    symptoms: "remaining connection slots are reserved",
+    fix: "DB_POOL_SIZE=50",
+  });
+
+  test("on the linked incident's channel; a move tells both incidents; an unlinked one tells none", async () => {
+    const { id: first } = await newIncident();
+    const { id: second } = await newIncident();
+    const recorded = await recordSolution(admin, solution(first));
+    const [upsert] = await waitForEvents(first, 1);
+    expect(upsert).toMatchObject({
+      entity: "solution",
+      op: "upsert",
+      row: asJson(recorded),
+    });
+
+    // Moved: the first incident's page drops it, the second one's shows it.
+    await updateSolution(admin, {
+      solutionId: recorded.id,
+      incidentId: second,
+    });
+    const [left] = (await waitForEvents(first, 2)).slice(1);
+    expect(left).toMatchObject({ op: "delete", id: recorded.id });
+    const [arrived] = await waitForEvents(second, 1);
+    expect(arrived).toMatchObject({ op: "upsert", row: { id: recorded.id } });
+
+    // Unlinked: the second incident's page drops it; nobody gets the row.
+    await updateSolution(admin, { solutionId: recorded.id, incidentId: null });
+    const [unlinked] = (await waitForEvents(second, 2)).slice(1);
+    expect(unlinked).toMatchObject({ op: "delete", id: recorded.id });
+
+    const before = received.length;
+    const free = await recordSolution(admin, solution());
+    await updateSolution(admin, { solutionId: free.id, fix: "Restart" });
+    await deleteSolution(admin, { solutionId: free.id });
+    await sleep(200);
+    expect(received.length).toBe(before);
+  });
+
+  test("an edit and a delete on the incident's channel", async () => {
+    const { id: incidentId } = await newIncident();
+    const recorded = await recordSolution(admin, solution(incidentId));
+    await updateSolution(admin, { solutionId: recorded.id, fix: "Pool 60" });
+    await deleteSolution(admin, { solutionId: recorded.id });
+    const events = await waitForEvents(incidentId, 3);
+    expect(events.map((e) => e.op)).toEqual(["upsert", "upsert", "delete"]);
+    expect(events[1]).toMatchObject({ row: { fix: "Pool 60" } });
   });
 });
 

@@ -1,35 +1,17 @@
 "use client";
 
-// The incident's timeline, kept live (step 4.5). The server renders it once; after that, rows
-// arrive as stateless messages on the page's realtime connection (an agent's event shows up
-// without a refresh), and go into TanStack Query's cache.
-//
-// Messages are a hint, Postgres is the truth: a message can be lost (the connection dropped,
-// Redis was down, the server restarted), so the list is fetched again whenever that may have
-// happened: once connected (and after every reconnect), on focus, and on "resync".
-import {
-  applyRowEvent,
-  byOccurredAt,
-  parseLiveMessage,
-  RESYNC,
-  type RowEvent,
-} from "@incidex/shared";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
-import {
-  useCallback,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-  useSyncExternalStore,
-} from "react";
+// The incident's timeline, kept live (step 4.5; the live part is useLiveRows, shared with the
+// solutions since 5.1). An agent's event shows up without a refresh. This page's own adds go
+// through an outbox (4.7), so they are shown at once and sent when the connection allows.
+import { byOccurredAt, type RowEvent } from "@incidex/shared";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { deleteTimelineEventAction } from "@/actions/timeline-events";
 import { ActionForm, buttonClasses } from "@/components/action-form";
 import { LocalTime } from "@/components/local-time";
 import { Writers } from "@/components/writers";
-import { useLive } from "./live-connection";
 import { type Pending, sendEvent, TimelineOutbox } from "./outbox";
 import { AddTimelineEventForm, EditTimelineEventForm } from "./timeline-forms";
+import { refetchProblem, useLiveRows } from "./use-live-rows";
 
 /** A timeline row as JSON carries it: dates as ISO strings. */
 export interface TimelineRow {
@@ -46,12 +28,8 @@ export interface TimelineRow {
   updatedAt: string;
 }
 
-/** Why the last refetch failed, when it is not worth retrying by itself. */
-class RefetchFailed extends Error {
-  constructor(readonly status: number) {
-    super(`timeline refetch: ${status}`);
-  }
-}
+const readEvents = (body: unknown) =>
+  (body as { events: TimelineRow[] }).events;
 
 export function LiveTimeline({
   slug,
@@ -65,55 +43,16 @@ export function LiveTimeline({
   initial: TimelineRow[];
   canEdit: boolean;
 }) {
-  const queryClient = useQueryClient();
-  const { provider, state } = useLive();
-  const queryKey = useMemo(() => ["timeline", incidentId], [incidentId]);
-
-  // Ids deleted while this page is open: a late upsert must not bring one back.
-  const deleted = useRef(new Set<string>()).current;
-  // Events that arrive while a refetch is under way: its answer may be older than they are,
-  // so they are applied again on top of it.
-  const inFlight = useRef(new Set<RowEvent[]>()).current;
-
-  const timeline = useQuery({
-    queryKey,
-    queryFn: async ({ signal }) => {
-      const arrived: RowEvent[] = [];
-      inFlight.add(arrived);
-      try {
-        const response = await fetch(
-          `/api/w/${encodeURIComponent(slug)}/incidents/${encodeURIComponent(incidentId)}/timeline`,
-          { signal, cache: "no-store" },
-        );
-        if (!response.ok) throw new RefetchFailed(response.status);
-        let rows = ((await response.json()) as { events: TimelineRow[] })
-          .events;
-        for (const event of arrived) {
-          rows = applyRowEvent(rows, event, deleted, byOccurredAt);
-        }
-        return rows;
-      } finally {
-        inFlight.delete(arrived);
-      }
-    },
-    initialData: initial,
-    // The server just rendered it; the first refetch comes once the connection is up.
-    refetchOnMount: false,
-    // Signed out or no longer allowed: asking again will not help.
-    retry: (count, error) =>
-      !(error instanceof RefetchFailed && error.status < 500) && count < 3,
+  const url = `/api/w/${encodeURIComponent(slug)}/incidents/${encodeURIComponent(incidentId)}/timeline`;
+  const live = useLiveRows({
+    entity: "timelineEvent",
+    incidentId,
+    url,
+    read: readEvents,
+    initial,
+    order: byOccurredAt,
   });
-
-  /** One change into the cache, also for a refetch under way (see inFlight). */
-  const apply = useCallback(
-    (event: RowEvent) => {
-      for (const arrived of inFlight) arrived.push(event);
-      queryClient.setQueryData<TimelineRow[]>(queryKey, (rows) =>
-        rows ? applyRowEvent(rows, event, deleted, byOccurredAt) : rows,
-      );
-    },
-    [queryClient, queryKey, inFlight, deleted],
-  );
+  const { apply, listening } = live;
 
   // This page's own adds (step 4.7): shown at once, sent now or when the connection is back.
   // Created once; `apply` is read through a ref so a new one is used without a new outbox.
@@ -122,11 +61,7 @@ export function LiveTimeline({
   const [outbox] = useState(
     () =>
       new TimelineOutbox(
-        (event) =>
-          sendEvent(
-            `/api/w/${encodeURIComponent(slug)}/incidents/${encodeURIComponent(incidentId)}/timeline`,
-            event,
-          ),
+        (event) => sendEvent(url, event),
         // The saved row has the outbox entry's id, so it takes its place, and the copy that
         // arrives from the realtime server later changes nothing.
         (row) => applyRef.current({ op: "upsert", row } as RowEvent),
@@ -154,59 +89,13 @@ export function LiveTimeline({
     };
   }, [outbox]);
 
-  // Rows from the realtime server.
+  // The realtime server is reachable again, so probably the web app too.
   useEffect(() => {
-    if (!provider) return;
-    const onStateless = ({ payload }: { payload: string }) => {
-      const message = parseLiveMessage(payload);
-      if (!message) return;
-      if (message === RESYNC) {
-        void queryClient.invalidateQueries({ queryKey });
-        return;
-      }
-      // The agents here (4.6) are the presence list's.
-      if (!("op" in message)) return;
-      if (
-        message.entity !== "timelineEvent" ||
-        message.incidentId !== incidentId
-      ) {
-        return;
-      }
-      apply(message);
-    };
-    provider.on("stateless", onStateless);
-    return () => {
-      provider.off("stateless", onStateless);
-    };
-  }, [provider, queryClient, queryKey, incidentId, apply]);
+    if (listening) outbox.wake();
+  }, [listening, outbox]);
 
-  // Connected (first time or again): anything published before that was not received. This
-  // also covers the gap between the server rendering the page and the connection opening.
-  const listening = state.synced && state.connection === "connected";
-  // The browser knows at once when the network is gone; a socket can take a while to notice.
-  const online = useSyncExternalStore(
-    subscribeOnline,
-    () => navigator.onLine,
-    () => true,
-  );
-  useEffect(() => {
-    if (!listening) return;
-    void queryClient.invalidateQueries({ queryKey });
-    // The realtime server is reachable again, so probably the web app too.
-    outbox.wake();
-  }, [listening, queryClient, queryKey, outbox]);
-
-  // The server rendered the page again (this person's own add, edit or delete calls
-  // refresh()): fetch, rather than trust a list that may be older than the cache.
-  const firstInitial = useRef(initial);
-  useEffect(() => {
-    if (initial !== firstInitial.current) {
-      void queryClient.invalidateQueries({ queryKey });
-    }
-  }, [initial, queryClient, queryKey]);
-
-  const saved = timeline.data;
-  const problem = refetchProblem(timeline.error);
+  const saved = live.rows;
+  const problem = refetchProblem(live.error, "the timeline");
   // The list as shown: saved rows, and this page's unsent ones not among them yet.
   const savedIds = new Set(saved.map((row) => row.id));
   const events: Shown[] = [
@@ -216,7 +105,7 @@ export function LiveTimeline({
 
   return (
     <div className="flex flex-col gap-3">
-      {(!online || !listening) && state.refused === undefined && (
+      {!listening && !live.refused && (
         <p className="text-sm text-zinc-500">
           Offline: others' new events appear when the connection is back. Events
           you add are kept here and sent then; edit and delete need a
@@ -232,7 +121,7 @@ export function LiveTimeline({
           <button
             type="button"
             className={buttonClasses.secondary}
-            onClick={() => void timeline.refetch()}
+            onClick={live.refetch}
           >
             Try again
           </button>
@@ -301,27 +190,7 @@ export function LiveTimeline({
   );
 }
 
-function refetchProblem(error: Error | null): string | undefined {
-  if (!error) return undefined;
-  if (error instanceof RefetchFailed && error.status === 401) {
-    return "You are signed out, so the timeline no longer updates. Sign in again to see new events.";
-  }
-  if (error instanceof RefetchFailed && error.status === 404) {
-    return "This incident cannot be loaded: it may have been deleted, or you may no longer be a member.";
-  }
-  return "Could not refresh the timeline; it may be out of date.";
-}
-
 type Shown = TimelineRow | Pending;
-
-function subscribeOnline(onChange: () => void) {
-  window.addEventListener("online", onChange);
-  window.addEventListener("offline", onChange);
-  return () => {
-    window.removeEventListener("online", onChange);
-    window.removeEventListener("offline", onChange);
-  };
-}
 
 /** An event this page added that the server has not confirmed yet. */
 function PendingEvent({

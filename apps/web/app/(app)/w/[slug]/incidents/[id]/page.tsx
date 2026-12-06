@@ -3,6 +3,7 @@ import {
   getIncident,
   listActionItems,
   listFindings,
+  listIncidentSolutions,
   listMembers,
   listTimelineEvents,
   NotFound,
@@ -26,6 +27,7 @@ import { AddActionItemForm, EditActionItemForm } from "./action-item-forms";
 import { DetailsForm, FieldSelect } from "./controls";
 import { AddFindingForm, EditFindingForm } from "./finding-forms";
 import { LiveConnection } from "./live-connection";
+import { LiveSolutions, type SolutionRow } from "./live-solutions";
 import { LiveTimeline, type TimelineRow } from "./live-timeline";
 import { NotesEditor } from "./notes-editor";
 import { PresenceList } from "./presence-list";
@@ -61,10 +63,12 @@ async function Incident({
   const canEditItems = can(actor, "actionItems.write");
   const canEditTimeline = can(actor, "timelineEvents.write");
   const canEditFindings = can(actor, "findings.write");
-  const [items, events, findings, members] = await Promise.all([
+  const canRecordSolutions = can(actor, "solutions.write");
+  const [items, events, findings, solutions, members] = await Promise.all([
     listActionItems(actor, { incidentId: incident.id }),
     listTimelineEvents(actor, { incidentId: incident.id }),
     listFindings(actor, { incidentId: incident.id }),
+    listIncidentSolutions(actor, { incidentId: incident.id }),
     canCommand || canEditItems ? listMembers(actor) : Promise.resolve([]),
   ]);
   // Who can be given work: commanders and action-item owners (06-data-model.md §7.2).
@@ -210,7 +214,7 @@ async function Incident({
             <LiveTimeline
               slug={slug}
               incidentId={incident.id}
-              initial={toWire(events)}
+              initial={toWire<TimelineRow>(events)}
               canEdit={canEditTimeline}
             />
           </section>
@@ -274,6 +278,17 @@ async function Incident({
             {canEditFindings && (
               <AddFindingForm slug={slug} incidentId={incident.id} />
             )}
+          </section>
+
+          <section className="flex flex-col gap-3">
+            <h2 className="font-medium">Solutions</h2>
+            {/* Live (5.1): a solution an agent records shows up without a refresh. */}
+            <LiveSolutions
+              slug={slug}
+              incidentId={incident.id}
+              initial={toWire<SolutionRow>(solutions)}
+              canRecord={canRecordSolutions}
+            />
           </section>
 
           <section className="flex flex-col gap-3">
@@ -350,6 +365,6 @@ async function Incident({
 }
 
 /** Rows as the browser holds them: dates as ISO strings, like the live messages (step 4.5). */
-function toWire(rows: unknown[]): TimelineRow[] {
+function toWire<T>(rows: unknown[]): T[] {
   return JSON.parse(JSON.stringify(rows));
 }

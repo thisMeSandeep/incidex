@@ -81,6 +81,15 @@ export {
 } from "./rate-limits/service";
 export { closeRedis } from "./redis";
 export {
+  deleteSolution,
+  getSolution,
+  listIncidentSolutions,
+  listSolutions,
+  recordSolution,
+  type Solution,
+  updateSolution,
+} from "./solutions/service";
+export {
   addTimelineEvent,
   deleteTimelineEvent,
   listTimelineEvents,

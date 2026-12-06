@@ -1,0 +1,225 @@
+import type { Executor } from "@incidex/db";
+import {
+  incidentIdSchema,
+  listSolutionsSchema,
+  recordSolutionSchema,
+  solutionIdSchema,
+  updateSolutionSchema,
+} from "@incidex/shared";
+import {
+  type Actor,
+  assertCan,
+  assertMayDelete,
+  assertMayEdit,
+  authorColumns,
+  editorColumns,
+} from "../actor";
+import { assertRoom } from "../agent-limits";
+import { getDb } from "../db";
+import { NotFound, ValidationFailed } from "../errors";
+import { publishRowEvent } from "../events/service";
+import { type Idempotency, once } from "../idempotency/service";
+import * as incidentsData from "../incidents/data";
+import { parse } from "../validate";
+import * as solutionsData from "./data";
+
+// A solution is a known fix (step 5.1, docs/06-data-model.md §4.11). It belongs to the
+// workspace; the incident it came from is optional for people and required for agents, so an
+// agent's solution always shows on the incident it worked on. Pages with that incident open
+// get it live, on the incident's channel.
+
+// Per incident. One or two is normal; a loop reaches this.
+const MAX_SOLUTIONS_PER_AGENT = 20;
+
+const AGENTS_LINK =
+  "Agents record a solution on the incident it solved: give incidentId (from list_incidents or create_incident).";
+
+export type Solution = NonNullable<
+  Awaited<ReturnType<typeof solutionsData.findSolution>>
+>;
+
+export async function recordSolution(
+  actor: Actor,
+  input: unknown,
+  idempotency?: Idempotency,
+) {
+  const data = parse(recordSolutionSchema, input);
+  assertCan(actor, "solutions.write");
+  const { incidentId, ...values } = data;
+  if (actor.type === "agent" && !incidentId) {
+    throw new ValidationFailed({ incidentId: AGENTS_LINK });
+  }
+
+  const solution = await once(
+    actor,
+    idempotency,
+    "recordSolution",
+    data,
+    async (tx) => {
+      if (incidentId) {
+        // Locked, so the incident cannot be deleted before this row points at it.
+        if (
+          !(await incidentsData.lockIncidentKey(
+            tx,
+            actor.workspaceId,
+            incidentId,
+          ))
+        ) {
+          throw new NotFound("Incident");
+        }
+        await assertRoom(
+          actor,
+          () =>
+            solutionsData.countByAgent(
+              tx,
+              actor.workspaceId,
+              incidentId,
+              actor.id,
+            ),
+          MAX_SOLUTIONS_PER_AGENT,
+          "solutions",
+        );
+      }
+      const row = await solutionsData.insertSolution(tx, {
+        workspaceId: actor.workspaceId,
+        incidentId: incidentId ?? null,
+        ...values,
+        ...authorColumns(actor),
+      });
+      return mustFind(tx, actor, row.id);
+    },
+  );
+  await announce(actor.workspaceId, null, solution);
+  return solution;
+}
+
+/** One solution. A malformed id is NotFound, like an unknown one (it comes from a URL). */
+export async function getSolution(actor: Actor, input: unknown) {
+  assertCan(actor, "incidents.read");
+  const parsed = solutionIdSchema.safeParse(input);
+  if (!parsed.success) throw new NotFound("Solution");
+  return mustFind(getDb(), actor, parsed.data.solutionId);
+}
+
+/** The workspace's solutions, newest first, a page at a time. */
+export async function listSolutions(actor: Actor, input: unknown = {}) {
+  assertCan(actor, "incidents.read");
+  const { cursor, limit } = parse(listSolutionsSchema, input);
+  // One more than asked: whether it comes back says if there is a next page.
+  const rows = await solutionsData.listSolutions(getDb(), actor.workspaceId, {
+    cursor,
+    limit: limit + 1,
+  });
+  const items = rows.slice(0, limit);
+  const last = items.at(-1);
+  return {
+    items,
+    nextCursor: rows.length > limit && last ? last.id : undefined,
+  };
+}
+
+/** An incident's solutions, oldest first. An unknown incident is NotFound, not []. */
+export async function listIncidentSolutions(actor: Actor, input: unknown) {
+  assertCan(actor, "incidents.read");
+  const parsed = incidentIdSchema.safeParse(input);
+  if (!parsed.success) throw new NotFound("Incident");
+  const { incidentId } = parsed.data;
+  const db = getDb();
+  if (
+    !(await incidentsData.incidentExists(db, actor.workspaceId, incidentId))
+  ) {
+    throw new NotFound("Incident");
+  }
+  return solutionsData.listIncidentSolutions(db, actor.workspaceId, incidentId);
+}
+
+/**
+ * Changes the fields given and records who edited it last. A new incidentId moves the
+ * solution (the old incident's page drops it, the new one's shows it); null unlinks it.
+ */
+export async function updateSolution(actor: Actor, input: unknown) {
+  const { solutionId, ...changes } = parse(updateSolutionSchema, input);
+  assertCan(actor, "solutions.write");
+  if (actor.type === "agent" && changes.incidentId === null) {
+    throw new ValidationFailed({ incidentId: AGENTS_LINK });
+  }
+
+  const { before, solution } = await getDb().transaction(async (tx) => {
+    const before = await solutionsData.lockSolution(
+      tx,
+      actor.workspaceId,
+      solutionId,
+    );
+    if (!before) throw new NotFound("Solution");
+    assertMayEdit(actor, before, "solutions");
+    if (
+      changes.incidentId &&
+      !(await incidentsData.lockIncidentKey(
+        tx,
+        actor.workspaceId,
+        changes.incidentId,
+      ))
+    ) {
+      throw new NotFound("Incident");
+    }
+    await solutionsData.updateSolution(tx, actor.workspaceId, solutionId, {
+      ...changes,
+      ...editorColumns(actor),
+    });
+    return { before, solution: await mustFind(tx, actor, solutionId) };
+  });
+  await announce(actor.workspaceId, before.incidentId, solution);
+  return solution;
+}
+
+/** Deletes the solution for good. People only, like every delete. */
+export async function deleteSolution(actor: Actor, input: unknown) {
+  const { solutionId } = parse(solutionIdSchema, input);
+  assertCan(actor, "solutions.write");
+  assertMayDelete(actor, "solutions");
+  const deleted = await solutionsData.deleteSolution(
+    getDb(),
+    actor.workspaceId,
+    solutionId,
+  );
+  if (!deleted) throw new NotFound("Solution");
+  if (deleted.incidentId) {
+    await publishRowEvent(actor.workspaceId, deleted.incidentId, "solution", {
+      op: "delete",
+      id: deleted.id,
+    });
+  }
+}
+
+/**
+ * Tells the pages of the incident it is on now, and of the one it left (a move or an unlink),
+ * after the commit. An unlinked solution is on no incident's page, so nobody is told.
+ */
+async function announce(
+  workspaceId: string,
+  previousIncidentId: string | null,
+  solution: Solution,
+) {
+  if (previousIncidentId && previousIncidentId !== solution.incidentId) {
+    await publishRowEvent(workspaceId, previousIncidentId, "solution", {
+      op: "delete",
+      id: solution.id,
+    });
+  }
+  if (solution.incidentId) {
+    await publishRowEvent(workspaceId, solution.incidentId, "solution", {
+      op: "upsert",
+      row: solution,
+    });
+  }
+}
+
+async function mustFind(db: Executor, actor: Actor, solutionId: string) {
+  const solution = await solutionsData.findSolution(
+    db,
+    actor.workspaceId,
+    solutionId,
+  );
+  if (!solution) throw new NotFound("Solution");
+  return solution;
+}

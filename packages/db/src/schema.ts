@@ -1,5 +1,5 @@
 // The schema: phase 1, agents and authors (step 2.1), timeline events and findings (2.2),
-// agent tokens (3.2), idempotency keys (3.3), shared documents (4.1).
+// agent tokens (3.2), idempotency keys (3.3), shared documents (4.1), solutions (5.1).
 // Every table, column and index here is explained in docs/06-data-model.md.
 import { randomUUIDv7 } from "node:crypto";
 import {
@@ -20,6 +20,7 @@ import {
   date,
   foreignKey,
   index,
+  integer,
   json,
   pgEnum,
   pgTable,
@@ -557,6 +558,64 @@ export const findings = pgTable(
     ),
     check("findings_evidence_check", sql`char_length(${t.evidence}) <= 20000`),
     index("findings_incident_idx").on(t.workspaceId, t.incidentId, t.createdAt),
+  ],
+);
+
+/**
+ * A known fix: symptoms, root cause, fix, a commit or pull request link (step 5.1,
+ * docs/06-data-model.md §4.11). Belongs to the workspace, not to an incident: the incident it
+ * came from is optional, and deleting that incident keeps the solution.
+ */
+export const solutions = pgTable(
+  "solutions",
+  {
+    id: id(),
+    workspaceId: uuid("workspace_id")
+      .notNull()
+      .references(() => workspaces.id, { onDelete: "cascade" }),
+    // The incident it solved, if any. See the composite key below.
+    incidentId: uuid("incident_id"),
+    title: text("title").notNull(),
+    symptoms: text("symptoms").notNull(),
+    rootCause: text("root_cause").notNull().default(""),
+    fix: text("fix").notNull(),
+    link: text("link").notNull().default(""),
+    tags: text("tags").array().notNull().default(sql`'{}'`),
+    // How often a search result was used (counted from step 5.5).
+    usageCount: integer("usage_count").notNull().default(0),
+    ...authorColumns(),
+    ...editorColumns(),
+    ...timestamps,
+  },
+  (t) => [
+    // The migration narrows this to ON DELETE SET NULL (incident_id), as for the commander:
+    // a plain SET NULL would also null workspace_id.
+    foreignKey({
+      name: "solutions_incident_fkey",
+      columns: [t.workspaceId, t.incidentId],
+      foreignColumns: [incidents.workspaceId, incidents.id],
+    }).onDelete("set null"),
+    ...authorConstraints("solutions", t),
+    ...editorConstraints("solutions", t),
+    check(
+      "solutions_title_check",
+      sql`char_length(${t.title}) BETWEEN 1 AND 200`,
+    ),
+    check(
+      "solutions_text_check",
+      sql`char_length(${t.symptoms}) BETWEEN 1 AND 10000 AND char_length(${t.rootCause}) <= 10000 AND char_length(${t.fix}) BETWEEN 1 AND 10000`,
+    ),
+    // Shown as a link: only http(s), so javascript: can never be stored, even by a core bug.
+    check(
+      "solutions_link_check",
+      sql`${t.link} = '' OR (char_length(${t.link}) <= 2000 AND ${t.link} ~* '^https?://')`,
+    ),
+    check("solutions_tags_check", sql`cardinality(${t.tags}) <= 10`),
+    check("solutions_usage_count_check", sql`${t.usageCount} >= 0`),
+    // The list page, newest first: ids are UUID v7, so id order is creation order.
+    index("solutions_list_idx").on(t.workspaceId, t.id.desc().nullsFirst()),
+    // An incident's solutions, and the SET NULL when an incident is deleted.
+    index("solutions_incident_idx").on(t.workspaceId, t.incidentId),
   ],
 );
 

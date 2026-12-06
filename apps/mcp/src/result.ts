@@ -58,7 +58,9 @@ function messageFor(error: unknown, isWrite: boolean): string {
   if (error instanceof ValidationFailed) return badInput(error.fieldErrors);
   if (error instanceof NotFound) {
     // The same for an unknown id and another workspace's: nothing about others leaks.
-    return `${error.message}. Check the id: list_incidents shows the incidents you can see.`;
+    return error.entity === "Solution"
+      ? `${error.message}. Check the id: it is in the solution:// address of a solution you can see.`
+      : `${error.message}. Check the id: list_incidents shows the incidents you can see.`;
   }
   if (error instanceof CoreError || error instanceof TooManyCalls) {
     return error.message;

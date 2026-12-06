@@ -607,6 +607,143 @@ export const updateFindingSchema = z
 
 export type UpdateFindingInput = z.input<typeof updateFindingSchema>;
 
+// --- Solutions (step 5.1) -----------------------------------------------------------------------
+// A known fix: what it looked like, why it happened, what fixed it. Recorded by people (web) and
+// agents (record_solution), found again by search (5.2 to 5.5).
+
+export const SOLUTION_TITLE_MAX = 200;
+// Symptoms, root cause and fix each: room for log excerpts and steps, bounded like a description.
+export const SOLUTION_TEXT_MAX = 10_000;
+export const SOLUTION_LINK_MAX = 2_000;
+export const SOLUTION_TAGS_MAX = 10;
+export const SOLUTION_TAG_MAX = 32;
+const TAG_PATTERN = /^[a-z0-9][a-z0-9-]*$/;
+
+const solutionTitleSchema = z
+  .string("Enter a title")
+  .trim()
+  .min(1, "Enter a title")
+  .max(
+    SOLUTION_TITLE_MAX,
+    `Title must be at most ${SOLUTION_TITLE_MAX} characters`,
+  );
+const symptomsSchema = multilineText("the symptoms", 1, SOLUTION_TEXT_MAX);
+// Optional: a fix that works while the cause is unknown ("restart the worker") is still worth keeping.
+const rootCauseSchema = multilineText("the root cause", 0, SOLUTION_TEXT_MAX);
+const fixSchema = multilineText("the fix", 1, SOLUTION_TEXT_MAX);
+
+/** Only http and https: the link is shown as a link, and javascript: or data: would run. */
+const httpUrlSchema = z.url({ protocol: /^https?$/ });
+
+/** A commit or pull request URL, or "" for none. */
+const solutionLinkSchema = z
+  .string("link must be text")
+  .trim()
+  .max(
+    SOLUTION_LINK_MAX,
+    `Link must be at most ${SOLUTION_LINK_MAX} characters`,
+  )
+  .refine(
+    (s) => s === "" || httpUrlSchema.safeParse(s).success,
+    "Link must be an http or https address, like https://github.com/acme/api/pull/42",
+  );
+
+/**
+ * Tags as a list (agents) or "pool, Postgres" (a form field). Stored lower-case, without
+ * repeats or blanks, so "Postgres" and "postgres" are one tag.
+ */
+const solutionTagsSchema = z.preprocess(
+  (value) => {
+    const list = typeof value === "string" ? value.split(",") : value;
+    if (!Array.isArray(list)) return list;
+    const tags = list
+      .map((t) => (typeof t === "string" ? t.trim().toLowerCase() : t))
+      .filter((t) => t !== "");
+    return [...new Set(tags)];
+  },
+  z
+    .array(
+      z
+        .string("Each tag must be text")
+        .max(
+          SOLUTION_TAG_MAX,
+          `Each tag must be at most ${SOLUTION_TAG_MAX} characters`,
+        )
+        .regex(
+          TAG_PATTERN,
+          "Tags use letters, digits and dashes only, like connection-pool",
+        ),
+      "tags must be a list of words",
+    )
+    .max(SOLUTION_TAGS_MAX, `At most ${SOLUTION_TAGS_MAX} tags`),
+);
+
+export const solutionIdSchema = z.object({
+  solutionId: z.uuid("Unknown solution"),
+});
+
+export type SolutionIdInput = z.infer<typeof solutionIdSchema>;
+
+export const recordSolutionSchema = z.object({
+  // The incident it solved. People may leave it out (a known fix written up later); agents
+  // must give it (core checks), so their solution shows on the incident they worked on.
+  incidentId: z.preprocess(
+    blankToUndefined,
+    z.uuid("Unknown incident").optional(),
+  ),
+  title: solutionTitleSchema,
+  symptoms: symptomsSchema,
+  rootCause: rootCauseSchema.default(""),
+  fix: fixSchema,
+  link: solutionLinkSchema.default(""),
+  tags: solutionTagsSchema.default([]),
+});
+
+export type RecordSolutionInput = z.input<typeof recordSolutionSchema>;
+
+/** Only the fields present are changed. incidentId null (or "") unlinks the incident. */
+export const updateSolutionSchema = z
+  .object({
+    solutionId: z.uuid("Unknown solution"),
+    incidentId: z
+      .preprocess(
+        (value) => (value === "" ? null : value),
+        z.uuid("Unknown incident").nullable(),
+      )
+      .optional(),
+    title: solutionTitleSchema.optional(),
+    symptoms: symptomsSchema.optional(),
+    rootCause: rootCauseSchema.optional(),
+    fix: fixSchema.optional(),
+    link: solutionLinkSchema.optional(),
+    tags: solutionTagsSchema.optional(),
+  })
+  .refine(
+    ({ solutionId: _, ...changes }) =>
+      Object.values(changes).some((v) => v !== undefined),
+    "Nothing to change",
+  );
+
+export type UpdateSolutionInput = z.input<typeof updateSolutionSchema>;
+
+export const SOLUTION_PAGE_SIZE = 50;
+
+/** The workspace's solutions, newest first; `cursor` is the last id of the previous page. */
+export const listSolutionsSchema = z.object({
+  cursor: z.preprocess(
+    blankToUndefined,
+    z.uuid("This page link is invalid. Go back to the first page.").optional(),
+  ),
+  limit: z.coerce
+    .number()
+    .int()
+    .min(1)
+    .max(100, "limit must be at most 100")
+    .default(SOLUTION_PAGE_SIZE),
+});
+
+export type ListSolutionsInput = z.input<typeof listSolutionsSchema>;
+
 // --- Shared documents (step 4.1) ----------------------------------------------------------
 // Free text edited together (Yjs, through apps/realtime). The name is what a browser asks
 // the realtime server for, and it says where the document is stored: with the workspace in
@@ -817,6 +954,8 @@ export const ROW_ENTITIES = [
   "timelineEvent",
   "finding",
   "actionItem",
+  // On the channel of the incident it is linked to (step 5.1); an unlinked one is on none.
+  "solution",
 ] as const;
 
 export type RowEntity = (typeof ROW_ENTITIES)[number];
@@ -947,6 +1086,17 @@ export function byOccurredAt(
 ): number {
   return (
     Date.parse(a.occurredAt) - Date.parse(b.occurredAt) ||
+    (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)
+  );
+}
+
+/** Order of recording: when it was saved, then id (as the server sorts it). */
+export function byCreatedAt(
+  a: { createdAt: string; id: string },
+  b: { createdAt: string; id: string },
+): number {
+  return (
+    Date.parse(a.createdAt) - Date.parse(b.createdAt) ||
     (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)
   );
 }
