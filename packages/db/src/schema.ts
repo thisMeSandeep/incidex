@@ -1,5 +1,6 @@
 // The schema: phase 1, agents and authors (step 2.1), timeline events and findings (2.2),
-// agent tokens (3.2), idempotency keys (3.3), shared documents (4.1), solutions (5.1).
+// agent tokens (3.2), idempotency keys (3.3), shared documents (4.1), solutions (5.1) and their
+// keyword search (5.2).
 // Every table, column and index here is explained in docs/06-data-model.md.
 import { randomUUIDv7 } from "node:crypto";
 import {
@@ -586,6 +587,14 @@ export const solutions = pgTable(
     ...authorColumns(),
     ...editorColumns(),
     ...timestamps,
+    // Keyword search (step 5.2, learning/fts/learn.md): what people and agents see (title,
+    // tags, symptoms) weighs more than the answer they do not have yet (root cause, fix).
+    // solutions_tags_text is a hand-written IMMUTABLE join (migration 0010): array_to_string
+    // is only STABLE, which a generated column refuses.
+    search: tsvector("search").generatedAlwaysAs(
+      (): SQL =>
+        sql`setweight(to_tsvector('english', ${solutions.title}), 'A') || setweight(to_tsvector('english', solutions_tags_text(${solutions.tags})), 'A') || setweight(to_tsvector('english', ${solutions.symptoms}), 'B') || setweight(to_tsvector('english', ${solutions.rootCause}), 'C') || setweight(to_tsvector('english', ${solutions.fix}), 'D')`,
+    ),
   },
   (t) => [
     // The migration narrows this to ON DELETE SET NULL (incident_id), as for the commander:
@@ -616,6 +625,7 @@ export const solutions = pgTable(
     index("solutions_list_idx").on(t.workspaceId, t.id.desc().nullsFirst()),
     // An incident's solutions, and the SET NULL when an incident is deleted.
     index("solutions_incident_idx").on(t.workspaceId, t.incidentId),
+    index("solutions_search_idx").using("gin", t.search),
   ],
 );
 

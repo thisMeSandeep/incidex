@@ -87,6 +87,7 @@ export {
   listSolutions,
   recordSolution,
   type Solution,
+  searchSolutions,
   updateSolution,
 } from "./solutions/service";
 export {

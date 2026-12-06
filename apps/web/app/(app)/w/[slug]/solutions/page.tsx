@@ -1,7 +1,15 @@
-import { can, listSolutions, ValidationFailed } from "@incidex/core";
+import {
+  can,
+  listSolutions,
+  type Solution,
+  searchSolutions,
+  ValidationFailed,
+} from "@incidex/core";
+import { SOLUTION_SEARCH_LIMIT_MAX } from "@incidex/shared";
+import Form from "next/form";
 import Link from "next/link";
 import { Suspense } from "react";
-import { buttonClasses } from "@/components/action-form";
+import { buttonClasses, inputClass } from "@/components/action-form";
 import { LocalTime } from "@/components/local-time";
 import { requireWorkspace } from "@/lib/session";
 
@@ -16,6 +24,10 @@ export default function SolutionsPage({
   );
 }
 
+/** The first value of a query parameter (the form sets one; a hand-made URL may repeat it). */
+const first = (v: string | string[] | undefined) =>
+  Array.isArray(v) ? v[0] : v;
+
 async function Solutions({
   params,
   searchParams,
@@ -24,17 +36,26 @@ async function Solutions({
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
   const { slug } = await params;
-  const { cursor } = await searchParams;
+  const query = await searchParams;
   const { actor } = await requireWorkspace(slug);
   const base = `/w/${slug}/solutions`;
+  const q = first(query.q)?.trim() || undefined;
+  const cursor = first(query.cursor);
 
-  // The cursor comes from the URL, which anyone can edit: a bad one is a message.
-  let result: Awaited<ReturnType<typeof listSolutions>> | undefined;
+  // With words: the best keyword matches (step 5.2), no pages. Without: newest first, paged.
+  // Both come from the URL, which anyone can edit: a bad value is a message, not a crash.
+  let items: (Solution & { rank?: number })[] = [];
+  let nextCursor: string | undefined;
   let error: string | undefined;
   try {
-    result = await listSolutions(actor, {
-      cursor: Array.isArray(cursor) ? cursor[0] : cursor,
-    });
+    if (q) {
+      items = await searchSolutions(actor, {
+        q,
+        limit: SOLUTION_SEARCH_LIMIT_MAX,
+      });
+    } else {
+      ({ items, nextCursor } = await listSolutions(actor, { cursor }));
+    }
   } catch (e) {
     if (!(e instanceof ValidationFailed)) throw e;
     error = Object.values(e.fieldErrors)[0] ?? e.message;
@@ -51,56 +72,96 @@ async function Solutions({
         )}
       </div>
 
+      {/* A GET form: the search goes into the URL, so it survives a refresh and can be shared. */}
+      <Form action={base} className="flex flex-wrap items-center gap-2">
+        <input
+          name="q"
+          type="search"
+          placeholder='Words from the error, like ECONNREFUSED or "slots are reserved"'
+          defaultValue={q}
+          aria-label="Search solutions"
+          className={`${inputClass} min-w-64 flex-1`}
+        />
+        <button type="submit" className={buttonClasses.secondary}>
+          Search
+        </button>
+        {q && (
+          <Link href={base} className="text-sm underline">
+            Clear
+          </Link>
+        )}
+      </Form>
+
       {error ? (
         <p role="alert" className="text-sm text-red-600">
           {error}{" "}
           <Link href={base} className="underline">
-            First page
+            All solutions
           </Link>
         </p>
-      ) : result && result.items.length === 0 ? (
+      ) : items.length === 0 ? (
         <p className="text-sm text-zinc-500">
-          {cursor ? "No more solutions." : "No solutions yet."}
+          {q
+            ? "No solution contains all of these words. Try fewer or other words."
+            : cursor
+              ? "No more solutions."
+              : "No solutions yet."}
         </p>
       ) : (
-        <ul className="divide-y divide-zinc-200 rounded-md border border-zinc-200 dark:divide-zinc-800 dark:border-zinc-800">
-          {result?.items.map((solution) => (
-            <li key={solution.id}>
-              <Link
-                href={`${base}/${solution.id}`}
-                className="flex flex-col gap-1 p-3 hover:bg-zinc-50 dark:hover:bg-zinc-900"
-              >
-                <span className="font-medium break-words">
-                  {solution.title}
-                </span>
-                <span className="text-sm text-zinc-500">
-                  by {solution.createdByName}
-                  {solution.createdByType === "agent" && " (agent)"} ·{" "}
-                  <LocalTime value={solution.createdAt} />
-                  {solution.incidentTitle && ` · ${solution.incidentTitle}`}
-                  {solution.tags.length > 0 && ` · ${solution.tags.join(", ")}`}
-                </span>
-              </Link>
-            </li>
-          ))}
-        </ul>
+        <>
+          {q && (
+            <p className="text-sm text-zinc-500">
+              {items.length === SOLUTION_SEARCH_LIMIT_MAX
+                ? `The best ${items.length} matches. Add a word to narrow them down.`
+                : `${items.length} ${items.length === 1 ? "solution contains" : "solutions contain"} every word, best match first.`}
+            </p>
+          )}
+          <ul className="divide-y divide-zinc-200 rounded-md border border-zinc-200 dark:divide-zinc-800 dark:border-zinc-800">
+            {items.map((solution) => (
+              <li key={solution.id}>
+                <Link
+                  href={`${base}/${solution.id}`}
+                  className="flex flex-col gap-1 p-3 hover:bg-zinc-50 dark:hover:bg-zinc-900"
+                >
+                  <span className="font-medium break-words">
+                    {solution.title}
+                  </span>
+                  {q && (
+                    // What was done, so a result can be judged without opening it.
+                    <span className="line-clamp-2 text-sm break-words">
+                      <span className="text-zinc-500">Fix: </span>
+                      {solution.fix}
+                    </span>
+                  )}
+                  <span className="text-sm text-zinc-500">
+                    by {solution.createdByName}
+                    {solution.createdByType === "agent" && " (agent)"} ·{" "}
+                    <LocalTime value={solution.createdAt} />
+                    {solution.incidentTitle && ` · ${solution.incidentTitle}`}
+                    {solution.tags.length > 0 &&
+                      ` · ${solution.tags.join(", ")}`}
+                  </span>
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </>
       )}
 
-      <div className="flex gap-4 text-sm">
-        {cursor && (
-          <Link href={base} className="underline">
-            First page
-          </Link>
-        )}
-        {result?.nextCursor && (
-          <Link
-            href={`${base}?cursor=${result.nextCursor}`}
-            className="underline"
-          >
-            Next page
-          </Link>
-        )}
-      </div>
+      {!q && (
+        <div className="flex gap-4 text-sm">
+          {cursor && (
+            <Link href={base} className="underline">
+              First page
+            </Link>
+          )}
+          {nextCursor && (
+            <Link href={`${base}?cursor=${nextCursor}`} className="underline">
+              Next page
+            </Link>
+          )}
+        </div>
+      )}
     </main>
   );
 }

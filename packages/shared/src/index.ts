@@ -744,6 +744,36 @@ export const listSolutionsSchema = z.object({
 
 export type ListSolutionsInput = z.input<typeof listSolutionsSchema>;
 
+export const SOLUTION_SEARCH_MAX = 500;
+export const SOLUTION_SEARCH_LIMIT_MAX = 50;
+
+/**
+ * A keyword search (step 5.2): words, "a phrase", or -word to leave out (web search syntax).
+ * Every word must match, so a few distinctive ones work best. The best matches come first; there
+ * are no further pages (ranked pages shift whenever a solution changes).
+ */
+export const searchSolutionsSchema = z.object({
+  q: z
+    .string("Enter words to search for")
+    .trim()
+    .min(1, "Enter words to search for")
+    .max(
+      SOLUTION_SEARCH_MAX,
+      `Search for at most ${SOLUTION_SEARCH_MAX} characters: a few distinctive words, like the error code, work best`,
+    ),
+  limit: z.coerce
+    .number()
+    .int()
+    .min(1)
+    .max(
+      SOLUTION_SEARCH_LIMIT_MAX,
+      `limit must be at most ${SOLUTION_SEARCH_LIMIT_MAX}`,
+    )
+    .default(10),
+});
+
+export type SearchSolutionsInput = z.input<typeof searchSolutionsSchema>;
+
 // --- Shared documents (step 4.1) ----------------------------------------------------------
 // Free text edited together (Yjs, through apps/realtime). The name is what a browser asks
 // the realtime server for, and it says where the document is stored: with the workspace in

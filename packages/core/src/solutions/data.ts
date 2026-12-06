@@ -1,7 +1,7 @@
 // Solution queries (CLAUDE.md rule 8): SQL only, no actor, no permission checks. Every
 // function filters by workspace_id.
 import { type Executor, incidents, solutions } from "@incidex/db";
-import { and, asc, desc, eq, lt, sql } from "drizzle-orm";
+import { and, asc, desc, eq, lt, type SQL, sql } from "drizzle-orm";
 import type { AuthorColumns, EditorColumns } from "../actor";
 import {
   authorFields,
@@ -25,9 +25,18 @@ const editorOn = writerJoins(
 
 /** Solutions with their incident's title and their writers' names. */
 function selectSolutions(db: Executor) {
+  return selectSolutionsWith(db, {});
+}
+
+/** The same, with extra fields (a search adds its rank). */
+function selectSolutionsWith<E extends Record<string, SQL.Aliased | SQL>>(
+  db: Executor,
+  extra: E,
+) {
   return (
     db
       .select({
+        ...extra,
         id: solutions.id,
         incidentId: solutions.incidentId,
         incidentTitle: incidents.title,
@@ -140,6 +149,45 @@ export function listSolutions(
       ),
     )
     .orderBy(desc(solutions.id))
+    .limit(limit);
+}
+
+/** The tsquery for words someone typed (web search syntax; never a syntax error). */
+const keywords = (text: string) =>
+  sql`websearch_to_tsquery('english', ${text})`;
+
+/**
+ * Whether the words make an empty query: only stop words ("the of"), or no words at all ("!!").
+ * An empty query matches no row, which would look like "no solution exists". Not a table query.
+ */
+export async function isEmptyKeywordQuery(db: Executor, text: string) {
+  const { rows } = await db.execute<{ empty: boolean }>(
+    sql`SELECT numnode(${keywords(text)}) = 0 AS empty`,
+  );
+  return rows[0]?.empty ?? true;
+}
+
+/**
+ * The workspace's solutions that contain every word, best first (learning/fts/learn.md §5): the
+ * GIN index finds the matches, ts_rank orders only those. Normalization 1 divides by the log of
+ * the length, so a long pasted log does not outrank a short exact match. Ties: newest first.
+ */
+export function searchSolutions(
+  db: Executor,
+  workspaceId: string,
+  text: string,
+  limit: number,
+) {
+  const query = keywords(text);
+  const rank = sql<number>`ts_rank(${solutions.search}, ${query}, 1)`;
+  return selectSolutionsWith(db, { rank: rank.as("rank") })
+    .where(
+      and(
+        eq(solutions.workspaceId, workspaceId),
+        sql`${solutions.search} @@ ${query}`,
+      ),
+    )
+    .orderBy(desc(rank), desc(solutions.id))
     .limit(limit);
 }
 

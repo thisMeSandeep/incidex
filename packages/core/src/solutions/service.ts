@@ -3,6 +3,7 @@ import {
   incidentIdSchema,
   listSolutionsSchema,
   recordSolutionSchema,
+  searchSolutionsSchema,
   solutionIdSchema,
   updateSolutionSchema,
 } from "@incidex/shared";
@@ -22,6 +23,7 @@ import { type Idempotency, once } from "../idempotency/service";
 import * as incidentsData from "../incidents/data";
 import { parse } from "../validate";
 import * as solutionsData from "./data";
+import { keywordText } from "./keywords";
 
 // A solution is a known fix (step 5.1, docs/06-data-model.md §4.11). It belongs to the
 // workspace; the incident it came from is optional for people and required for agents, so an
@@ -116,6 +118,24 @@ export async function listSolutions(actor: Actor, input: unknown = {}) {
     items,
     nextCursor: rows.length > limit && last ? last.id : undefined,
   };
+}
+
+/**
+ * Keyword search (step 5.2): the workspace's solutions that contain every word, best match
+ * first, at most `limit`. Readers may search, like they may read. Words too common to search for
+ * are a ValidationFailed, so "nothing found" always means nothing matched.
+ */
+export async function searchSolutions(actor: Actor, input: unknown) {
+  assertCan(actor, "incidents.read");
+  const { q, limit } = parse(searchSolutionsSchema, input);
+  const text = keywordText(q);
+  const db = getDb();
+  if (await solutionsData.isEmptyKeywordQuery(db, text)) {
+    throw new ValidationFailed({
+      q: "These words are too common to search for (like the, of, and). Search for distinctive words: the error message, the service, the setting.",
+    });
+  }
+  return solutionsData.searchSolutions(db, actor.workspaceId, text, limit);
 }
 
 /** An incident's solutions, oldest first. An unknown incident is NotFound, not []. */

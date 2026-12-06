@@ -1,14 +1,15 @@
-import { recordSolution } from "@incidex/core";
+import { recordSolution, type Solution, searchSolutions } from "@incidex/core";
 import {
   recordSolutionSchema,
   SOLUTION_TAG_MAX,
   SOLUTION_TAGS_MAX,
+  searchSolutionsSchema,
 } from "@incidex/shared";
 import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import type { McpContext } from "../admit";
 import { idempotencyKey, incidentId } from "./common";
-import { defineWriteTool } from "./define";
+import { defineReadTool, defineWriteTool } from "./define";
 
 const { title, symptoms, rootCause, fix, link } = recordSolutionSchema.shape;
 const recordInput = z.strictObject({
@@ -42,10 +43,72 @@ const recordInput = z.strictObject({
   idempotencyKey,
 });
 
+const searchInput = z.strictObject({
+  q: searchSolutionsSchema.shape.q.describe(
+    'A few distinctive words from the problem: the error code or message, the service, the setting, like ECONNREFUSED postgres or "connection slots are reserved". Every word must appear in a solution, so fewer words find more. "Quotes" for an exact phrase, -word to leave one out.',
+  ),
+  limit: z
+    .int("limit must be a whole number")
+    .min(1, "limit must be at least 1")
+    .max(20, "limit must be at most 20")
+    .default(5)
+    .describe("How many solutions to return, best first (1 to 20, default 5)."),
+});
+
+// Long text is cut, so that five results cannot fill the agent's context; the address gives the rest.
+const CUT = 1_000;
+const cut = (text: string) =>
+  text.length > CUT
+    ? `${text.slice(0, CUT)}… (cut; read the solution:// address for all)`
+    : text;
+
+/** One result as the agent reads it. */
+function brief(solution: Solution & { rank: number }) {
+  return {
+    id: solution.id,
+    address: `solution://${solution.id}`,
+    title: solution.title,
+    symptoms: cut(solution.symptoms),
+    rootCause: cut(solution.rootCause),
+    fix: cut(solution.fix),
+    link: solution.link,
+    tags: solution.tags,
+    incidentId: solution.incidentId,
+    incidentTitle: solution.incidentTitle,
+    usageCount: solution.usageCount,
+    recordedBy: solution.createdByName,
+    recordedByType: solution.createdByType,
+    recordedAt: solution.createdAt,
+    // Only for ordering these results; it means nothing on its own.
+    rank: Math.round(solution.rank * 1000) / 1000,
+  };
+}
+
+const NONE =
+  "No solution contains all of these words. Try fewer or other words (the error code, the service name), or this is new: investigate it and record_solution once it is fixed.";
+
 export function registerSolutionTools(
   server: McpServer,
   context: McpContext,
 ): void {
+  defineReadTool(
+    server,
+    context,
+    {
+      name: "search_solutions",
+      title: "Search solutions",
+      description:
+        "Look for fixes recorded earlier, by people or agents, before you start debugging: someone may have solved this already. Searches titles, tags, symptoms, root causes and fixes by keywords (not by meaning yet). Returns JSON: items, best match first, each with its symptoms, root cause, fix, the commit or pull request, and the incident it came from. Check that a fix fits your case before applying it; read solution://<id> for the full text.",
+      input: searchInput,
+    },
+    async (actor, input) => {
+      const rows = await searchSolutions(actor, input);
+      return rows.length > 0
+        ? { items: rows.map(brief) }
+        : { items: [], note: NONE };
+    },
+  );
+
   defineWriteTool(
     server,
     context,

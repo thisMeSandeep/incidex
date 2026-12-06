@@ -9,6 +9,7 @@ import {
   createAgentToken,
   createIncident,
   NotFound,
+  recordSolution,
   revokeAgentToken,
   updateIncident,
 } from "@incidex/core";
@@ -79,7 +80,7 @@ async function callJson(name: string, args?: Record<string, unknown>) {
   return JSON.parse(text);
 }
 
-const READS = ["list_incidents", "get_incident"];
+const READS = ["list_incidents", "get_incident", "search_solutions"];
 const WRITES = [
   "create_incident",
   "update_status",
@@ -90,9 +91,11 @@ const WRITES = [
 ];
 
 describe("what the server offers", () => {
-  test("eight tools, with every argument described, and no way to delete", async () => {
+  test("nine tools, with every argument described, and no way to delete", async () => {
     const { tools } = await (await connect()).listTools();
-    expect(tools.map((t) => t.name)).toEqual([...READS, ...WRITES]);
+    expect(tools.map((t) => t.name).sort()).toEqual(
+      [...READS, ...WRITES].sort(),
+    );
     for (const tool of tools) {
       expect(tool.description).toBeTruthy();
       expect(tool.annotations).toMatchObject({
@@ -118,7 +121,7 @@ describe("what the server offers", () => {
 
   test("list_incidents advertises the allowed values and needs no argument", async () => {
     const { tools } = await (await connect()).listTools();
-    const schema = tools[0]?.inputSchema;
+    const schema = tools.find((t) => t.name === "list_incidents")?.inputSchema;
     expect(schema?.required ?? []).toEqual([]);
     expect(schema?.properties).toMatchObject({
       status: { items: { enum: expect.arrayContaining(["investigating"]) } },
@@ -546,6 +549,68 @@ describe("record_solution", () => {
     );
     expect(foreign).toEqual(unknown);
     expect(foreign.isError).toBe(true);
+  });
+});
+
+describe("search_solutions", () => {
+  test("finds by keywords, best first, in a short form with the address of each", async () => {
+    const word = `zeta${randomUUIDv7().slice(-8).replace(/-/g, "")}`;
+    await recordSolution(responder, {
+      title: "Restart the stalled workers",
+      symptoms: "Workers stall",
+      fix: `Restart ${word}`,
+    });
+    const best = await recordSolution(responder, {
+      title: `${word} pool exhausted`,
+      symptoms: `${"ERROR: remaining connection slots are reserved\n".repeat(60)}`,
+      fix: "DB_POOL_SIZE=50",
+      tags: ["postgres"],
+    });
+    const { items } = await callJson("search_solutions", { q: word });
+    expect(items.map((i: { id: string }) => i.id)[0]).toBe(best.id);
+    expect(items).toHaveLength(2);
+    expect(items[0]).toMatchObject({
+      address: `solution://${best.id}`,
+      tags: ["postgres"],
+      recordedBy: "Bo",
+      recordedByType: "human",
+    });
+    // Long text is cut, with a pointer to the rest.
+    expect(items[0].symptoms.length).toBeLessThan(1_100);
+    expect(items[0].symptoms).toMatch(/cut; read the solution:\/\/ address/);
+    expect(items[0].rank).toBeGreaterThan(items[1].rank);
+  });
+
+  test("nothing found says what to try; words too common are an error that says why", async () => {
+    const none = await callJson("search_solutions", {
+      q: `nothing-like-${randomUUIDv7()}`,
+    });
+    expect(none).toMatchObject({
+      items: [],
+      note: expect.stringMatching(/fewer or other words/),
+    });
+    const common = await call("search_solutions", { q: "the of and" });
+    expect(common.isError).toBe(true);
+    expect(common.text).toMatch(/too common/);
+  });
+
+  test("another workspace's solutions are not found; a read token may search", async () => {
+    const eve = await makeWorkspace(await makeUser("Eve"));
+    const word = `omega${randomUUIDv7().slice(-8).replace(/-/g, "")}`;
+    await recordSolution(eve.actor, { title: word, symptoms: "x", fix: "y" });
+    // connect() without a caller uses the read-only token.
+    expect(await callJson("search_solutions", { q: word })).toMatchObject({
+      items: [],
+    });
+  });
+
+  test("limit is 1 to 20", async () => {
+    const { text, isError } = await call("search_solutions", {
+      q: "pool",
+      limit: 21,
+    });
+    expect(isError).toBe(true);
+    expect(text).toMatch(/limit must be at most 20/);
   });
 });
 
