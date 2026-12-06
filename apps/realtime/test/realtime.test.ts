@@ -72,6 +72,8 @@ function spawnServer(port: number, extra: Record<string, string> = {}) {
       BETTER_AUTH_URL: ORIGIN,
       REALTIME_PORT: String(port),
       REALTIME_TOKEN_SECRET: TEST_REALTIME_TOKEN_SECRET,
+      // No embeddings worker: it would call OpenRouter with a key from the developer's .env.
+      OPENROUTER_API_KEY: "",
       // Every second instead of every minute, so role changes show up quickly.
       REALTIME_ACCESS_CHECK_SECONDS: "1",
       ...(process.env.REDIS_URL ? { REDIS_URL: process.env.REDIS_URL } : {}),

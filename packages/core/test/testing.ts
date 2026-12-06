@@ -5,6 +5,7 @@ import { testDatabaseUrl, truncateAll } from "@incidex/db/testing";
 import { and, eq, sql } from "drizzle-orm";
 import { getDb } from "../src/db";
 import { signDocumentToken } from "../src/documents/token";
+import { emptyEmbeddingQueue } from "../src/embeddings/service";
 
 export { migrateTestDb, testDatabaseUrl } from "@incidex/db/testing";
 export {
@@ -34,9 +35,13 @@ export function pointAtTestDatabase(): void {
   process.env.DATABASE_URL = testDatabaseUrl();
 }
 
-/** Empties every table. */
+/**
+ * Empties every table, and the test database's embedding queue: saves queue jobs that no
+ * worker runs in tests (step 5.3), and they would pile up in Redis from run to run.
+ */
 export async function emptyTestDatabase(): Promise<void> {
   await truncateAll(getDb());
+  await emptyEmbeddingQueue();
 }
 
 /**

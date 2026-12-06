@@ -12,7 +12,9 @@
     "test": "vitest run"
   },
   "dependencies": {
+    "@incidex/ai": "workspace:*",
     "@incidex/db": "workspace:*",
+    "@incidex/jobs": "workspace:*",
     "@incidex/shared": "workspace:*",
     "@react-email/render": "2.3.1",
     "better-auth": "1.7.25",

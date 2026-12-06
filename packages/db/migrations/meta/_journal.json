@@ -78,6 +78,13 @@
       "when": 1796564611396,
       "tag": "0010_solutions_search",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1796566935255,
+      "tag": "0011_embeddings",
+      "breakpoints": true
     }
   ]
 }

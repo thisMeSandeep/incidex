@@ -7,6 +7,7 @@ import {
 } from "@incidex/shared";
 import { type Actor, assertCan, authorColumns } from "../actor";
 import { getDb } from "../db";
+import { queueEmbedding } from "../embeddings/service";
 import { NotFound } from "../errors";
 import { publishRowEvent } from "../events/service";
 
@@ -47,6 +48,12 @@ export async function createIncident(
   await publishRowEvent(actor.workspaceId, incident.id, "incident", {
     op: "upsert",
     row: incident,
+  });
+  // In the background (step 5.3); never fails the save.
+  await queueEmbedding({
+    kind: "incident",
+    workspaceId: actor.workspaceId,
+    id: incident.id,
   });
   return incident;
 }
@@ -165,6 +172,14 @@ export async function updateIncident(
     op: "upsert",
     row: incident,
   });
+  // A changed title or description cleared the embedding (step 5.3).
+  if (fields.title !== undefined || fields.description !== undefined) {
+    await queueEmbedding({
+      kind: "incident",
+      workspaceId: actor.workspaceId,
+      id: incidentId,
+    });
+  }
   if (statusEventId) {
     const event = await timelineData.findTimelineEvent(
       getDb(),

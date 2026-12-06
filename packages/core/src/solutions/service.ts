@@ -17,6 +17,7 @@ import {
 } from "../actor";
 import { assertRoom } from "../agent-limits";
 import { getDb } from "../db";
+import { queueEmbedding } from "../embeddings/service";
 import { NotFound, ValidationFailed } from "../errors";
 import { publishRowEvent } from "../events/service";
 import { type Idempotency, once } from "../idempotency/service";
@@ -92,6 +93,7 @@ export async function recordSolution(
     },
   );
   await announce(actor.workspaceId, null, solution);
+  await embedLater(actor, solution.id);
   return solution;
 }
 
@@ -189,6 +191,10 @@ export async function updateSolution(actor: Actor, input: unknown) {
     return { before, solution: await mustFind(tx, actor, solutionId) };
   });
   await announce(actor.workspaceId, before.incidentId, solution);
+  // A changed text cleared the embedding; the same text kept it, and the job will see that.
+  if (TEXT_FIELDS.some((field) => changes[field] !== undefined)) {
+    await embedLater(actor, solutionId);
+  }
   return solution;
 }
 
@@ -232,6 +238,18 @@ async function announce(
       row: solution,
     });
   }
+}
+
+/** The fields an embedding is made from (step 5.3). */
+const TEXT_FIELDS = ["title", "symptoms", "rootCause", "fix", "tags"] as const;
+
+/** After the commit: the worker embeds it in the background. Never fails the save. */
+function embedLater(actor: Actor, id: string) {
+  return queueEmbedding({
+    kind: "solution",
+    workspaceId: actor.workspaceId,
+    id,
+  });
 }
 
 async function mustFind(db: Executor, actor: Actor, solutionId: string) {

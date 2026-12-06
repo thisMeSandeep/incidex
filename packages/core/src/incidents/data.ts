@@ -6,6 +6,7 @@ import { and, desc, eq, inArray, type SQL, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import type { AuthorColumns } from "../actor";
 import { authorFields, writerJoins, writerTables } from "../authors";
+import { clearEmbeddingUnless } from "../embeddings/data";
 import type { Cursor } from "./cursor";
 
 const commander = alias(users, "commander");
@@ -150,10 +151,20 @@ export async function updateIncident(
   },
 ) {
   const { status, ...rest } = changes;
+  // A change to the text clears the embedding (step 5.3); the same text keeps it.
+  const sameText = [
+    rest.title !== undefined && eq(incidents.title, rest.title),
+    rest.description !== undefined &&
+      eq(incidents.description, rest.description),
+  ].filter((c) => c !== false);
   const [row] = await db
     .update(incidents)
     .set({
       ...rest,
+      ...clearEmbeddingUnless(
+        incidents,
+        sameText.length > 0 ? and(...sameText) : undefined,
+      ),
       ...(status && {
         status,
         resolvedAt:

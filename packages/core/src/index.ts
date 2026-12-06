@@ -31,6 +31,10 @@ export {
   readTokenFor,
   storeDocument,
 } from "./documents/service";
+export {
+  type EmbeddingWorker,
+  startEmbeddingWorker,
+} from "./embeddings/service";
 export { appOrigin, realtimeEnv } from "./env";
 export {
   Conflict,

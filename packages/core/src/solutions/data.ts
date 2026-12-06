@@ -9,6 +9,7 @@ import {
   writerJoins,
   writerTables,
 } from "../authors";
+import { clearEmbeddingUnless } from "../embeddings/data";
 
 const author = writerTables("author");
 const editor = writerTables("editor");
@@ -207,16 +208,34 @@ export function listIncidentSolutions(
     .orderBy(asc(solutions.createdAt), asc(solutions.id));
 }
 
-/** Changes only the fields given and records the editor. Returns the id, or undefined. */
+/**
+ * Changes only the fields given and records the editor. A change to the text clears the
+ * embedding (step 5.3); the same text keeps it. Returns the id, or undefined.
+ */
 export async function updateSolution(
   db: Executor,
   workspaceId: string,
   solutionId: string,
   changes: Partial<SolutionValues> & EditorColumns,
 ) {
+  const { title, symptoms, rootCause, fix, tags } = changes;
+  const sameText = [
+    title !== undefined && eq(solutions.title, title),
+    symptoms !== undefined && eq(solutions.symptoms, symptoms),
+    rootCause !== undefined && eq(solutions.rootCause, rootCause),
+    fix !== undefined && eq(solutions.fix, fix),
+    tags !== undefined && eq(solutions.tags, tags),
+  ].filter((c) => c !== false);
   const [row] = await db
     .update(solutions)
-    .set({ ...changes, updatedAt: sql`now()` })
+    .set({
+      ...changes,
+      ...clearEmbeddingUnless(
+        solutions,
+        sameText.length > 0 ? and(...sameText) : undefined,
+      ),
+      updatedAt: sql`now()`,
+    })
     .where(
       and(eq(solutions.workspaceId, workspaceId), eq(solutions.id, solutionId)),
     )

@@ -1,6 +1,6 @@
 // The schema: phase 1, agents and authors (step 2.1), timeline events and findings (2.2),
-// agent tokens (3.2), idempotency keys (3.3), shared documents (4.1), solutions (5.1) and their
-// keyword search (5.2).
+// agent tokens (3.2), idempotency keys (3.3), shared documents (4.1), solutions (5.1), their
+// keyword search (5.2) and embeddings on solutions and incidents (5.3).
 // Every table, column and index here is explained in docs/06-data-model.md.
 import { randomUUIDv7 } from "node:crypto";
 import {
@@ -31,6 +31,7 @@ import {
   unique,
   uniqueIndex,
   uuid,
+  vector,
 } from "drizzle-orm/pg-core";
 
 // IDs are UUID v7, made in application code: Postgres 17 has no uuidv7() (it arrived in 18).
@@ -82,6 +83,33 @@ export const documentKind = pgEnum("document_kind", DOCUMENT_KINDS);
 // cannot be deleted alone, but deleting its workspace removes the agent and its rows together.
 
 /** Who wrote the row: exactly one is set (`<table>_one_author`). */
+/**
+ * How many numbers one embedding holds (step 5.3): mongodb/voyage-4 returns 1024, checked with
+ * a real call. A model of another size needs a migration; the worker refuses to write a
+ * mismatch rather than fail at the database.
+ */
+export const EMBEDDING_DIMENSIONS = 1024;
+
+/**
+ * An embedding of the row's text and the model that made it (step 5.3). Null until the
+ * background job fills it, and cleared by an edit of the text, so "needs an embedding" is
+ * "embedding IS NULL, or made by another model". Written only by the embeddings worker.
+ */
+const embeddingColumns = () => ({
+  embedding: vector("embedding", { dimensions: EMBEDDING_DIMENSIONS }),
+  embeddingModel: text("embedding_model"),
+});
+
+/** Both set or both null: an embedding always says which model made it. */
+const embeddingCheck = (
+  table: string,
+  t: { embedding: AnyPgColumn; embeddingModel: AnyPgColumn },
+) =>
+  check(
+    `${table}_embedding_check`,
+    sql`(${t.embedding} IS NULL) = (${t.embeddingModel} IS NULL)`,
+  );
+
 const authorColumns = () => ({
   createdByUserId: uuid("created_by_user_id").references(() => users.id),
   createdByAgentId: uuid("created_by_agent_id"),
@@ -412,6 +440,7 @@ export const incidents = pgTable(
       (): SQL =>
         sql`setweight(to_tsvector('english', ${incidents.title}), 'A') || setweight(to_tsvector('english', ${incidents.description}), 'B')`,
     ),
+    ...embeddingColumns(),
   },
   (t) => [
     // Adds no rule (id is already unique); it is the target of action_items' composite key.
@@ -424,6 +453,7 @@ export const incidents = pgTable(
       foreignColumns: [members.workspaceId, members.userId],
     }).onDelete("set null"),
     ...authorConstraints("incidents", t),
+    embeddingCheck("incidents", t),
     check(
       "incidents_title_check",
       sql`char_length(${t.title}) BETWEEN 1 AND 200`,
@@ -595,6 +625,7 @@ export const solutions = pgTable(
       (): SQL =>
         sql`setweight(to_tsvector('english', ${solutions.title}), 'A') || setweight(to_tsvector('english', solutions_tags_text(${solutions.tags})), 'A') || setweight(to_tsvector('english', ${solutions.symptoms}), 'B') || setweight(to_tsvector('english', ${solutions.rootCause}), 'C') || setweight(to_tsvector('english', ${solutions.fix}), 'D')`,
     ),
+    ...embeddingColumns(),
   },
   (t) => [
     // The migration narrows this to ON DELETE SET NULL (incident_id), as for the commander:
@@ -621,6 +652,7 @@ export const solutions = pgTable(
     ),
     check("solutions_tags_check", sql`cardinality(${t.tags}) <= 10`),
     check("solutions_usage_count_check", sql`${t.usageCount} >= 0`),
+    embeddingCheck("solutions", t),
     // The list page, newest first: ids are UUID v7, so id order is creation order.
     index("solutions_list_idx").on(t.workspaceId, t.id.desc().nullsFirst()),
     // An incident's solutions, and the SET NULL when an incident is deleted.
