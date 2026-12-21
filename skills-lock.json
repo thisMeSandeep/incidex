@@ -1,67 +1,74 @@
 {
-  "version": 2,
   "skills": {
     "add": {
-      "source": "vercel/turborepo",
       "commit": "67484391f9090c51a888221998b042a31a93e49d",
-      "sourceType": "github",
+      "computedHash": "ef75a72c0728dce1139062476492c7e916c0778e78a93ccb65c0195e22dfb534",
       "skillPath": "skills/add/SKILL.md",
-      "computedHash": "ef75a72c0728dce1139062476492c7e916c0778e78a93ccb65c0195e22dfb534"
+      "source": "vercel/turborepo",
+      "sourceType": "github"
     },
     "better-auth-best-practices": {
-      "source": "better-auth/skills",
       "commit": "20c9e88a5c007461a703f1c213572b073196113e",
-      "sourceType": "github",
+      "computedHash": "2773c3687f2cf96d659049ebf2d8c86058a33541b09360712df0dc6b1404c403",
       "skillPath": "better-auth/best-practices/SKILL.md",
-      "computedHash": "2773c3687f2cf96d659049ebf2d8c86058a33541b09360712df0dc6b1404c403"
+      "source": "better-auth/skills",
+      "sourceType": "github"
     },
     "better-auth-security-best-practices": {
-      "source": "better-auth/skills",
       "commit": "20c9e88a5c007461a703f1c213572b073196113e",
-      "sourceType": "github",
+      "computedHash": "36e9710eaa13c61c00bec00a4902fdc6ed829e6de13127238ae57494e93c1d9d",
       "skillPath": "security/SKILL.md",
-      "computedHash": "36e9710eaa13c61c00bec00a4902fdc6ed829e6de13127238ae57494e93c1d9d"
+      "source": "better-auth/skills",
+      "sourceType": "github"
+    },
+    "codebase-visualiser": {
+      "commit": "4d583c368c856241e14f1ccf5f999426f54da54a",
+      "computedHash": "cf709d9c99783daf99008ef33c33a402185d3929f1e2fde558c185a37e2dda40",
+      "skillPath": "skills/codebase-visualiser/SKILL.md",
+      "source": "thisMeSandeep/wowskills",
+      "sourceType": "github"
     },
     "create-auth": {
-      "source": "better-auth/skills",
       "commit": "20c9e88a5c007461a703f1c213572b073196113e",
-      "sourceType": "github",
+      "computedHash": "6f68253a5ab812aa8c9b70c57609aca763093a594e3b07163142e0fa7d64904a",
       "skillPath": "better-auth/create-auth/SKILL.md",
-      "computedHash": "6f68253a5ab812aa8c9b70c57609aca763093a594e3b07163142e0fa7d64904a"
+      "source": "better-auth/skills",
+      "sourceType": "github"
     },
     "email-and-password-best-practices": {
-      "source": "better-auth/skills",
       "commit": "20c9e88a5c007461a703f1c213572b073196113e",
-      "sourceType": "github",
+      "computedHash": "407c1244202876daa748818ed41dc55afde1b3f7aec48ae3a1f1c8a7ee40465e",
       "skillPath": "better-auth/emailAndPassword/SKILL.md",
-      "computedHash": "407c1244202876daa748818ed41dc55afde1b3f7aec48ae3a1f1c8a7ee40465e"
+      "source": "better-auth/skills",
+      "sourceType": "github"
     },
     "mcp-builder": {
-      "source": "anthropics/skills",
       "commit": "e4bb5d960d87126ff3b3a8af1a104b7db67560ba",
-      "sourceType": "github",
+      "computedHash": "5a699fa929d99d7e6b1ebe10f13bf960d9ad452b70bd0733efd5d1de9524e285",
       "skillPath": "skills/mcp-builder/SKILL.md",
-      "computedHash": "5a699fa929d99d7e6b1ebe10f13bf960d9ad452b70bd0733efd5d1de9524e285"
+      "source": "anthropics/skills",
+      "sourceType": "github"
     },
     "organization-best-practices": {
-      "source": "better-auth/skills",
       "commit": "20c9e88a5c007461a703f1c213572b073196113e",
-      "sourceType": "github",
+      "computedHash": "e5b1238c3b62c789918fe397ed52787742e50944343de33f459629f29b0fe922",
       "skillPath": "better-auth/organization/SKILL.md",
-      "computedHash": "e5b1238c3b62c789918fe397ed52787742e50944343de33f459629f29b0fe922"
+      "source": "better-auth/skills",
+      "sourceType": "github"
     },
     "turborepo": {
-      "source": "vercel/turborepo",
       "commit": "67484391f9090c51a888221998b042a31a93e49d",
-      "sourceType": "github",
+      "computedHash": "49bb6427015253ce5d93f15dfa6c9ade3f8528f0fbe54769b6da1e1458f058d4",
       "skillPath": "skills/turborepo/SKILL.md",
-      "computedHash": "49bb6427015253ce5d93f15dfa6c9ade3f8528f0fbe54769b6da1e1458f058d4"
+      "source": "vercel/turborepo",
+      "sourceType": "github"
     },
     "unslop": {
-      "source": "theclaymethod/unslop",
-      "sourceType": "github",
+      "computedHash": "9bfac49fc53b8f726eeec3e91db1bfd73e34dff5631cb9d08db77d115636a185",
       "skillPath": "SKILL.md",
-      "computedHash": "9bfac49fc53b8f726eeec3e91db1bfd73e34dff5631cb9d08db77d115636a185"
+      "source": "theclaymethod/unslop",
+      "sourceType": "github"
     }
-  }
+  },
+  "version": 2
 }

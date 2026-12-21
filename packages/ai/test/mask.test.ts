@@ -22,6 +22,9 @@ describe("maskSecrets", () => {
     ["pushed with ghp_0123456789abcdefghijABCDEFGHIJ", "pushed with [key]"],
     ["aws AKIAABCDEFGHIJKLMNOP", "aws [key]"],
     ["agent inx_IuqtdMo_abcdefghijklmnop", "agent [key]"],
+    ["Authorization: Bearer abc", "Authorization: Bearer [token]"],
+    ['api_key="two words"', 'api_key="[secret]"'],
+    ["DB_PASSWORD='two, words'", "DB_PASSWORD='[secret]'"],
     ["DB_PASSWORD=correct-horse-battery", "DB_PASSWORD=[secret]"],
     ['{"client_secret": "s3cr3t-value-123"}', '{"client_secret": "[secret]"}'],
     [

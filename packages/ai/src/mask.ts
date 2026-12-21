@@ -12,14 +12,19 @@ const RULES: [RegExp, string][] = [
   // A JWT: three base64url parts, the first two starting with {" encoded (eyJ).
   [/\beyJ[\w-]{4,}\.eyJ[\w-]{4,}\.[\w-]*/g, "[jwt]"],
   // Authorization: Bearer <anything>.
-  [/\b(bearer)\s+[\w.~+/=-]{8,}/gi, "$1 [token]"],
+  [/\b(bearer)\s+[\w.~+/=-]+/gi, "$1 [token]"],
   // Keys recognisable by their prefix: OpenAI/OpenRouter/Anthropic, GitHub, GitLab, Slack, AWS,
   // Google, Resend, Stripe, and Incidex's own agent tokens.
   [
     /\b(?:sk-(?:or-v1-|ant-|proj-)?[\w-]{16,}|gh[pousr]_\w{20,}|github_pat_\w{20,}|glpat-[\w-]{20,}|xox[abprs]-[\w-]{10,}|AKIA[0-9A-Z]{16}|AIza[\w-]{35}|re_\w{16,}|[rsp]k_(?:live|test)_\w{16,}|inx_[\w-]{16,})/g,
     "[key]",
   ],
-  // NAME=value or "name": "value", where the name says it is secret (DB_PASSWORD=..., api_key: ...).
+  // Quoted assignments can contain spaces, punctuation and escaped quotes.
+  [
+    /\b(\w*(?:password|passwd|secret|api[_-]?key|access[_-]?key|token)\w*["']?\s*[:=]\s*)(["'])(?:\\[^\r\n]|(?!\2)[^\\\r\n])*\2/gi,
+    "$1$2[secret]$2",
+  ],
+  // Unquoted NAME=value assignments, also used for truncated log lines.
   [
     /\b(\w*(?:password|passwd|secret|api[_-]?key|access[_-]?key|token)\w*["']?\s*[:=]\s*["']?)[^\s"',;&]{8,}/gi,
     "$1[secret]",
