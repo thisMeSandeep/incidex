@@ -35,6 +35,14 @@ describe("maskSecrets", () => {
     expect(maskSecrets(text)).toBe(masked);
   });
 
+  it("keeps every line break, also inside a match", () => {
+    const text =
+      "Authorization: Bearer\nabcdef0123456789\npassword:\nhunter2-hunter2\ntoken=\n'a b'";
+    const masked = maskSecrets(text);
+    expect(masked).not.toMatch(/abcdef0123456789|hunter2|a b/);
+    expect(masked.split("\n")).toHaveLength(text.split("\n").length);
+  });
+
   it("leaves the words a search needs", () => {
     const log = [
       "ERROR: remaining connection slots are reserved",

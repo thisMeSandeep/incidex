@@ -8,6 +8,7 @@ import {
   listMembers,
   listTimelineEvents,
   NotFound,
+  timelineExtractionAvailable,
 } from "@incidex/core";
 import { documentName, SEVERITIES, statusChoices } from "@incidex/shared";
 import Link from "next/link";
@@ -233,6 +234,7 @@ async function Incident({
               incidentId={incident.id}
               initial={toWire<TimelineRow>(events)}
               canEdit={canEditTimeline}
+              canExtract={timelineExtractionAvailable()}
             />
           </section>
 

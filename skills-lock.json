@@ -28,6 +28,13 @@
       "source": "thisMeSandeep/wowskills",
       "sourceType": "github"
     },
+    "concept-visualiser": {
+      "commit": "ae23ecafe81ff400203e82d84aa4a3b0f4438d68",
+      "computedHash": "a972410f02818457c78e87c2c7567518989de62e270d52454a9d875fe79fb2d5",
+      "skillPath": "skills/concept-visualiser/SKILL.md",
+      "source": "thisMeSandeep/wowskills",
+      "sourceType": "github"
+    },
     "create-auth": {
       "commit": "20c9e88a5c007461a703f1c213572b073196113e",
       "computedHash": "6f68253a5ab812aa8c9b70c57609aca763093a594e3b07163142e0fa7d64904a",

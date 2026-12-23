@@ -32,11 +32,16 @@ export class ValidationFailed extends CoreError {
 }
 
 /**
- * A service we depend on (email) kept failing after retries. Nothing was changed, and the
+ * A service we depend on (email, the AI model) kept failing after retries. Nothing was changed, and the
  * same request can be sent again later.
  */
 export class Unavailable extends CoreError {
   readonly code = "UNAVAILABLE";
+}
+
+/** The person has used up their allowance of something costly for now. Nothing was done. */
+export class TooManyRequests extends CoreError {
+  readonly code = "TOO_MANY_REQUESTS";
 }
 
 /** The request is valid but clashes with the current state (last admin, slug taken, ...). */

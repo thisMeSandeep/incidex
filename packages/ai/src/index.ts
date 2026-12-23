@@ -6,4 +6,11 @@ export {
   EmbeddingFailed,
   openRouterEmbedder,
 } from "./embeddings";
+export {
+  configuredTimelineExtractor,
+  EXTRACTED_EVENTS_MAX,
+  type ExtractedEvent,
+  ExtractionFailed,
+  type TimelineExtractor,
+} from "./extraction";
 export { maskSecrets } from "./mask";

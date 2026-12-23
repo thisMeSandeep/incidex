@@ -9,6 +9,7 @@ import { deleteTimelineEventAction } from "@/actions/timeline-events";
 import { ActionForm, buttonClasses } from "@/components/action-form";
 import { LocalTime } from "@/components/local-time";
 import { Writers } from "@/components/writers";
+import { ExtractEvents } from "./extract-events";
 import { type Pending, sendEvent, TimelineOutbox } from "./outbox";
 import { AddTimelineEventForm, EditTimelineEventForm } from "./timeline-forms";
 import { refetchProblem, useLiveRows } from "./use-live-rows";
@@ -36,14 +37,18 @@ export function LiveTimeline({
   incidentId,
   initial,
   canEdit,
+  canExtract,
 }: {
   slug: string;
   incidentId: string;
   /** The server's list as it rendered the page. */
   initial: TimelineRow[];
   canEdit: boolean;
+  /** Whether the server has a chat model to read events from pasted text (step 6.2). */
+  canExtract: boolean;
 }) {
-  const url = `/api/w/${encodeURIComponent(slug)}/incidents/${encodeURIComponent(incidentId)}/timeline`;
+  const incidentUrl = `/api/w/${encodeURIComponent(slug)}/incidents/${encodeURIComponent(incidentId)}`;
+  const url = `${incidentUrl}/timeline`;
   const live = useLiveRows({
     entity: "timelineEvent",
     incidentId,
@@ -184,6 +189,13 @@ export function LiveTimeline({
         <AddTimelineEventForm
           incidentId={incidentId}
           onAdd={(event) => outbox.add(event)}
+        />
+      )}
+      {canEdit && canExtract && (
+        <ExtractEvents
+          url={`${incidentUrl}/extract`}
+          incidentId={incidentId}
+          onAccept={(event) => outbox.add(event)}
         />
       )}
     </div>

@@ -11,6 +11,7 @@ import { emptyEmbeddingQueue } from "../src/embeddings/service";
 export { migrateTestDb, testDatabaseUrl } from "@incidex/db/testing";
 export { setQueryEmbedderForTests } from "../src/embeddings/query";
 export { embedRow } from "../src/embeddings/service";
+export { setTimelineExtractorForTests } from "../src/extraction/service";
 export { conceptEmbedder } from "./concept-embedder";
 export {
   addMember,

@@ -12,7 +12,7 @@ const RULES: [RegExp, string][] = [
   // A JWT: three base64url parts, the first two starting with {" encoded (eyJ).
   [/\beyJ[\w-]{4,}\.eyJ[\w-]{4,}\.[\w-]*/g, "[jwt]"],
   // Authorization: Bearer <anything>.
-  [/\b(bearer)\s+[\w.~+/=-]+/gi, "$1 [token]"],
+  [/\b(bearer)(\s+)[\w.~+/=-]+/gi, "$1$2[token]"],
   // Keys recognisable by their prefix: OpenAI/OpenRouter/Anthropic, GitHub, GitLab, Slack, AWS,
   // Google, Resend, Stripe, and Incidex's own agent tokens.
   [
@@ -33,7 +33,10 @@ const RULES: [RegExp, string][] = [
   [/[\w.%+-]+@[\w-]+(?:\.[\w-]+)*\.[a-z]{2,}\b/gi, "[email]"],
 ];
 
-/** The text with secrets and email addresses replaced by placeholders like [key]. */
+/**
+ * The text with secrets and email addresses replaced by placeholders like [key]. Line breaks
+ * are kept, so line numbers mean the same before and after (timeline extraction, step 6.2).
+ */
 export function maskSecrets(text: string): string {
   let masked = text;
   for (const [pattern, replacement] of RULES) {

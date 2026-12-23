@@ -1,7 +1,8 @@
 // Embeddings through OpenRouter (step 5.3, docs/03-tech-stack.md §6): one call per text, from
 // the background worker only. Only this package reads OPENROUTER_API_KEY.
 import { createOpenRouter } from "@openrouter/ai-sdk-provider";
-import { APICallError, embed } from "ai";
+import { embed } from "ai";
+import { describeFailure } from "./failure";
 
 export const DEFAULT_EMBEDDING_MODEL = "mongodb/voyage-4";
 
@@ -81,52 +82,12 @@ export function configuredEmbedder(
   return openRouterEmbedder({ apiKey, model, timeoutMs: options.timeoutMs });
 }
 
-const PERMANENT: Record<number, string> = {
-  400: "refused the request",
-  401: "refused OPENROUTER_API_KEY",
-  402: "has no credits left on this key",
-  403: "refused OPENROUTER_API_KEY for this model",
-  404: "does not know this model (EMBEDDING_MODEL), or no provider allowed by the data policy serves it",
-};
-
 /** A short, safe description of a failure, and whether a retry can help. */
 function explain(error: unknown, timeoutMs: number): EmbeddingFailed {
-  if (APICallError.isInstance(error)) {
-    const status = error.statusCode;
-    const what =
-      (status && PERMANENT[status]) ??
-      `answered ${status ?? "without a status"}`;
-    // Not error.message alone: on some failures it repeats the request.
-    return new EmbeddingFailed(
-      `OpenRouter ${what} (${status ?? "no status"}): ${providerMessage(error)}`,
-      error.isRetryable,
-    );
-  }
-  const name = (error as Error | undefined)?.name;
-  if (name === "TimeoutError" || name === "AbortError") {
-    return new EmbeddingFailed(
-      `OpenRouter did not answer within ${timeoutMs / 1000} s`,
-      true,
-    );
-  }
-  // Network errors (no connection, DNS) and malformed answers: worth another try.
-  return new EmbeddingFailed(
-    `Could not get an embedding from OpenRouter: ${String((error as Error | undefined)?.message ?? error).slice(0, 200)}`,
-    true,
-  );
-}
-
-/** The error text OpenRouter sent back, if any, cut short. */
-function providerMessage(error: APICallError): string {
-  try {
-    const body = JSON.parse(error.responseBody ?? "") as {
-      error?: { message?: unknown };
-    };
-    if (typeof body.error?.message === "string") {
-      return body.error.message.slice(0, 200);
-    }
-  } catch {
-    // Not JSON.
-  }
-  return "no details";
+  const { message, retryable } = describeFailure(error, {
+    what: "an embedding",
+    modelSetting: "EMBEDDING_MODEL",
+    timeoutMs,
+  });
+  return new EmbeddingFailed(message, retryable);
 }

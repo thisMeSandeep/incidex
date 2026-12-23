@@ -20,8 +20,43 @@ import type { NewEvent } from "./outbox";
 
 type Defaults = { occurredAt: string; eventType: string; body: string };
 
-/** Time, type and text, shared by the add and edit forms. */
-function Fields({
+/**
+ * Checks a form made of `Fields` with the schema the server uses. Returns the event, or what
+ * the form should show, with the values typed so far.
+ */
+export function readEventForm(
+  form: HTMLFormElement,
+  incidentId: string,
+):
+  | { event: Omit<NewEvent, "id" | "occurredAt"> & { occurredAt?: Date } }
+  | { event?: undefined; state: ActionState } {
+  const data = new FormData(form);
+  const text = (name: string) => String(data.get(name) ?? "");
+  const parsed = addTimelineEventSchema.safeParse({
+    incidentId,
+    occurredAt: text("occurredAt") || undefined,
+    eventType: text("eventType"),
+    body: text("body"),
+  });
+  if (parsed.success) {
+    const { occurredAt, eventType, body } = parsed.data;
+    return { event: { occurredAt, eventType, body } };
+  }
+  return {
+    state: {
+      error: "Check the highlighted fields.",
+      fieldErrors: firstFieldErrors(parsed.error),
+      values: {
+        occurredAt: text("occurredAt"),
+        eventType: text("eventType"),
+        body: text("body"),
+      },
+    },
+  };
+}
+
+/** Time, type and text, shared by the add, edit and proposal forms. */
+export function Fields({
   state,
   defaults,
 }: {
@@ -93,27 +128,12 @@ export function AddTimelineEventForm({
       onSubmit={(submitted) => {
         submitted.preventDefault();
         const form = submitted.currentTarget;
-        const data = new FormData(form);
-        const text = (name: string) => String(data.get(name) ?? "");
-        const parsed = addTimelineEventSchema.safeParse({
-          incidentId,
-          occurredAt: text("occurredAt") || undefined,
-          eventType: text("eventType"),
-          body: text("body"),
-        });
-        if (!parsed.success) {
-          setState({
-            error: "Check the highlighted fields.",
-            fieldErrors: firstFieldErrors(parsed.error),
-            values: {
-              occurredAt: text("occurredAt"),
-              eventType: text("eventType"),
-              body: text("body"),
-            },
-          });
+        const read = readEventForm(form, incidentId);
+        if (!read.event) {
+          setState(read.state);
           return;
         }
-        const { occurredAt, eventType, body } = parsed.data;
+        const { occurredAt, eventType, body } = read.event;
         onAdd({
           id: uuidv7(),
           // Blank means the moment of the click, not of a later replay.

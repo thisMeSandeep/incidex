@@ -1,6 +1,5 @@
 import {
   addTimelineEvent,
-  appOrigin,
   Conflict,
   CoreError,
   Forbidden,
@@ -11,6 +10,7 @@ import {
   ValidationFailed,
 } from "@incidex/core";
 import type { NextRequest } from "next/server";
+import { answer, readJsonPost } from "@/lib/json-post";
 
 // GET /api/w/<slug>/incidents/<id>/timeline: the incident page refetches its timeline here
 // (step 4.5) when live updates may have been missed: after (re)connecting, on focus, and when
@@ -46,7 +46,7 @@ export async function GET(
 }
 
 /** Far above the largest event (5,000 characters of text), far below anything harmful. */
-const MAX_BODY_BYTES = 64 * 1024;
+const MAX_BODY_LENGTH = 64 * 1024;
 
 // POST /api/w/<slug>/incidents/<id>/timeline: adds one event, from the page's outbox (step
 // 4.7), online or replayed after being offline. The browser chooses the event's id, so sending
@@ -57,42 +57,23 @@ export async function POST(
   request: NextRequest,
   ctx: RouteContext<"/api/w/[slug]/incidents/[id]/timeline">,
 ) {
-  const noStore = { "Cache-Control": "no-store" };
+  const posted = await readJsonPost(request, {
+    maxLength: MAX_BODY_LENGTH,
+    tooLarge: "This event is too large.",
+  });
+  if (!posted.user) return posted.refused;
   const fail = (status: number, error: string, extra: object = {}) =>
-    Response.json({ error, ...extra }, { status, headers: noStore });
-
-  // Server actions check this themselves; a route handler must. A browser always sends Origin
-  // on a POST from a page, and another site's page cannot set it to ours. JSON only, so a
-  // plain cross-site form cannot post here at all.
-  if (request.headers.get("origin") !== appOrigin()) {
-    return fail(403, "This request did not come from an Incidex page.");
-  }
-  if (!request.headers.get("content-type")?.startsWith("application/json")) {
-    return fail(415, "Send JSON.");
-  }
-  const user = await getSessionUser(request.headers);
-  if (!user) {
-    return fail(401, "You are signed out. Sign in again, then try again.");
-  }
-  const text = await request.text();
-  if (text.length > MAX_BODY_BYTES)
-    return fail(413, "This event is too large.");
-  let input: unknown;
-  try {
-    input = JSON.parse(text);
-  } catch {
-    return fail(400, "Send JSON.");
-  }
+    answer(status, { error, ...extra });
 
   const { slug, id } = await ctx.params;
   try {
-    const { actor } = await getWorkspaceContext(user, slug);
+    const { actor } = await getWorkspaceContext(posted.user, slug);
     const event = await addTimelineEvent(actor, {
-      ...(typeof input === "object" && input !== null ? input : {}),
+      ...posted.input,
       // From the address, not the body: the incident the page is on.
       incidentId: id,
     });
-    return Response.json({ event }, { status: 201, headers: noStore });
+    return answer(201, { event });
   } catch (error) {
     if (error instanceof ValidationFailed) {
       return fail(422, error.message, { fieldErrors: error.fieldErrors });

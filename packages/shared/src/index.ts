@@ -540,6 +540,52 @@ export type UpdateTimelineEventInput = z.input<
   typeof updateTimelineEventSchema
 >;
 
+// --- Timeline extraction (step 6.2) -------------------------------------------------------
+
+/** About 15,000 tokens: an hour of chat or a focused piece of a log, not a whole log file. */
+export const EXTRACTION_TEXT_MAX = 50_000;
+export const EXTRACTION_LINES_MAX = 2_000;
+
+function isTimeZone(name: string): boolean {
+  try {
+    new Intl.DateTimeFormat("en", { timeZone: name });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export const extractTimelineSchema = z.object({
+  incidentId: z.uuid("Unknown incident"),
+  text: multilineText(
+    "the text to read events from",
+    1,
+    EXTRACTION_TEXT_MAX,
+  ).refine(
+    (text) => text.split("\n").length <= EXTRACTION_LINES_MAX,
+    `The text must be at most ${EXTRACTION_LINES_MAX} lines. Paste the part around the incident`,
+  ),
+  /** Where times written without a zone were recorded: an IANA name such as Asia/Kolkata. */
+  timeZone: z.string().refine(isTimeZone, "Choose a time zone"),
+});
+
+export type ExtractTimelineInput = z.input<typeof extractTimelineSchema>;
+
+/**
+ * A possible timeline event read from pasted text. Nothing is saved until a person accepts it;
+ * then it is added like any other event. Dates as JSON carries them.
+ */
+export interface TimelineProposal {
+  /** null: the text gives no usable time, so the person must. */
+  occurredAt: string | null;
+  eventType: TimelineEventType;
+  body: string;
+  /** The lines it came from, cut from the pasted text itself (never the model's copy). */
+  source: string;
+  firstLine: number;
+  lastLine: number;
+}
+
 /** What a finding claims: a possible cause, or the cause. */
 export const FINDING_KINDS = ["hypothesis", "root_cause"] as const;
 

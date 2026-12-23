@@ -42,6 +42,7 @@ export {
   CoreError,
   Forbidden,
   NotFound,
+  TooManyRequests,
   Unauthenticated,
   Unavailable,
   ValidationFailed,
@@ -50,6 +51,10 @@ export {
   type IncidentSubscription,
   subscribeIncidentEvents,
 } from "./events/service";
+export {
+  extractTimeline,
+  timelineExtractionAvailable,
+} from "./extraction/service";
 export {
   addFinding,
   deleteFinding,

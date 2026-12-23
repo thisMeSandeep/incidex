@@ -85,6 +85,7 @@
       "name": "@incidex/ai",
       "version": "0.0.0",
       "dependencies": {
+        "@incidex/shared": "workspace:*",
         "@openrouter/ai-sdk-provider": "3.1.0",
         "ai": "7.0.189",
         "zod": "4.6.7",
