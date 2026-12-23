@@ -190,20 +190,27 @@ export const agentIncidentIdSchema = z.uuid(
   "incidentId must be an incident's id (a UUID), from list_incidents or create_incident",
 );
 
-/** The prompt investigate_incident: an id, or the address people see when they pick an incident. */
-export const investigatePromptSchema = z.strictObject({
-  incident: z.preprocess(
-    (value) =>
-      typeof value === "string"
-        ? value.trim().replace(/^incident:\/\//i, "") || undefined
-        : value,
-    z
-      .uuid(
-        "incident must be an incident's id (a UUID) or its address (incident://...). Leave it out to choose from the open incidents.",
-      )
-      .optional(),
-  ),
-});
+/** An id, or the address people see when they pick an incident or its postmortem. */
+const promptIncident = (openOrResolved: string) =>
+  z.strictObject({
+    incident: z.preprocess(
+      (value) =>
+        typeof value === "string"
+          ? value.trim().replace(/^(incident|postmortem):\/\//i, "") ||
+            undefined
+          : value,
+      z
+        .uuid(
+          `incident must be an incident's id (a UUID) or its address (incident://...). Leave it out to choose from the ${openOrResolved} incidents.`,
+        )
+        .optional(),
+    ),
+  });
+
+/** The prompt investigate_incident. */
+export const investigatePromptSchema = promptIncident("open");
+/** The prompt write_postmortem (step 6.5). */
+export const postmortemPromptSchema = promptIncident("resolved");
 
 /** Which part of a long incident to read (the MCP tool get_incident). */
 export const incidentPartSchema = z
@@ -956,6 +963,20 @@ export const POSTMORTEM_SECTIONS = [
 
 export type PostmortemField = (typeof POSTMORTEM_SECTIONS)[number]["field"];
 
+export const POSTMORTEM_FIELDS = POSTMORTEM_SECTIONS.map(
+  ({ field }) => field,
+) as [PostmortemField, ...PostmortemField[]];
+
+const postmortemFieldSchema = z.enum(
+  POSTMORTEM_FIELDS,
+  `section must be one of ${POSTMORTEM_FIELDS.join(", ")}`,
+);
+
+/** Asking for an AI draft: of every empty section, or of one, replacing its text (step 6.5). */
+export const draftPostmortemSchema = z.object({
+  section: postmortemFieldSchema.optional(),
+});
+
 /**
  * The postmortem's two marks, as they are saved: attributes on the text in the Yjs document,
  * `eventRef: { eventId }` and `aiGenerated: {}`. The editor and the draft job both write them.
@@ -964,13 +985,107 @@ export const EVENT_REF_MARK = "eventRef";
 export const AI_GENERATED_MARK = "aiGenerated";
 
 /**
- * A Y.Map in the postmortem document: the sections an AI draft is being written into (step 6.4),
- * field → `{ startedAt }` in milliseconds. In the document, so every page shows it, also one
- * opened halfway, and so a job that starts again after a crash knows which text is unfinished.
+ * A Y.Map in the postmortem document, field → `PostmortemDraft`: the sections an AI draft is
+ * being written into (step 6.4), and those where the last one failed (6.5). In the document, so
+ * every page shows it, also one opened later, and so a job that starts again after a crash knows
+ * which text is unfinished.
  */
 export const POSTMORTEM_DRAFTS = "drafts";
+
+/**
+ * `unavailable`: the model did not answer or stopped halfway, so trying again can help;
+ * `misconfigured`: the key, credits or model were refused, so it cannot.
+ */
+export type DraftFailure = "unavailable" | "misconfigured";
+
+export type PostmortemDraft =
+  /**
+   * Being written since `startedAt` (milliseconds). `replaces`: the section has text, which stays
+   * until the new text is complete; without it, the text shows as it is written.
+   */
+  | { startedAt: number; replaces: boolean }
+  /** The last draft failed. `replaces`: the section had text, and still has it. */
+  | { failed: DraftFailure; replaces: boolean };
 /** A draft older than this was interrupted: pages stop waiting for it. Longer than one can take. */
 export const POSTMORTEM_DRAFT_STALE_MS = 150_000;
+
+// Suggestions (step 6.5): text an agent proposes for a section. A row, since agents never write
+// into the document; a person adds it to the section, or dismisses it.
+export const POSTMORTEM_SUGGESTION_STATUSES = [
+  "pending",
+  "accepted",
+  "dismissed",
+] as const;
+export type PostmortemSuggestionStatus =
+  (typeof POSTMORTEM_SUGGESTION_STATUSES)[number];
+
+export const POSTMORTEM_SUGGESTION_MAX = 5_000;
+
+export const suggestPostmortemSectionSchema = z.object({
+  incidentId: z.uuid("Unknown incident"),
+  section: postmortemFieldSchema,
+  text: z
+    .string("text is required")
+    .trim()
+    .min(1, "text is required")
+    .max(
+      POSTMORTEM_SUGGESTION_MAX,
+      `text must be at most ${POSTMORTEM_SUGGESTION_MAX} characters`,
+    ),
+});
+
+/** A suggestion's text, read into blocks: plain text and links to events, never HTML. */
+export type SuggestionPiece =
+  | { type: "text"; text: string }
+  | { type: "event"; eventId: string };
+export interface SuggestionBlock {
+  type: "paragraph" | "bullet";
+  pieces: SuggestionPiece[];
+}
+
+// The space before it goes too: what shows in its place brings its own.
+const SUGGESTION_MARKER = /\s*\[\[evt:([^\]\n]*)\]\]/g;
+
+/** What is inside the `[[evt:...]]` markers of a suggestion's text, one entry per id. */
+export function suggestionEventIds(text: string): string[] {
+  return [...text.matchAll(SUGGESTION_MARKER)].flatMap(([, inside = ""]) =>
+    markerIds(inside),
+  );
+}
+
+const markerIds = (inside: string) =>
+  inside.split(",").map((id) => id.replace(/^\s*(evt:)?/, "").trim());
+
+/** One block per line; a line that starts with "- " is a bullet. */
+export function suggestionBlocks(text: string): SuggestionBlock[] {
+  const blocks: SuggestionBlock[] = [];
+  for (const raw of text.split(/\r?\n/)) {
+    const line = raw.trim();
+    if (!line) continue;
+    const bullet = /^[-*•]\s+/.exec(line);
+    const body = bullet ? line.slice(bullet[0].length) : line;
+    const pieces: SuggestionPiece[] = [];
+    let from = 0;
+    const add = (value: string) => {
+      if (value) pieces.push({ type: "text", text: value });
+    };
+    for (const marker of body.matchAll(SUGGESTION_MARKER)) {
+      add(body.slice(from, marker.index));
+      from = marker.index + marker[0].length;
+      for (const eventId of markerIds(marker[1] ?? "")) {
+        pieces.push({ type: "event", eventId });
+      }
+    }
+    add(body.slice(from));
+    blocks.push({ type: bullet ? "bullet" : "paragraph", pieces });
+  }
+  return blocks;
+}
+
+export const decideSuggestionSchema = z.object({
+  suggestionId: z.uuid("Unknown suggestion"),
+  decision: z.enum(["accepted", "dismissed"]),
+});
 
 /** Like DOCUMENT_MAX_SIZE, for one postmortem section: seven of them stay near that total. */
 export const POSTMORTEM_SECTION_MAX_SIZE = 30_000;
@@ -1132,6 +1247,8 @@ export const ROW_ENTITIES = [
   "actionItem",
   // On the channel of the incident it is linked to (step 5.1); an unlinked one is on none.
   "solution",
+  // An agent's text for a postmortem section (step 6.5).
+  "postmortemSuggestion",
 ] as const;
 
 export type RowEntity = (typeof ROW_ENTITIES)[number];

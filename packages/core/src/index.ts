@@ -88,6 +88,7 @@ export {
   listMembers,
   removeMember,
 } from "./members/service";
+export { type Postmortem, readPostmortem } from "./postmortem/read";
 export {
   type DraftDocument,
   type DraftPiece,
@@ -96,6 +97,11 @@ export {
   requestPostmortemDraft,
   startPostmortemWorker,
 } from "./postmortem/service";
+export {
+  decidePostmortemSuggestion,
+  listPostmortemSuggestions,
+  suggestPostmortemSection,
+} from "./postmortem-suggestions/service";
 export {
   type BucketResult,
   takeFromSharedBucket,

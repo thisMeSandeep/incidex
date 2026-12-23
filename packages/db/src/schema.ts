@@ -9,6 +9,8 @@ import {
   FINDING_CONFIDENCES,
   FINDING_KINDS,
   INCIDENT_STATUSES,
+  POSTMORTEM_FIELDS,
+  POSTMORTEM_SUGGESTION_STATUSES,
   SEVERITIES,
   TIMELINE_EVENT_TYPES,
 } from "@incidex/shared";
@@ -76,6 +78,14 @@ export const findingConfidence = pgEnum(
 );
 export const agentTokenScope = pgEnum("agent_token_scope", AGENT_TOKEN_SCOPES);
 export const documentKind = pgEnum("document_kind", DOCUMENT_KINDS);
+export const postmortemSection = pgEnum(
+  "postmortem_section",
+  POSTMORTEM_FIELDS,
+);
+export const postmortemSuggestionStatus = pgEnum(
+  "postmortem_suggestion_status",
+  POSTMORTEM_SUGGESTION_STATUSES,
+);
 
 // --- Authors and editors: a human or an agent (docs/06-data-model.md §4.5) ------------------
 // Two nullable keys, one per kind of writer. The agent key includes workspace_id, so a row can
@@ -735,5 +745,49 @@ export const documents = pgTable(
       columns: [t.workspaceId, t.incidentId],
       foreignColumns: [incidents.workspaceId, incidents.id],
     }).onDelete("cascade"),
+  ],
+);
+
+/**
+ * Text an agent proposes for a postmortem section (step 6.5, docs/06-data-model.md §4.14). The
+ * postmortem itself is a Yjs document, which agents never write: a person adds the text to it,
+ * or dismisses it. The row stays, so what was proposed and who decided can be looked up.
+ */
+export const postmortemSuggestions = pgTable(
+  "postmortem_suggestions",
+  {
+    id: id(),
+    workspaceId: uuid("workspace_id").notNull(),
+    incidentId: uuid("incident_id").notNull(),
+    section: postmortemSection("section").notNull(),
+    // Paragraphs, "- " bullets and [[evt:<event id>]] markers.
+    text: text("text").notNull(),
+    status: postmortemSuggestionStatus("status").notNull().default("pending"),
+    // A person: agents do not decide.
+    decidedByUserId: uuid("decided_by_user_id").references(() => users.id),
+    decidedAt: timestamp("decided_at", { withTimezone: true }),
+    ...authorColumns(),
+    ...timestamps,
+  },
+  (t) => [
+    foreignKey({
+      name: "postmortem_suggestions_incident_fkey",
+      columns: [t.workspaceId, t.incidentId],
+      foreignColumns: [incidents.workspaceId, incidents.id],
+    }).onDelete("cascade"),
+    ...authorConstraints("postmortem_suggestions", t),
+    check(
+      "postmortem_suggestions_text_check",
+      sql`char_length(${t.text}) BETWEEN 1 AND 5000`,
+    ),
+    check(
+      "postmortem_suggestions_decided_check",
+      sql`CASE WHEN ${t.status} = 'pending' THEN num_nonnulls(${t.decidedByUserId}, ${t.decidedAt}) = 0 ELSE num_nonnulls(${t.decidedByUserId}, ${t.decidedAt}) = 2 END`,
+    ),
+    index("postmortem_suggestions_incident_idx").on(
+      t.workspaceId,
+      t.incidentId,
+      t.createdAt,
+    ),
   ],
 );

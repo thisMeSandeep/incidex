@@ -5,8 +5,11 @@ import type { Redis } from "ioredis";
 import type { QueueDefinition } from "./queues";
 
 export interface Producer<T> {
-  /** Throws if the payload is wrong or Redis refuses; the caller decides what that means. */
-  add(name: string, data: T): Promise<void>;
+  /**
+   * Throws if the payload is wrong or Redis refuses; the caller decides what that means. Returns
+   * the payload of the job that will run: with `oneAtATime`, that may be an earlier one's.
+   */
+  add(name: string, data: T): Promise<T>;
   addBulk(jobs: { name: string; data: T }[]): Promise<void>;
 }
 
@@ -48,10 +51,12 @@ export function producer<T>(
       const { debounce, oneAtATime } = definition;
       if (oneAtATime) {
         // Without a time limit, BullMQ keeps the id until the job completes or fails.
-        await queue.add(name, payload, {
+        const { id } = await queue.add(name, payload, {
           deduplication: { id: oneAtATime(payload) },
         });
-        return;
+        // Dropped, it has the id of the job in its way.
+        const job = id ? await queue.getJob(id) : undefined;
+        return job ? definition.payload.parse(job.data) : payload;
       }
       await queue.add(
         name,
@@ -67,6 +72,7 @@ export function producer<T>(
           },
         },
       );
+      return payload;
     },
     async addBulk(jobs) {
       if (jobs.length === 0) return;

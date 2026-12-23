@@ -59,8 +59,10 @@ export const embeddingsQueue: QueueDefinition<EmbeddingTarget> = {
 const postmortemTarget = z.object({
   workspaceId: z.uuid(),
   incidentId: z.uuid(),
+  // One section, replacing its text (step 6.5); without it, every empty one. core knows the names.
+  section: z.string().max(50).optional(),
 });
-/** The incident whose postmortem a job drafts (step 6.4). */
+/** What a job drafts in an incident's postmortem (step 6.4). */
 export type PostmortemTarget = z.infer<typeof postmortemTarget>;
 
 /**

@@ -257,6 +257,23 @@ describe("one at a time", () => {
   });
 });
 
+describe("one at a time, with different payloads", () => {
+  const shared: QueueDefinition<{ n: number }> = {
+    ...testQueue,
+    name: "shared",
+    oneAtATime: () => "the same key",
+  };
+  afterEach(() => emptyQueue(shared, redisUrl, prefix));
+  afterAll(() => openQueue(shared, connection, prefix).close());
+
+  it("says which job will run: this one, or the one in its way", async () => {
+    const queue = producer(shared, connection, prefix);
+    expect(await queue.add("n", { n: 1 })).toEqual({ n: 1 });
+    expect(await queue.add("n", { n: 2 })).toEqual({ n: 1 });
+    expect(await queue.add("n", { n: 1 })).toEqual({ n: 1 });
+  });
+});
+
 describe("RequeueJob", () => {
   it("puts a job back for the next worker when this one stops, without a failure", async () => {
     const errors = quiet();

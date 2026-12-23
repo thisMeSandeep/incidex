@@ -4,13 +4,15 @@
 // timeline event (eventRef); clicking such a link shows the event as it is now, from the same
 // live rows the incident page's timeline uses.
 import {
+  byCreatedAt,
   byOccurredAt,
   POSTMORTEM_SECTION_MAX_SIZE,
   POSTMORTEM_SECTIONS,
+  type PostmortemField,
 } from "@incidex/shared";
 import { type Editor, getMarkRange } from "@tiptap/core";
 import { useEditorState } from "@tiptap/react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { buttonClasses, inputClass } from "@/components/action-form";
 import { LocalTime } from "@/components/local-time";
 import { Writers } from "@/components/writers";
@@ -23,6 +25,7 @@ import {
   EVENT_REF_ATTRIBUTE,
   EventRef,
   hasAiText,
+  onlyAiText,
 } from "../postmortem-marks";
 import {
   DocumentStatus,
@@ -30,11 +33,14 @@ import {
   SharedEditor,
 } from "../shared-editor";
 import { refetchProblem, useLiveRows } from "../use-live-rows";
-import { DraftButton } from "./draft-button";
+import { DraftButton, SectionDraft } from "./draft-button";
 import { useSectionStates } from "./section-states";
+import { type SuggestionRow, Suggestions } from "./suggestions";
 
 const readEvents = (body: unknown) =>
   (body as { events: TimelineRow[] }).events;
+const readSuggestions = (body: unknown) =>
+  (body as { suggestions: SuggestionRow[] }).suggestions;
 
 /** The link the person opened: which event, and where it is in the text if they clicked it. */
 interface Opened {
@@ -50,6 +56,7 @@ export function PostmortemEditor({
   canWrite,
   draftAvailable,
   initialEvents,
+  initialSuggestions,
 }: {
   slug: string;
   incidentId: string;
@@ -59,6 +66,7 @@ export function PostmortemEditor({
   /** Whether this server can write drafts with AI. */
   draftAvailable: boolean;
   initialEvents: TimelineRow[];
+  initialSuggestions: SuggestionRow[];
 }) {
   const { doc, state } = useLive();
   const live = useLiveRows({
@@ -70,12 +78,23 @@ export function PostmortemEditor({
     order: byOccurredAt,
   });
   const events = live.rows;
-  const problem = refetchProblem(live.error, "the timeline");
+  const suggested = useLiveRows({
+    entity: "postmortemSuggestion",
+    incidentId,
+    url: `/api/w/${encodeURIComponent(slug)}/incidents/${encodeURIComponent(incidentId)}/postmortem-suggestions`,
+    read: readSuggestions,
+    initial: initialSuggestions,
+    order: byCreatedAt,
+  });
+  const problem =
+    refetchProblem(live.error, "the timeline") ??
+    refetchProblem(suggested.error, "the suggestions");
   /** The section whose last change was refused for its size. */
   const [full, setFull] = useState<string>();
   const [opened, setOpened] = useState<Opened>();
   const editable = !state.readOnly && state.refused === undefined;
-  const { empty, drafting } = useSectionStates(doc);
+  const { empty, drafting, replacing, failed } = useSectionStates(doc);
+  const canDraft = draftAvailable && editable && state.synced;
 
   return (
     <div className="flex flex-col gap-6">
@@ -99,7 +118,7 @@ export function PostmortemEditor({
           </p>
         )}
       </div>
-      {draftAvailable && editable && state.synced && (
+      {canDraft && (
         <DraftButton
           slug={slug}
           incidentId={incidentId}
@@ -116,7 +135,33 @@ export function PostmortemEditor({
           user={user}
           editable={editable}
           drafting={drafting.includes(field)}
+          replacing={replacing.includes(field)}
           events={events}
+          draft={(losesText) => (
+            <SectionDraft
+              slug={slug}
+              incidentId={incidentId}
+              field={field}
+              title={title}
+              empty={empty.includes(field)}
+              failed={failed[field]}
+              drafting={drafting.length > 0}
+              canAsk={canDraft}
+              losesText={losesText}
+            />
+          )}
+          suggestions={(editor, writable) => (
+            <Suggestions
+              slug={slug}
+              title={title}
+              rows={suggested.rows.filter((row) => row.section === field)}
+              events={events}
+              editor={editor}
+              editable={writable}
+              onDecided={(row) => suggested.remove(row.id)}
+              onStale={suggested.refetch}
+            />
+          )}
           onOpen={setOpened}
           onFull={() => setFull(title)}
           onSize={() => setFull(undefined)}
@@ -148,19 +193,28 @@ function Section({
   user,
   editable,
   drafting,
+  replacing,
   events,
+  draft,
+  suggestions,
   onOpen,
   onFull,
   onSize,
 }: {
-  field: string;
+  field: PostmortemField;
   title: string;
   hint: string;
   user: EditorUser;
   editable: boolean;
   /** An AI draft is being written into it: nobody types here until it is done. */
   drafting: boolean;
+  /** The draft takes the place of the text that is there now. */
+  replacing: boolean;
   events: TimelineRow[];
+  /** The buttons and errors of AI drafts. */
+  draft: (losesText: () => boolean) => ReactNode;
+  /** What agents propose for this section. */
+  suggestions: (editor: Editor | null, writable: boolean) => ReactNode;
   onOpen: (opened: Opened) => void;
   onFull: () => void;
   onSize: () => void;
@@ -223,11 +277,22 @@ function Section({
       </div>
       {drafting ? (
         <p className="text-xs text-zinc-500">
-          AI is writing this section. It can be edited when it is done.
+          {replacing
+            ? "AI is writing a new version. The text here stays until it is complete."
+            : "AI is writing this section. It can be edited when it is done."}
         </p>
       ) : (
-        editor && <AiNotice editor={editor} editable={writable} />
+        <>
+          {editor && <AiNotice editor={editor} editable={writable} />}
+          {draft(
+            () =>
+              editor !== null &&
+              !editor.isEmpty &&
+              !onlyAiText(editor.state.doc),
+          )}
+        </>
       )}
+      {suggestions(editor, writable)}
       {writable && doc && (
         <LinkEvent
           section={title}

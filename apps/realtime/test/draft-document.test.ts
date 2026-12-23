@@ -137,3 +137,116 @@ test("goes on in a new paragraph when someone deletes the one being written", as
   await draft.finish("summary");
   expect(xml(doc, "summary")).toMatch(/ two.*bulletlist.*Three/i);
 });
+
+// --- One section again (step 6.5) ---------------------------------------------------------------
+const drafted = (doc: Y.Doc, field: string) =>
+  doc.getMap(POSTMORTEM_DRAFTS).get(field);
+
+test("a section with text keeps it until the new text is complete, then has only the new one", async () => {
+  const { doc, draft } = await setup((doc) => {
+    doc
+      .getXmlFragment("summary")
+      .push([paragraph("Old."), paragraph("Older.")]);
+  });
+  expect(await draft.begin("summary")).toEqual(["summary"]);
+  expect(marked(doc)).toEqual(["summary"]);
+  expect(drafted(doc, "summary")).toMatchObject({ replaces: true });
+  draft.write("summary", [block("paragraph"), text("New.")]);
+  await new Promise((r) => setTimeout(r, 120)); // longer than a flush
+  expect(xml(doc, "summary")).toBe(
+    "<paragraph>Old.</paragraph><paragraph>Older.</paragraph>",
+  );
+  let updates = 0;
+  doc.on("update", () => {
+    updates += 1;
+  });
+  await draft.finish("summary");
+  // At once: nobody sees both texts, or none.
+  expect(updates).toBe(1);
+  expect(doc.getXmlFragment("summary").length).toBe(1);
+  expect(xml(doc, "summary")).toContain("New.");
+  expect(marked(doc)).toEqual([]);
+});
+
+test("a failed replacement changes nothing and is noted; the next draft clears the note", async () => {
+  const { doc, open, draft } = await setup((doc) => {
+    // Unchecked AI text: a failure must not take it away either.
+    doc.getXmlFragment("summary").push([paragraph("AI", { aiGenerated: {} })]);
+  });
+  await draft.begin("summary");
+  draft.write("summary", [block("paragraph"), text("Hal")]);
+  await draft.discard("summary", "unavailable");
+  await draft.close();
+  drafts = [];
+  expect(xml(doc, "summary")).toContain("AI");
+  expect(xml(doc, "summary")).not.toContain("Hal");
+  expect(drafted(doc, "summary")).toEqual({
+    failed: "unavailable",
+    replaces: true,
+  });
+
+  const again = await open();
+  // A draft of the empty sections is not about this one: text and note stay.
+  expect(await again.begin()).not.toContain("summary");
+  expect(drafted(doc, "summary")).toMatchObject({ failed: "unavailable" });
+  await again.begin("summary");
+  expect(drafted(doc, "summary")).toMatchObject({ replaces: true });
+  expect(drafted(doc, "summary")).not.toHaveProperty("failed");
+});
+
+test("a failure in an empty section leaves it empty, with the reason", async () => {
+  const { doc, draft } = await setup();
+  await draft.begin("impact");
+  draft.write("impact", [block("paragraph"), text("Hal")]);
+  await draft.discard("impact", "misconfigured");
+  expect(doc.getXmlFragment("impact").length).toBe(0);
+  expect(drafted(doc, "impact")).toEqual({
+    failed: "misconfigured",
+    replaces: false,
+  });
+});
+
+test("what someone changed or added while the new text was written stays", async () => {
+  const { doc, draft } = await setup((doc) => {
+    doc.getXmlFragment("summary").push([paragraph("One."), paragraph("Two.")]);
+  });
+  await draft.begin("summary");
+  draft.write("summary", [block("paragraph"), text("New.")]);
+  const summary = doc.getXmlFragment("summary");
+  ((summary.get(0) as Y.XmlElement).get(0) as Y.XmlText).insert(3, " edited");
+  summary.push([paragraph("Three.")]);
+  await draft.finish("summary");
+  const shown = xml(doc, "summary");
+  expect(shown).toContain("One edited.");
+  expect(shown).toContain("Three.");
+  expect(shown).toContain("New.");
+  expect(shown).not.toContain("Two.");
+});
+
+test("a replacement interrupted by a restart keeps the old text, and can start again", async () => {
+  const { doc, open, draft } = await setup((doc) => {
+    doc.getXmlFragment("summary").push([paragraph("AI", { aiGenerated: {} })]);
+  });
+  await draft.begin("summary");
+  draft.write("summary", [block("paragraph"), text("Hal")]);
+  await draft.close();
+  drafts = [];
+  expect(xml(doc, "summary")).not.toContain("Hal");
+
+  const again = await open();
+  expect(await again.begin("summary")).toEqual(["summary"]);
+  expect(xml(doc, "summary")).toContain("AI");
+  again.write("summary", [block("paragraph"), text("New.")]);
+  await again.finish("summary");
+  expect(xml(doc, "summary")).not.toContain("AI</");
+  expect(xml(doc, "summary")).toContain("New.");
+});
+
+test("junk in the drafts map stops nothing", async () => {
+  const { doc, draft } = await setup((doc) => {
+    doc.getMap(POSTMORTEM_DRAFTS).set("summary", "x");
+    doc.getMap(POSTMORTEM_DRAFTS).set("impact", null);
+  });
+  expect(await draft.begin()).toHaveLength(7);
+  expect(marked(doc)).toHaveLength(7);
+});

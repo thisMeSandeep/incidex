@@ -8,9 +8,11 @@ import type { DirectConnection, Hocuspocus } from "@hocuspocus/server";
 import type { DraftDocument, DraftPiece } from "@incidex/core";
 import {
   AI_GENERATED_MARK,
+  type DraftFailure,
   EVENT_REF_MARK,
   POSTMORTEM_DRAFTS,
   POSTMORTEM_SECTIONS,
+  type PostmortemDraft,
   type PostmortemField,
 } from "@incidex/shared";
 import * as Y from "yjs";
@@ -52,6 +54,11 @@ const isGone = (type: Y.XmlText | Y.XmlElement) => type._item?.deleted ?? false;
 /** Where the draft is in one section. */
 interface Section {
   queued: DraftPiece[];
+  /**
+   * Only for a section that had text (step 6.5): its blocks as they were at the start. The new
+   * text waits in `queued` and takes their place at the end, so a failure changes nothing.
+   */
+  replaces?: Map<XmlNode, string>;
   text?: Y.XmlText;
   list?: Y.XmlElement;
 }
@@ -69,19 +76,33 @@ class LiveDraft implements DraftDocument {
 
   constructor(private readonly connection: DirectConnection) {}
 
-  async begin(): Promise<PostmortemField[]> {
+  async begin(only?: PostmortemField): Promise<PostmortemField[]> {
     await this.connection.transact((document) => {
       const drafts = document.getMap(POSTMORTEM_DRAFTS);
+      const set = (field: PostmortemField, draft: PostmortemDraft) =>
+        drafts.set(field, draft);
       for (const { field } of POSTMORTEM_SECTIONS) {
         const fragment = document.getXmlFragment(field);
-        // Marked, yet no other job runs for this incident: an interrupted draft's leftovers.
-        if (drafts.has(field)) removeUntouched(fragment);
-        if ((fragment.toArray() as XmlNode[]).some(hasContent)) {
+        // Marked as being written, yet no other job runs for this incident: an interrupted
+        // draft. One that replaces text wrote nothing yet, so there is nothing to clean up.
+        // Read as anything: whoever may write the document can put anything here.
+        const draft = drafts.get(field) as
+          | { startedAt?: unknown; replaces?: unknown }
+          | undefined;
+        if (draft?.startedAt != null) {
+          if (!draft.replaces) removeUntouched(fragment);
           drafts.delete(field);
-          continue;
         }
-        drafts.set(field, { startedAt: Date.now() });
-        this.sections.set(field, { queued: [] });
+        const blocks = fragment.toArray() as XmlNode[];
+        const replaces = blocks.some(hasContent);
+        if (only ? field !== only : replaces) continue;
+        set(field, { startedAt: Date.now(), replaces });
+        this.sections.set(field, {
+          queued: [],
+          ...(replaces && {
+            replaces: new Map(blocks.map((node) => [node, node.toString()])),
+          }),
+        });
       }
     });
     return [...this.sections.keys()];
@@ -99,8 +120,17 @@ class LiveDraft implements DraftDocument {
 
   async finish(field: PostmortemField): Promise<void> {
     await this.flush();
+    const section = this.sections.get(field);
     await this.connection.transact((document) => {
       const fragment = document.getXmlFragment(field);
+      if (section?.replaces) {
+        // A block someone changed since the start is not the text they asked to replace.
+        const { replaces } = section;
+        remove(fragment, (node) => replaces.get(node) === node.toString());
+        for (const piece of section.queued.splice(0)) {
+          append(fragment, section, piece);
+        }
+      }
       // The empty paragraph the editor had before the draft. Not removed at the start: someone
       // may have been typing in it.
       remove(fragment, (node) => !hasContent(node));
@@ -109,11 +139,18 @@ class LiveDraft implements DraftDocument {
     this.sections.delete(field);
   }
 
-  async discard(field: PostmortemField): Promise<void> {
+  async discard(field: PostmortemField, failure?: DraftFailure): Promise<void> {
+    const replaces = this.sections.get(field)?.replaces !== undefined;
     this.sections.delete(field);
     await this.connection.transact((document) => {
-      removeUntouched(document.getXmlFragment(field));
-      document.getMap(POSTMORTEM_DRAFTS).delete(field);
+      if (!replaces) removeUntouched(document.getXmlFragment(field));
+      const drafts = document.getMap(POSTMORTEM_DRAFTS);
+      const failed: PostmortemDraft | undefined = failure && {
+        failed: failure,
+        replaces,
+      };
+      if (failed) drafts.set(field, failed);
+      else drafts.delete(field);
     });
   }
 
@@ -126,7 +163,9 @@ class LiveDraft implements DraftDocument {
   private async flush(): Promise<void> {
     clearTimeout(this.timer);
     this.timer = undefined;
-    const waiting = [...this.sections].filter(([, s]) => s.queued.length > 0);
+    const waiting = [...this.sections].filter(
+      ([, s]) => !s.replaces && s.queued.length > 0,
+    );
     if (waiting.length === 0) return;
     await this.connection.transact((document) => {
       for (const [field, section] of waiting) {

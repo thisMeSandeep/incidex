@@ -21,7 +21,9 @@ import {
   startWorker,
 } from "@incidex/jobs";
 import {
+  type DraftFailure,
   documentName,
+  draftPostmortemSchema,
   incidentIdSchema,
   type PostmortemField,
 } from "@incidex/shared";
@@ -36,6 +38,7 @@ import { findIncident } from "../incidents/data";
 import { takeAiAllowance } from "../rate-limits/service";
 import { usableRedis } from "../redis";
 import { listTimelineEvents } from "../timeline-events/data";
+import { parse } from "../validate";
 import { type DraftPiece, DraftText } from "./draft-text";
 import { incidentRecord } from "./record";
 
@@ -43,6 +46,8 @@ export type { DraftPiece } from "./draft-text";
 
 /** Per person and workspace. A draft is seven calls to the model. */
 const ALLOWANCE = { capacity: 5, perSeconds: 600 };
+/** Counted apart: one call each, and after a failure there can be seven to try again. */
+const SECTION_ALLOWANCE = { capacity: 20, perSeconds: 600 };
 /** How often a running draft checks that the incident is still resolved. */
 const RECHECK_MS = 2_000;
 
@@ -58,9 +63,10 @@ export function postmortemDraftAvailable(): boolean {
 }
 
 /**
- * Asks for a draft of the postmortem's empty sections. Returns once the job is queued; the text
- * arrives in the document. While a draft of this incident is waiting or running, asking again
- * does nothing.
+ * Asks for a draft of the postmortem's empty sections, or of one `section`, whose text it
+ * replaces (step 6.5). Returns once the job is queued; the text arrives in the document. One
+ * draft of an incident at a time: asking for the same again meanwhile does nothing, asking for
+ * another is a Conflict.
  */
 export async function requestPostmortemDraft(
   actor: Actor,
@@ -74,9 +80,11 @@ export async function requestPostmortemDraft(
   assertCan(actor, "incidents.write");
   const parsed = incidentIdSchema.safeParse(input);
   if (!parsed.success) throw new NotFound("Incident");
-  const target = {
+  const { section } = parse(draftPostmortemSchema, input);
+  const target: PostmortemTarget = {
     workspaceId: actor.workspaceId,
     incidentId: parsed.data.incidentId,
+    ...(section && { section }),
   };
   const row = await statusOf(target);
   if (!row) throw new NotFound("Incident");
@@ -92,15 +100,25 @@ export async function requestPostmortemDraft(
   const redis = await usableRedis();
   if (!redis) throw new Unavailable(CANNOT_START);
   await takeAiAllowance(
-    `postmortem:${actor.workspaceId}:${actor.id}`,
-    ALLOWANCE,
+    `${section ? "postmortem-section" : "postmortem"}:${actor.workspaceId}:${actor.id}`,
+    section ? SECTION_ALLOWANCE : ALLOWANCE,
     "You have asked for many drafts in a row.",
   );
+  let running: PostmortemTarget;
   try {
-    await producer(postmortemsQueue, redis, prefix()).add("draft", target);
+    running = await producer(postmortemsQueue, redis, prefix()).add(
+      "draft",
+      target,
+    );
   } catch (error) {
     console.error("Could not queue a postmortem draft:", error);
     throw new Unavailable(CANNOT_START);
+  }
+  if (running.section !== section) {
+    throw new Conflict(
+      "draft_running",
+      "AI is already writing in this postmortem. Try again when it is done.",
+    );
   }
 }
 
@@ -112,12 +130,17 @@ export interface DraftDocument {
   /**
    * Marks every empty section as being written and returns them. A section left unfinished by
    * an interrupted draft is emptied first. Sections with a person's text are left alone.
+   * With `only`, that one section, also if it has text: `finish` then replaces the text, and
+   * until then it stays as it is.
    */
-  begin(): Promise<PostmortemField[]>;
+  begin(only?: PostmortemField): Promise<PostmortemField[]>;
   write(field: PostmortemField, pieces: DraftPiece[]): void;
   finish(field: PostmortemField): Promise<void>;
-  /** Removes what the draft wrote in this section, except what a person made theirs. */
-  discard(field: PostmortemField): Promise<void>;
+  /**
+   * Removes what the draft wrote in this section, except what a person made theirs. A `failure`
+   * is noted in the document, so everyone sees it and can try again.
+   */
+  discard(field: PostmortemField, failure?: DraftFailure): Promise<void>;
   /** Saves and lets go of the document. Sections neither finished nor discarded stay marked. */
   close(): Promise<void>;
 }
@@ -146,6 +169,7 @@ export async function writePostmortemDraft(
 ): Promise<DraftOutcome> {
   const db = getDb();
   const { workspaceId, incidentId } = target;
+  const { section: only } = parse(draftPostmortemSchema, target);
   const [incident, events, findings, actionItems] = await Promise.all([
     findIncident(db, workspaceId, incidentId),
     listTimelineEvents(db, workspaceId, incidentId),
@@ -190,17 +214,22 @@ export async function writePostmortemDraft(
       // Stays marked as unfinished, for the run after the restart.
       if (stopping.aborted) return;
       failed.push(section);
-      if (!reopened.signal.aborted) {
-        problems.add(
-          error instanceof WritingFailed ? error.message : String(error),
-        );
-      }
-      await document.discard(section);
+      // Closed for writing: not a failure anyone could try again.
+      if (reopened.signal.aborted) return document.discard(section);
+      problems.add(
+        error instanceof WritingFailed ? error.message : String(error),
+      );
+      await document.discard(
+        section,
+        error instanceof WritingFailed && !error.retryable
+          ? "misconfigured"
+          : "unavailable",
+      );
     }
   };
   try {
     // All at once: the sections do not build on each other, and people wait.
-    await Promise.all((await document.begin()).map(writeSection));
+    await Promise.all((await document.begin(only)).map(writeSection));
   } finally {
     clearInterval(recheck);
     await document.close();

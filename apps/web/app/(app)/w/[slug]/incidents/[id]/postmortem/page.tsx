@@ -1,6 +1,7 @@
 import {
   can,
   getIncident,
+  listPostmortemSuggestions,
   listTimelineEvents,
   NotFound,
   postmortemDraftAvailable,
@@ -17,6 +18,7 @@ import { LiveConnection } from "../live-connection";
 import type { TimelineRow } from "../live-timeline";
 import { PresenceList } from "../presence-list";
 import { PostmortemEditor } from "./postmortem-editor";
+import type { SuggestionRow } from "./suggestions";
 
 // The incident's postmortem (step 6.3), on its own page: a second shared document, so this page
 // has its own realtime connection and the incident page keeps its one.
@@ -39,10 +41,11 @@ async function Postmortem({
   const { actor, user, workspace } = await requireWorkspace(slug);
   const ids = { incidentId: id };
   // Another workspace's incident, an unknown id or a mangled URL: the same 404.
-  const [incident, postmortem, events] = await Promise.all([
+  const [incident, postmortem, events, suggestions] = await Promise.all([
     getIncident(actor, ids),
     postmortemState(actor, ids),
     listTimelineEvents(actor, ids),
+    listPostmortemSuggestions(actor, ids),
   ]).catch((error) => {
     if (error instanceof NotFound) notFound();
     throw error;
@@ -99,6 +102,9 @@ async function Postmortem({
             canWrite={canWrite}
             draftAvailable={postmortemDraftAvailable()}
             initialEvents={JSON.parse(JSON.stringify(events)) as TimelineRow[]}
+            initialSuggestions={
+              JSON.parse(JSON.stringify(suggestions)) as SuggestionRow[]
+            }
           />
         </main>
       </LiveConnection>

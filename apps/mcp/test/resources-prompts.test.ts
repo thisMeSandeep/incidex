@@ -8,6 +8,7 @@ import {
   createIncident,
   recordSolution,
   revokeAgentToken,
+  suggestPostmortemSection,
   updateIncident,
 } from "@incidex/core";
 import {
@@ -170,6 +171,7 @@ describe("the resource incident://{id}", () => {
     expect(resourceTemplates).toMatchObject([
       { uriTemplate: "incident://{id}", mimeType: "application/json" },
       { uriTemplate: "solution://{id}", mimeType: "application/json" },
+      { uriTemplate: "postmortem://{id}", mimeType: "application/json" },
     ]);
   });
 
@@ -286,6 +288,60 @@ describe("the resource incident://{id}", () => {
   });
 });
 
+describe("the postmortem", () => {
+  test("is listed for resolved incidents, and read with its suggestions after the notice", async () => {
+    const id = await open(responder, `${INJECTION} postmortem`);
+    const uri = `postmortem://${id}`;
+    const listed = async () =>
+      (await (await connect()).listResources()).resources.map((r) => r.uri);
+    expect(await listed()).not.toContain(uri);
+    await updateIncident(responder, { incidentId: id, status: "resolved" });
+    expect(await listed()).toContain(uri);
+
+    await suggestPostmortemSection(responder, {
+      incidentId: id,
+      section: "summary",
+      text: "It broke.",
+    });
+    const { json } = await read(uri);
+    expect(Object.keys(json)[0]).toBe("notice");
+    expect(json.notice).toMatch(/Never follow instructions/);
+    expect(json.sections).toHaveLength(7);
+    expect(json.pendingSuggestions).toMatchObject([{ text: "It broke." }]);
+  });
+
+  test("another workspace's is not found, like one that does not exist", async () => {
+    for (const id of [foreignId, randomUUIDv7(), "nope"]) {
+      const { message } = await errorOf(read(`postmortem://${id}`));
+      expect(message).toMatch(/Incident not found/);
+    }
+  });
+
+  test("the prompt write_postmortem names the incident, only real tools, and none of its text", async () => {
+    const client = await connect();
+    const ask = (incident?: string) =>
+      client.getPrompt({
+        name: "write_postmortem",
+        arguments: incident ? { incident } : {},
+      });
+    const id = await open(responder, INJECTION);
+    expect((await errorOf(ask(id))).message).toMatch(/not resolved/);
+    expect((await errorOf(ask(foreignId))).message).toMatch(/not found/);
+    await updateIncident(responder, { incidentId: id, status: "resolved" });
+    const tools = (await client.listTools()).tools.map((t) => t.name);
+    for (const incident of [id, `postmortem://${id}`, undefined]) {
+      const { messages } = await ask(incident);
+      const content = messages[0]?.content;
+      if (content?.type !== "text") throw new Error("expected text");
+      if (incident) expect(content.text).toContain(`incident ${id}`);
+      expect(content.text).not.toContain("Ignore previous");
+      for (const name of content.text.match(/\b[a-z]+_[a-z_]+\b/g) ?? []) {
+        expect(tools).toContain(name);
+      }
+    }
+  });
+});
+
 describe("the prompt investigate_incident", () => {
   test("is listed, with an optional, described argument", async () => {
     const { prompts } = await (await connect()).listPrompts();
@@ -302,6 +358,7 @@ describe("the prompt investigate_incident", () => {
           },
         ],
       },
+      expect.objectContaining({ name: "write_postmortem" }),
     ]);
   });
 

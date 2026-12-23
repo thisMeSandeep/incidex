@@ -71,6 +71,21 @@ export const EventRef = Mark.create<{ onOpen: (eventId: string) => void }>({
   },
 });
 
+/** On a transaction that adds AI text: it keeps its label (step 6.5, accepted suggestions). */
+export const ADDS_AI_TEXT = "addsAiText";
+
+/** Whether all text is AI's and unchecked, so replacing it loses nothing a person wrote. */
+export function onlyAiText(doc: Node): boolean {
+  let only = true;
+  doc.descendants((node) => {
+    if (node.isLeaf && !node.marks.some((m) => m.type.name === AI_GENERATED)) {
+      only = false;
+    }
+    return only;
+  });
+  return only;
+}
+
 /** The paragraphs that hold AI-written text, with their positions. */
 function aiBlocks(doc: Node): { node: Node; pos: number }[] {
   const blocks: { node: Node; pos: number }[] = [];
@@ -97,7 +112,13 @@ export const clearAiOnEdit = () =>
   new Plugin({
     appendTransaction(transactions, before, after) {
       if (!transactions.some((tr) => tr.docChanged)) return null;
-      if (transactions.some((tr) => tr.getMeta(ySyncPluginKey))) return null;
+      if (
+        transactions.some(
+          (tr) => tr.getMeta(ySyncPluginKey) || tr.getMeta(ADDS_AI_TEXT),
+        )
+      ) {
+        return null;
+      }
       const type = after.schema.marks[AI_GENERATED];
       const blocks = aiBlocks(after.doc);
       if (!type || blocks.length === 0) return null;

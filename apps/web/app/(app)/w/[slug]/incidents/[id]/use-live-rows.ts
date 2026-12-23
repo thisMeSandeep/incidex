@@ -151,6 +151,9 @@ export function useLiveRows<T extends CachedRow>({
   return {
     rows: query.data,
     apply,
+    /** Takes out a row this page deleted or decided, without waiting for the message. */
+    remove: (id: string) =>
+      apply({ op: "delete", entity, incidentId, id } as RowEvent),
     error: query.error,
     refetch: () => void query.refetch(),
     /** Connected to the realtime server and the network: live messages arrive. */

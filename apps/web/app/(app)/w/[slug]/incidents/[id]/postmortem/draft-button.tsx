@@ -1,30 +1,27 @@
 "use client";
 
-// Asks for an AI draft of the empty sections (step 6.4). The answer is not here: the text appears
-// in the sections, for everyone.
-import { POSTMORTEM_SECTIONS } from "@incidex/shared";
+// Asks for an AI draft: of every empty section (step 6.4), or of one section, which replaces its
+// text or tries again after a failure (6.5). The answer is not here: the text, or the failure,
+// appears in the section, for everyone.
+import {
+  type DraftFailure,
+  POSTMORTEM_DRAFTS,
+  POSTMORTEM_SECTIONS,
+  type PostmortemField,
+} from "@incidex/shared";
 import { useActionState, useEffect, useState } from "react";
 import { draftPostmortemAction } from "@/actions/postmortem";
 import { buttonClasses } from "@/components/action-form";
 import { reachable } from "@/lib/reachable";
+import { useLive } from "../live-connection";
 
 /** A draft starts within a second or two. After this, something is wrong: say so. */
 const LATE_MS = 15_000;
 
 const draft = reachable(draftPostmortemAction);
 
-export function DraftButton({
-  slug,
-  incidentId,
-  empty,
-  drafting,
-}: {
-  slug: string;
-  incidentId: string;
-  /** How many sections are empty. */
-  empty: number;
-  drafting: boolean;
-}) {
+/** The form's action, whether the draft is about to start, and what went wrong if it did not. */
+function useDraftRequest(drafting: boolean) {
   const [state, action, pending] = useActionState(draft, {});
   const [waiting, setWaiting] = useState<"no" | "starting" | "late">("no");
 
@@ -41,15 +38,38 @@ export function DraftButton({
     if (drafting) setWaiting("no");
   }, [drafting]);
 
+  const starting = pending || waiting === "starting";
+  const problem = starting
+    ? undefined
+    : (state.error ??
+      (waiting === "late"
+        ? "The draft has not started. It may still appear; otherwise try again in a minute."
+        : undefined));
+  return { action, starting, problem };
+}
+
+export function DraftButton({
+  slug,
+  incidentId,
+  empty,
+  drafting,
+}: {
+  slug: string;
+  incidentId: string;
+  /** How many sections are empty. */
+  empty: number;
+  drafting: boolean;
+}) {
+  const { action, starting, problem } = useDraftRequest(drafting);
+
   if (drafting) {
     return (
       <p className="text-sm text-zinc-500" role="status">
-        AI is writing the empty sections…
+        AI is writing…
       </p>
     );
   }
   if (empty === 0) return null;
-  const starting = pending || waiting === "starting";
   return (
     <form action={action} className="flex flex-col gap-1">
       <input type="hidden" name="slug" value={slug} />
@@ -71,10 +91,102 @@ export function DraftButton({
           email addresses are masked first. Sections with text are not changed.
         </span>
       </div>
-      {!starting && (state.error || waiting === "late") && (
+      {problem && (
         <p role="alert" className="text-sm text-red-600">
-          {state.error ??
-            "The draft has not started. It may still appear; otherwise try again in a minute."}
+          {problem}
+        </p>
+      )}
+    </form>
+  );
+}
+
+const FAILED: Record<DraftFailure, string> = {
+  unavailable:
+    "AI could not write this section: the AI service did not answer, or stopped halfway.",
+  misconfigured:
+    "AI could not write this section: the AI service refused this server's settings. Trying again helps only once whoever runs Incidex has fixed them.",
+};
+
+/** One section's draft: write it, write it again, or see that it failed and try again. */
+export function SectionDraft({
+  slug,
+  incidentId,
+  field,
+  title,
+  empty,
+  failed,
+  drafting,
+  canAsk,
+  losesText,
+}: {
+  slug: string;
+  incidentId: string;
+  field: PostmortemField;
+  title: string;
+  empty: boolean;
+  failed?: DraftFailure;
+  /** A draft of any section is running: one at a time. */
+  drafting: boolean;
+  /** Everyone sees a failure; only writers can ask. */
+  canAsk: boolean;
+  /** Whether the section holds text that a person wrote or checked. */
+  losesText: () => boolean;
+}) {
+  const { doc } = useLive();
+  const { action, starting, problem } = useDraftRequest(drafting);
+  if (!failed && !canAsk) return null;
+  return (
+    <form
+      action={action}
+      className="flex flex-wrap items-center gap-2 text-sm"
+      onSubmit={(event) => {
+        if (
+          losesText() &&
+          !window.confirm(
+            `Replace the text of "${title}" with a new one written by AI? The text there now is removed when the new one is complete, and cannot be brought back.`,
+          )
+        ) {
+          event.preventDefault();
+        }
+      }}
+    >
+      <input type="hidden" name="slug" value={slug} />
+      <input type="hidden" name="incidentId" value={incidentId} />
+      <input type="hidden" name="section" value={field} />
+      {failed && !starting && (
+        <p role="alert" className="w-full text-red-600">
+          {FAILED[failed]}
+          {!empty && " The text has not changed."}
+        </p>
+      )}
+      {canAsk && (
+        <button
+          type="submit"
+          disabled={starting || drafting}
+          aria-label={`${failed ? "Try again" : empty ? "Write with AI" : "Regenerate with AI"}: ${title}`}
+          className={buttonClasses.secondary}
+        >
+          {starting
+            ? "Starting…"
+            : failed
+              ? "Try again"
+              : empty
+                ? "Write with AI"
+                : "Regenerate with AI"}
+        </button>
+      )}
+      {canAsk && failed && !starting && (
+        <button
+          type="button"
+          className={buttonClasses.secondary}
+          onClick={() => doc?.getMap(POSTMORTEM_DRAFTS).delete(field)}
+        >
+          Dismiss
+        </button>
+      )}
+      {problem && (
+        <p role="alert" className="w-full text-red-600">
+          {problem}
         </p>
       )}
     </form>

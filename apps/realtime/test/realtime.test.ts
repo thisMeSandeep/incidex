@@ -1278,7 +1278,7 @@ describe("postmortem drafts", () => {
     expect(model.asked).toBe(14);
   });
 
-  test("a model that fails leaves the sections empty, and asking again works", async () => {
+  test("a model that cannot be reached is noted for everyone, and trying again works", async () => {
     const env = await openRouter(["Fine."], 10);
     const { admin, incidentId, name, token } = await resolved();
     const server = await start(undefined, {
@@ -1293,7 +1293,12 @@ describe("postmortem drafts", () => {
       () => server.output().includes("7 section(s) not written"),
       20_000,
     );
-    await waitFor(() => drafting(ana.doc) === 0);
+    const note = (doc: Y.Doc) => doc.getMap("drafts").get("summary");
+    const failed = { failed: "unavailable", replaces: false };
+    await waitFor(
+      () => drafting(ana.doc) === 7 && "failed" in (note(ana.doc) as object),
+    );
+    expect(note(ana.doc)).toEqual(failed);
     expect(summary(ana.doc)).toBe("");
     ana.close();
     await stop(server);
@@ -1301,8 +1306,14 @@ describe("postmortem drafts", () => {
     const next = await start(undefined, env);
     const bo = open(next.port, name, token);
     await bo.synced();
-    await requestPostmortemDraft(admin, { incidentId });
+    // Saved with the document: also there for someone who opens the page later.
+    expect(note(bo.doc)).toEqual(failed);
+    await requestPostmortemDraft(admin, { incidentId, section: "summary" });
     await waitFor(() => summary(bo.doc).includes("Fine."));
+    await waitFor(() => note(bo.doc) === undefined);
+    // Only that section was asked for.
+    expect(drafting(bo.doc)).toBe(6);
+    expect(model.asked).toBe(1);
   });
 });
 

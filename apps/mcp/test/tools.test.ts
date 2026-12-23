@@ -100,6 +100,7 @@ const WRITES = [
   "add_action_item",
   "record_solution",
   "mark_solution_used",
+  "suggest_postmortem_section",
 ];
 
 describe("what the server offers", () => {
@@ -394,6 +395,7 @@ describe("write tools", () => {
         { kind: "hypothesis", statement: "x", confidence: "low" },
       ],
       ["add_action_item", { title: "x" }],
+      ["suggest_postmortem_section", { section: "summary", text: "x" }],
     ] as const) {
       expect(await write(name, { ...common, ...args }), name).toEqual({
         texts: [expect.stringMatching(/^Incident not found/)],
@@ -468,6 +470,7 @@ describe("write tools", () => {
       add_action_item: { incidentId, title: "x" },
       record_solution: { incidentId, title: "x", symptoms: "x", fix: "x" },
       mark_solution_used: { incidentId, solutionId: randomUUIDv7() },
+      suggest_postmortem_section: { incidentId, section: "summary", text: "x" },
     };
     const { text, isError } = await call(name, {
       ...args[name],
@@ -475,6 +478,47 @@ describe("write tools", () => {
     });
     expect(isError).toBe(true);
     expect(text).toMatch(/read-only.*read_write/);
+  });
+});
+
+describe("suggest_postmortem_section", () => {
+  test("proposes once per key, and says what is wrong otherwise", async () => {
+    const { id: incidentId } = await createIncident(responder, {
+      title: "Postmortem",
+      severity: "SEV2",
+    });
+    const args = {
+      incidentId,
+      section: "rootCauses",
+      text: "- The pool was too small",
+      idempotencyKey: newKey(),
+    };
+    const early = await write("suggest_postmortem_section", args);
+    expect(early.isError).toBe(true);
+    expect(early.texts[0]).toMatch(/not resolved.*Only a person/);
+
+    await updateIncident(responder, { incidentId, status: "resolved" });
+    const first = await write("suggest_postmortem_section", args);
+    expect(first.isError, first.texts[0]).toBe(false);
+    const again = await write("suggest_postmortem_section", args);
+    expect(JSON.parse(again.texts[0] ?? "").id).toBe(
+      JSON.parse(first.texts[0] ?? "").id,
+    );
+    expect(again.texts[1]).toMatch(/used before/);
+
+    for (const [change, message] of [
+      [{ section: "causes" }, /section must be one of summary/],
+      [{ text: "A [[evt:12]]." }, /\[\[evt:12\]\] is not an event/],
+      [{ text: " " }, /text is required/],
+    ] as const) {
+      const bad = await write("suggest_postmortem_section", {
+        ...args,
+        ...change,
+        idempotencyKey: newKey(),
+      });
+      expect(bad.isError).toBe(true);
+      expect(bad.texts[0]).toMatch(message);
+    }
   });
 });
 

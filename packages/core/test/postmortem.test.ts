@@ -4,7 +4,7 @@
 import { randomUUIDv7 } from "node:crypto";
 import { type PostmortemWriter, WritingFailed } from "@incidex/ai";
 import { postmortemsQueue, queuePrefix } from "@incidex/jobs";
-import type { PostmortemField } from "@incidex/shared";
+import { POSTMORTEM_FIELDS, type PostmortemField } from "@incidex/shared";
 import { Redis } from "ioredis";
 import {
   afterAll,
@@ -23,6 +23,7 @@ import {
   NotFound,
   TooManyRequests,
   Unavailable,
+  ValidationFailed,
 } from "../src/errors";
 import { addFinding } from "../src/findings/service";
 import { createIncident, updateIncident } from "../src/incidents/service";
@@ -147,6 +148,34 @@ describe("requestPostmortemDraft", () => {
     expect(await queued()).toEqual([{ workspaceId: workspace.id, incidentId }]);
   });
 
+  it("one section: queued once, and refused while another draft is waiting", async () => {
+    const { admin, workspace, incidentId } = await setup();
+    const ask = (section?: string) =>
+      requestPostmortemDraft(admin, { incidentId, section });
+    await ask("impact");
+    await ask("impact");
+    await expect(ask("summary")).rejects.toMatchObject({
+      reason: "draft_running",
+    });
+    await expect(ask()).rejects.toThrow(Conflict);
+    await expect(ask("nope")).rejects.toThrow(ValidationFailed);
+    expect(await queued()).toEqual([
+      { workspaceId: workspace.id, incidentId, section: "impact" },
+    ]);
+  });
+
+  it("all seven sections can be tried again one by one", async () => {
+    const { admin, incidentId } = await setup();
+    for (let i = 0; i < 5; i++) {
+      await requestPostmortemDraft(admin, { incidentId });
+    }
+    await emptyPostmortemQueue();
+    for (const section of POSTMORTEM_FIELDS) {
+      await requestPostmortemDraft(admin, { incidentId, section });
+      await emptyPostmortemQueue();
+    }
+  });
+
   it("refuses viewers, agents, other workspaces, unknown and unresolved incidents", async () => {
     const { ana, admin, workspace, incidentId } = await setup();
     const { actor: viewer } = await addMember(workspace, "Vic", "viewer");
@@ -186,7 +215,10 @@ describe("writePostmortemDraft", () => {
     const text: Record<string, string> = {};
     const links: string[] = [];
     const doc: DraftDocument = {
-      begin: async () => sections,
+      begin: async (only) => {
+        if (only) log.push(`only ${only}`);
+        return only ? [only] : sections;
+      },
       write(field, pieces) {
         for (const piece of pieces) {
           if (piece.type === "text")
@@ -195,7 +227,8 @@ describe("writePostmortemDraft", () => {
         }
       },
       finish: async (field) => void log.push(`finish ${field}`),
-      discard: async (field) => void log.push(`discard ${field}`),
+      discard: async (field, failure) =>
+        void log.push(`discard ${field}${failure ? `: ${failure}` : ""}`),
       close: async () => void log.push("close"),
     };
     return { log, text, links, openDraft: vi.fn(async () => doc) };
@@ -278,12 +311,50 @@ describe("writePostmortemDraft", () => {
     expect(outcome).toEqual({ written: ["summary"], failed: ["impact"] });
     expect(doc.log.sort()).toEqual([
       "close",
-      "discard impact",
+      "discard impact: unavailable",
       "finish summary",
     ]);
     expect(String(errors.mock.calls)).toContain(
       "1 section(s) not written (impact): OpenRouter answered 500",
     );
+    errors.mockRestore();
+  });
+
+  it("writes only the section asked for", async () => {
+    const { workspace, incidentId } = await setup();
+    const doc = document(["summary", "impact"]);
+    const outcome = await writePostmortemDraft(
+      { workspaceId: workspace.id, incidentId, section: "impact" },
+      {
+        writer: writing(async function* () {
+          yield "New.";
+        }),
+        openDraft: doc.openDraft,
+        stopping: never(),
+      },
+    );
+    expect(outcome).toEqual({ written: ["impact"], failed: [] });
+    expect(doc.log).toEqual(["only impact", "finish impact", "close"]);
+  });
+
+  it("tells a refused key from a service that is away", async () => {
+    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+    const { workspace, incidentId } = await setup();
+    const doc = document(["summary"]);
+    await writePostmortemDraft(
+      { workspaceId: workspace.id, incidentId },
+      {
+        writer: writing(
+          // biome-ignore lint/correctness/useYield: it fails before the first word
+          async function* () {
+            throw new WritingFailed("OpenRouter refused the key", false);
+          },
+        ),
+        openDraft: doc.openDraft,
+        stopping: never(),
+      },
+    );
+    expect(doc.log).toEqual(["discard summary: misconfigured", "close"]);
     errors.mockRestore();
   });
 
