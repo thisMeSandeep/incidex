@@ -19,6 +19,7 @@ import {
   recordAgentActivity,
   recordSolution,
   removeMember,
+  updateIncident,
 } from "@incidex/core";
 import {
   addMember,
@@ -34,6 +35,7 @@ import {
 } from "@incidex/core/testing";
 import {
   DOCUMENT_REFUSALS,
+  type DocumentKind,
   documentName,
   parseLiveMessage,
   userColor,
@@ -238,7 +240,7 @@ async function storedText(name: string): Promise<string | null> {
  * An incident in a new workspace whose admin is Ana. `token` gets her a token the way the web
  * app does (issueDocumentToken).
  */
-async function makeIncident() {
+async function makeIncident(kind: DocumentKind = "notes") {
   const ana = await makeUser("Ana");
   const { actor: admin, workspace } = await makeWorkspace(ana);
   const { id: incidentId } = await createIncident(admin, {
@@ -248,13 +250,13 @@ async function makeIncident() {
   const name = documentName({
     workspaceId: workspace.id,
     incidentId,
-    kind: "notes",
+    kind,
   });
   const token: TokenSource = async () =>
     (
       await issueDocumentToken(admin, ana.sessionId, {
         incidentId,
-        kind: "notes",
+        kind,
       })
     ).token;
   return { ana, admin, workspace, incidentId, name, token };
@@ -1050,6 +1052,106 @@ describe("live rows", () => {
         .some(({ payload }) => payload.includes('"resync"')),
     );
     await proxy.close();
+  });
+});
+
+describe("postmortem", () => {
+  afterAll(() => closeRedis());
+
+  /** Access is checked every minute here, so what is quick comes from the incident's event. */
+  async function startSlowChecks() {
+    const server = await start(undefined, {
+      REALTIME_ACCESS_CHECK_SECONDS: "60",
+    });
+    await waitFor(() => server.output().includes("Relaying live row updates"));
+    return server;
+  }
+
+  test("two people write it together, section by section, and it is saved apart from the notes", async () => {
+    const { admin, incidentId, name, token } = await makeIncident("postmortem");
+    await updateIncident(admin, { incidentId, status: "resolved" });
+    const server = await start();
+    const ana = open(server.port, name, token);
+    const bo = open(server.port, name, token);
+    await Promise.all([ana.synced(), bo.synced()]);
+
+    const write = (client: typeof ana, field: string, text: string) =>
+      client.doc.getXmlFragment(field).push([new Y.XmlText(text)]);
+    write(ana, "summary", "Checkout failed.");
+    write(bo, "impact", "20% of orders.");
+    const both = (client: typeof ana) =>
+      `${client.doc.getXmlFragment("summary")}|${client.doc.getXmlFragment("impact")}`;
+    for (const client of [ana, bo]) {
+      await waitFor(() => both(client) === "Checkout failed.|20% of orders.");
+    }
+    await waitFor(async () => (await loadDocument(name)) !== null);
+    expect(await loadDocument(name.replace(/postmortem$/, "notes"))).toBeNull();
+  });
+
+  test("opens for writing when the incident is resolved and closes when it is reopened, at once", async () => {
+    const { admin, incidentId, name, token } = await makeIncident("postmortem");
+    const server = await startSlowChecks();
+    const early = open(server.port, name, token);
+    expect(await early.scope()).toBe("readonly");
+    early.type("Too early.");
+
+    await updateIncident(admin, { incidentId, status: "resolved" });
+    expect(await early.closedFor()).toBe(DOCUMENT_REFUSALS.roleChanged);
+    early.close();
+    const ana = open(server.port, name, token);
+    expect(await ana.scope()).toBe("read-write");
+    await ana.synced();
+    expect(ana.text()).toBe("");
+    ana.type("Written while resolved.");
+    await ana.synced();
+
+    await updateIncident(admin, { incidentId, status: "investigating" });
+    expect(await ana.closedFor()).toBe(DOCUMENT_REFUSALS.roleChanged);
+    ana.close();
+    await waitFor(
+      async () => (await storedText(name)) === "Written while resolved.",
+    );
+    const late = open(server.port, name, token);
+    expect(await late.scope()).toBe("readonly");
+    await waitFor(() => late.text() === "Written while resolved.");
+  });
+
+  test("a changed title does not disturb the people writing", async () => {
+    const { admin, incidentId, name, token } = await makeIncident("postmortem");
+    await updateIncident(admin, { incidentId, status: "resolved" });
+    const server = await startSlowChecks();
+    const ana = open(server.port, name, token);
+    await ana.synced();
+    await updateIncident(admin, { incidentId, title: "Checkout was down" });
+    await waitFor(() =>
+      ana.messages.some((m) => m.payload.includes("was down")),
+    );
+    ana.type("Still writing.");
+    await ana.synced();
+    expect(await ana.scope()).toBe("read-write");
+  });
+
+  test("its page gets timeline events and active agents, like the incident page", async () => {
+    const {
+      ana: user,
+      admin,
+      workspace,
+      incidentId,
+      name,
+      token,
+    } = await makeIncident("postmortem");
+    const server = await startSlowChecks();
+    const ana = open(server.port, name, token);
+    await ana.synced();
+    const event = await addTimelineEvent(admin, {
+      incidentId,
+      eventType: "finding",
+      body: "Pool exhausted.",
+    });
+    const { actor: agent } = await makeAgent(workspace, user.id, "Claude");
+    await recordAgentActivity(agent, incidentId);
+    await waitFor(() => ana.messages.some((m) => m.payload.includes(event.id)));
+    await waitFor(() => ana.messages.some((m) => m.payload.includes("Claude")));
   });
 });
 

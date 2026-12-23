@@ -1,14 +1,15 @@
 "use client";
 
-// The incident page's one connection to the realtime server (steps 4.2 to 4.4): the notes
-// document and its awareness, which carries cursors and who is here. It wraps the page, so the
-// notes editor and the presence list share it.
+// A page's one connection to the realtime server (steps 4.2 to 4.4): one shared document (the
+// notes on the incident page, the postmortem on its own page, 6.3) and its awareness, which
+// carries cursors and who is here. It wraps the page, so its editors and the presence list
+// share it.
 //
 // One Y.Doc and one provider for the page's life. A refusal, a retry or a role change reconnects
 // the same provider (each attempt asks the web app for a fresh token), so what was typed
 // meanwhile stays in the document, and the editor's carets stay bound to the same awareness.
 import { HocuspocusProvider } from "@hocuspocus/provider";
-import { DOCUMENT_REFUSALS } from "@incidex/shared";
+import { DOCUMENT_REFUSALS, type DocumentKind } from "@incidex/shared";
 import {
   createContext,
   type ReactNode,
@@ -26,9 +27,9 @@ export interface LiveState {
   unsent: number;
   /** What the server allows this connection; the page's guess until it answers. */
   readOnly: boolean;
-  /** Why the notes cannot be opened (or were closed), if so. */
+  /** Why the document cannot be opened (or were closed), if so. */
   refused?: string;
-  /** Changes typed before a demotion that the server will not take. */
+  /** Changes typed before writing was closed (a demotion, a reopened incident) that the server will not take. */
   lost: boolean;
 }
 
@@ -50,6 +51,15 @@ interface Live {
   initialReadOnly: boolean;
 }
 
+/** Before the server has answered. */
+const startState = (readOnly: boolean): LiveState => ({
+  connection: "connecting",
+  synced: false,
+  unsent: 0,
+  readOnly,
+  lost: false,
+});
+
 const LiveContext = createContext<Live | null>(null);
 
 export function useLive(): Live {
@@ -63,6 +73,7 @@ export function LiveConnection({
   name,
   slug,
   incidentId,
+  kind,
   readOnly: initialReadOnly,
   children,
 }: {
@@ -72,6 +83,8 @@ export function LiveConnection({
   name: string;
   slug: string;
   incidentId: string;
+  /** Which of the incident's documents `name` is. */
+  kind: DocumentKind;
   /** From the page's own role check; the server's answer replaces it. */
   readOnly: boolean;
   children: ReactNode;
@@ -80,13 +93,7 @@ export function LiveConnection({
     doc: Y.Doc;
     provider: HocuspocusProvider;
   }>();
-  const [state, setState] = useState<LiveState>({
-    connection: "connecting",
-    synced: false,
-    unsent: 0,
-    readOnly: initialReadOnly,
-    lost: false,
-  });
+  const [state, setState] = useState(() => startState(initialReadOnly));
   // Read once, when the effect starts; later the server decides.
   const initialReadOnlyRef = useRef(initialReadOnly);
 
@@ -94,6 +101,9 @@ export function LiveConnection({
     const update = (change: Partial<LiveState>) =>
       setState((current) => ({ ...current, ...change }));
 
+    // Not only the first time: after a click to another page, Next.js keeps this one hidden with
+    // its state and runs this again on return. The last connection's "saved" is not this one's.
+    setState(startState(initialReadOnlyRef.current));
     const doc = new Y.Doc();
     let retryTimer: ReturnType<typeof setTimeout> | undefined;
     let refusals = 0;
@@ -108,7 +118,7 @@ export function LiveConnection({
       tokenProblem = undefined;
       let result: Awaited<ReturnType<typeof issueDocumentTokenAction>>;
       try {
-        result = await issueDocumentTokenAction(slug, incidentId);
+        result = await issueDocumentTokenAction(slug, incidentId, kind);
       } catch (error) {
         // The web app is unreachable or failed: worth asking again.
         tokenProblem = DOCUMENT_REFUSALS.unavailable;
@@ -210,7 +220,7 @@ export function LiveConnection({
       provider.destroy();
       doc.destroy();
     };
-  }, [url, name, slug, incidentId]);
+  }, [url, name, slug, incidentId, kind]);
 
   return (
     <LiveContext.Provider

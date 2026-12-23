@@ -856,7 +856,7 @@ export type SolutionUseInput = z.infer<typeof solutionUseSchema>;
 // the realtime server for, and it says where the document is stored: with the workspace in
 // it, every query can filter by workspace_id. The postmortem (step 6.3) adds a second kind.
 
-export const DOCUMENT_KINDS = ["notes"] as const;
+export const DOCUMENT_KINDS = ["notes", "postmortem"] as const;
 
 export type DocumentKind = (typeof DOCUMENT_KINDS)[number];
 
@@ -908,6 +908,54 @@ export const DOCUMENT_FIELD = "content";
  * notes, and keeps every change well under the realtime server's 2 MB message limit.
  */
 export const DOCUMENT_MAX_SIZE = 200_000;
+
+/**
+ * The postmortem's sections (step 6.3), in order. Each is its own Y.XmlFragment, named `field`,
+ * inside the one postmortem document: headings are drawn by the page, so nobody can delete or
+ * double one, an empty document needs no first content (two people opening it at once would
+ * both add it), and a job can write one section without searching for it (6.4, 6.5).
+ * Never rename a `field`: the text saved under the old name would no longer be shown.
+ */
+export const POSTMORTEM_SECTIONS = [
+  {
+    field: "summary",
+    title: "Summary",
+    hint: "What happened, in a few sentences, for someone who was not there.",
+  },
+  {
+    field: "impact",
+    title: "Impact",
+    hint: "Who was affected, how badly and for how long.",
+  },
+  {
+    field: "timelineHighlights",
+    title: "Timeline highlights",
+    hint: "The moments that mattered, each linked to its event.",
+  },
+  {
+    field: "rootCauses",
+    title: "Root cause candidates",
+    hint: "What caused it, or may have, and the evidence.",
+  },
+  {
+    field: "wentWell",
+    title: "What went well",
+    hint: "What helped, and is worth keeping.",
+  },
+  {
+    field: "wentPoorly",
+    title: "What went poorly",
+    hint: "What slowed the response down or made it worse.",
+  },
+  {
+    field: "actionItems",
+    title: "Action items",
+    hint: "What will change so it does not happen again. Track each one as an action item on the incident too.",
+  },
+] as const;
+
+/** Like DOCUMENT_MAX_SIZE, for one postmortem section: seven of them stay near that total. */
+export const POSTMORTEM_SECTION_MAX_SIZE = 30_000;
 
 /** What the realtime server puts in each awareness state, from the checked session (4.3). */
 export interface AwarenessUser {
@@ -1046,7 +1094,10 @@ export const DOCUMENT_REFUSALS = {
   invalidToken: "invalid-token",
   /** The login session behind the token ended (logged out, or expired). Sign in again. */
   signedOut: "signed-out",
-  /** Only for an open document: the person's role changed. Reconnect to get the new access. */
+  /**
+   * Only for an open document: what the person may do changed (their role, or a postmortem whose
+   * incident was resolved or reopened). Reconnect to get the new access.
+   */
   roleChanged: "role-changed",
 } as const;
 

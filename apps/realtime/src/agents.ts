@@ -15,6 +15,7 @@ import type {
 import { listActiveAgents } from "@incidex/core";
 import {
   type AgentsChanged,
+  DOCUMENT_KINDS,
   documentName,
   parseDocumentName,
 } from "@incidex/shared";
@@ -41,9 +42,11 @@ export class AgentPresence implements Extension {
 
   /** core: an agent appeared on this incident. */
   onHint({ workspaceId, incidentId }: AgentsChanged): void {
-    const name = documentName({ workspaceId, incidentId, kind: "notes" });
-    // Nobody has the incident open: nothing to send. The list is read when someone opens it.
-    if (this.instance?.documents.has(name)) void this.refresh(name);
+    for (const kind of DOCUMENT_KINDS) {
+      const name = documentName({ workspaceId, incidentId, kind });
+      // Nobody has it open: nothing to send. The list is read when someone opens it.
+      if (this.instance?.documents.has(name)) void this.refresh(name);
+    }
   }
 
   /** Messages may have been missed (Redis reconnected): read every open incident's list. */

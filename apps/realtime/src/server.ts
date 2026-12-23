@@ -53,7 +53,7 @@ export function startRealtime({
   });
   authorization.watch(hocuspocus, accessCheckMs);
   agents.attach(hocuspocus);
-  const relay = new Relay(agents);
+  const relay = new Relay(agents, authorization);
   const relaying = relay.start(hocuspocus);
 
   const server = Bun.serve<SocketData>({

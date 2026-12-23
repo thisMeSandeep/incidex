@@ -9,8 +9,8 @@
 // While connected: a socket can stay open all day, so every `intervalMs` the same database
 // check runs again for each connection. A demotion or promotion closes the document with
 // `role-changed` (the page reconnects and gets the new access); a removal, a deleted incident
-// or an ended session closes it for good. Redis events (step 4.5) can make this instant; this
-// check stays as the one that cannot be missed.
+// or an ended session closes it for good. A postmortem is also checked when its incident changes
+// (relay.ts, step 6.3); this check stays as the one that cannot be missed.
 //
 // Cursors (step 4.3): awareness (name, colour, cursor) is written by each browser, so the server
 // rewrites the `user` part of every state with the checked person's name and colour, and drops
@@ -150,10 +150,22 @@ export class Authorization implements Extension {
     clearInterval(this.timer);
   }
 
-  private async checkAll(instance: Hocuspocus): Promise<void> {
-    const connections = [...instance.documents.values()].flatMap((document) =>
-      document.getConnections(),
+  /** Checks the connections of one document, if it is open, without waiting for the next round. */
+  async checkNow(instance: Hocuspocus, documentName: string): Promise<void> {
+    await this.check(
+      instance.documents.get(documentName)?.getConnections() ?? [],
     );
+  }
+
+  private async checkAll(instance: Hocuspocus): Promise<void> {
+    await this.check(
+      [...instance.documents.values()].flatMap((document) =>
+        document.getConnections(),
+      ),
+    );
+  }
+
+  private async check(connections: Connection[]): Promise<void> {
     let failures = 0;
     await Promise.all(
       connections.map(async (connection) => {

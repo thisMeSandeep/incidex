@@ -8,6 +8,7 @@ import {
   listMembers,
   listTimelineEvents,
   NotFound,
+  postmortemState,
   timelineExtractionAvailable,
 } from "@incidex/core";
 import { documentName, SEVERITIES, statusChoices } from "@incidex/shared";
@@ -67,13 +68,14 @@ async function Incident({
   const canEditTimeline = can(actor, "timelineEvents.write");
   const canEditFindings = can(actor, "findings.write");
   const canRecordSolutions = can(actor, "solutions.write");
-  const [items, events, findings, solutions, suggestions, members] =
+  const [items, events, findings, solutions, suggestions, postmortem, members] =
     await Promise.all([
       listActionItems(actor, { incidentId: incident.id }),
       listTimelineEvents(actor, { incidentId: incident.id }),
       listFindings(actor, { incidentId: incident.id }),
       listIncidentSolutions(actor, { incidentId: incident.id }),
       incidentSuggestions(actor, { incidentId: incident.id }),
+      postmortemState(actor, { incidentId: incident.id }),
       canCommand || canEditItems ? listMembers(actor) : Promise.resolve([]),
     ]);
   // Who can be given work: commanders and action-item owners (06-data-model.md §7.2).
@@ -92,6 +94,7 @@ async function Incident({
         })}
         slug={slug}
         incidentId={incident.id}
+        kind="notes"
         // A first guess; the realtime server decides (step 4.2).
         readOnly={!canWrite}
       >
@@ -207,6 +210,30 @@ async function Incident({
               </p>
             </section>
           )}
+
+          <section className="flex flex-col gap-1">
+            <h2 className="font-medium">Postmortem</h2>
+            {postmortem === "unavailable" ? (
+              <p className="text-sm text-zinc-500">
+                Available once the incident is resolved.
+              </p>
+            ) : (
+              <p className="text-sm">
+                <Link
+                  href={`/w/${slug}/incidents/${incident.id}/postmortem`}
+                  className="underline"
+                >
+                  Open the postmortem
+                </Link>
+                {postmortem === "locked" && (
+                  <span className="text-zinc-500">
+                    {" "}
+                    (read only until the incident is resolved again)
+                  </span>
+                )}
+              </p>
+            )}
+          </section>
 
           <section className="flex flex-col gap-3">
             <h2 className="font-medium">Similar incidents</h2>

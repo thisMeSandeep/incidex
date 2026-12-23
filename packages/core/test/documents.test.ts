@@ -36,7 +36,7 @@ describe("document names", () => {
   it.each([
     ["empty", ""],
     ["not a path", "notes"],
-    ["unknown kind", "W/incidents/I/postmortem"],
+    ["unknown kind", "W/incidents/I/diary"],
     ["another collection", "W/agents/I/notes"],
     ["trailing slash", "W/incidents/I/notes/"],
     ["extra part", "W/incidents/I/notes/x"],

@@ -9,7 +9,9 @@ import { getDb } from "../src/db";
 import {
   checkDocumentAccess,
   issueDocumentToken,
+  postmortemState,
   readTokenFor,
+  storeDocument,
 } from "../src/documents/service";
 import { readDocumentToken, signDocumentToken } from "../src/documents/token";
 import {
@@ -18,7 +20,7 @@ import {
   Unauthenticated,
   ValidationFailed,
 } from "../src/errors";
-import { createIncident } from "../src/incidents/service";
+import { createIncident, updateIncident } from "../src/incidents/service";
 import { changeMemberRole, removeMember } from "../src/members/service";
 import {
   addMember,
@@ -121,7 +123,7 @@ describe("issueDocumentToken", () => {
     await expect(
       issueDocumentToken(admin, ana.sessionId, {
         incidentId: randomUUIDv7(),
-        kind: "postmortem",
+        kind: "diary",
       }),
     ).rejects.toThrow(ValidationFailed);
   });
@@ -337,5 +339,97 @@ describe("checkDocumentAccess", () => {
     );
     await deleteIncidentRow(workspace.id, incidentId);
     await expect(checkDocumentAccess(claims)).rejects.toThrow(NotFound);
+  });
+});
+
+describe("the postmortem (step 6.3)", () => {
+  async function postmortem() {
+    const made = await setup();
+    const { workspace, incidentId, admin } = made;
+    const name = documentName({
+      workspaceId: workspace.id,
+      incidentId,
+      kind: "postmortem",
+    });
+    const accessOf = async (who: {
+      actor: Parameters<typeof issueDocumentToken>[0];
+      sessionId: string;
+    }) => {
+      const { token } = await issueDocumentToken(who.actor, who.sessionId, {
+        incidentId,
+        kind: "postmortem",
+      });
+      return checkDocumentAccess(readTokenFor(token, name));
+    };
+    const setStatus = (status: "resolved" | "investigating") =>
+      updateIncident(admin, { incidentId, status });
+    return { ...made, name, accessOf, setStatus };
+  }
+
+  it("can be written only while the incident is resolved, and never by viewers", async () => {
+    const { ana, admin, workspace, accessOf, setStatus } = await postmortem();
+    const asAna = { actor: admin, sessionId: ana.sessionId };
+    const { user, actor } = await addMember(workspace, "Vic", "viewer");
+    const asVic = { actor, sessionId: user.sessionId };
+
+    expect((await accessOf(asAna)).readOnly).toBe(true);
+    await setStatus("resolved");
+    expect((await accessOf(asAna)).readOnly).toBe(false);
+    expect((await accessOf(asVic)).readOnly).toBe(true);
+    await setStatus("investigating");
+    expect((await accessOf(asAna)).readOnly).toBe(true);
+  });
+
+  it("does not take a token for the notes, or the other way round", async () => {
+    const { ana, admin, workspace, incidentId, name } = await postmortem();
+    const token = await tokenFor(
+      { actor: admin, sessionId: ana.sessionId },
+      incidentId,
+    );
+    expect(() => readTokenFor(token, name)).toThrow(Unauthenticated);
+    const other = await issueDocumentToken(admin, ana.sessionId, {
+      incidentId,
+      kind: "postmortem",
+    });
+    const notes = documentName({
+      workspaceId: workspace.id,
+      incidentId,
+      kind: "notes",
+    });
+    expect(() => readTokenFor(other.token, notes)).toThrow(Unauthenticated);
+  });
+
+  it("is unavailable, then open, and locked once it is written and the incident reopened", async () => {
+    const { admin, workspace, incidentId, name, setStatus } =
+      await postmortem();
+    const state = () => postmortemState(admin, { incidentId });
+    expect(await state()).toBe("unavailable");
+    await setStatus("resolved");
+    expect(await state()).toBe("open");
+    await setStatus("investigating");
+    // Reopened before anyone wrote: nothing to show.
+    expect(await state()).toBe("unavailable");
+    // Saved notes are not a postmortem.
+    const notes = name.replace(/postmortem$/, "notes");
+    await storeDocument(notes, new Uint8Array([0, 0]));
+    expect(await state()).toBe("unavailable");
+    await storeDocument(name, new Uint8Array([0, 0]));
+    expect(await state()).toBe("locked");
+    const { actor: viewer } = await addMember(workspace, "Vic", "viewer");
+    expect(await postmortemState(viewer, { incidentId })).toBe("locked");
+  });
+
+  it("does not exist for another workspace, an unknown incident or a mangled id", async () => {
+    const { admin, incidentId } = await postmortem();
+    const { actor: other } = await makeWorkspace(await makeUser("Oto"));
+    for (const [actor, id] of [
+      [other, incidentId],
+      [admin, randomUUIDv7()],
+      [admin, "nope"],
+    ] as const) {
+      await expect(postmortemState(actor, { incidentId: id })).rejects.toThrow(
+        NotFound,
+      );
+    }
   });
 });

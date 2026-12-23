@@ -12,8 +12,8 @@ import { headers } from "next/headers";
 import type { DocumentTokenState } from "@/lib/action-state";
 
 /**
- * A one-minute token to open the incident's shared notes on the realtime server. The notes
- * page calls this before every connection attempt. Membership, role and the incident are
+ * A one-minute token to open the incident's shared notes or postmortem on the realtime server.
+ * The page calls this before every connection attempt. Membership, role and the incident are
  * checked from the session cookie, never taken from the arguments.
  *
  * Signed out is an answer, not a redirect: this runs in the background while someone may be
@@ -22,6 +22,7 @@ import type { DocumentTokenState } from "@/lib/action-state";
 export async function issueDocumentTokenAction(
   slug: string,
   incidentId: string,
+  kind: string,
 ): Promise<DocumentTokenState> {
   const user = await getSessionUser(await headers());
   if (!user) return { refused: DOCUMENT_REFUSALS.signedOut };
@@ -29,7 +30,7 @@ export async function issueDocumentTokenAction(
     const { actor } = await getWorkspaceContext(user, String(slug));
     const { token } = await issueDocumentToken(actor, user.sessionId, {
       incidentId,
-      kind: "notes",
+      kind,
     });
     return { token };
   } catch (error) {

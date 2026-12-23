@@ -7,14 +7,14 @@ import {
   sessions,
   users,
 } from "@incidex/db";
-import type { DocumentRef, MemberRole } from "@incidex/shared";
+import type { DocumentRef, IncidentStatus, MemberRole } from "@incidex/shared";
 import { and, eq, gt, sql } from "drizzle-orm";
 
 /**
  * Everything the realtime server needs to decide about one person and one document, in one
  * round trip (it runs at connect and again every minute for each open connection): is the
- * login session still alive, is the person a member (and as what), does the incident exist,
- * and the person's name.
+ * login session still alive, is the person a member (and as what), the incident's status (null:
+ * no such incident), and the person's name.
  */
 export async function findDocumentAccess(
   db: Executor,
@@ -41,7 +41,7 @@ export async function findDocumentAccess(
       ),
     );
   const incident = db
-    .select({ one: sql`1` })
+    .select({ status: incidents.status })
     .from(incidents)
     .where(
       and(
@@ -57,7 +57,7 @@ export async function findDocumentAccess(
     .select({
       signedIn: sql<boolean>`exists (${sessionAlive})`,
       role: sql<MemberRole | null>`(${role})`,
-      incidentExists: sql<boolean>`exists (${incident})`,
+      incidentStatus: sql<IncidentStatus | null>`(${incident})`,
       // For cursors: the name others see is the one in the database, not one the browser sends.
       name: sql<string | null>`(${name})`,
     })
@@ -73,6 +73,34 @@ export async function findDocumentAccess(
 export async function findDocument(db: Executor, ref: DocumentRef) {
   const [row] = await db
     .select({ state: documents.state })
+    .from(incidents)
+    .leftJoin(
+      documents,
+      and(
+        eq(documents.workspaceId, incidents.workspaceId),
+        eq(documents.incidentId, incidents.id),
+        eq(documents.kind, ref.kind),
+      ),
+    )
+    .where(
+      and(
+        eq(incidents.workspaceId, ref.workspaceId),
+        eq(incidents.id, ref.incidentId),
+      ),
+    );
+  return row;
+}
+
+/**
+ * The incident's status and whether the document was ever saved, without reading its state.
+ * Undefined when the incident does not exist in this workspace.
+ */
+export async function findDocumentStatus(db: Executor, ref: DocumentRef) {
+  const [row] = await db
+    .select({
+      incidentStatus: incidents.status,
+      saved: sql<boolean>`${documents.kind} is not null`,
+    })
     .from(incidents)
     .leftJoin(
       documents,

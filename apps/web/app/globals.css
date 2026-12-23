@@ -86,6 +86,25 @@ body {
   text-decoration: underline;
 }
 
+/* The postmortem (step 6.3): seven smaller editors, and its two marks (postmortem-marks.ts). */
+.postmortem-section {
+  min-height: 4.5rem;
+}
+.event-ref {
+  cursor: pointer;
+  text-decoration: underline dotted;
+  text-underline-offset: 0.2em;
+  color: #1d4ed8;
+}
+.ai-generated {
+  background: rgb(139 92 246 / 0.15);
+}
+@media (prefers-color-scheme: dark) {
+  .event-ref {
+    color: #93c5fd;
+  }
+}
+
 /* Other people's carets (Tiptap CollaborationCaret): a line in their colour, with their name. */
 .collaboration-carets__caret {
   position: relative;

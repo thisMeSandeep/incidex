@@ -28,6 +28,8 @@ export {
   type DocumentClaims,
   issueDocumentToken,
   loadDocument,
+  type PostmortemState,
+  postmortemState,
   readTokenFor,
   storeDocument,
 } from "./documents/service";

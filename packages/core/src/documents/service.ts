@@ -1,5 +1,5 @@
-// Shared documents: the stored Yjs state of an incident's notes (step 4.1), and who may open
-// them (step 4.2).
+// Shared documents: the stored Yjs state of an incident's notes (step 4.1) and postmortem
+// (step 6.3), and who may open them (step 4.2).
 //
 // loadDocument and storeDocument are system services without an actor, like checkHealth.
 // apps/realtime loads a document when the first person opens it, and saves it a few seconds
@@ -11,6 +11,7 @@ import {
   type DocumentRef,
   documentName,
   documentTokenSchema,
+  incidentIdSchema,
   parseDocumentName,
 } from "@incidex/shared";
 import { type Actor, assertCan, can } from "../actor";
@@ -18,7 +19,12 @@ import { getDb } from "../db";
 import { Forbidden, NotFound, Unauthenticated } from "../errors";
 import { incidentExists } from "../incidents/data";
 import { parse } from "../validate";
-import { findDocument, findDocumentAccess, upsertDocument } from "./data";
+import {
+  findDocument,
+  findDocumentAccess,
+  findDocumentStatus,
+  upsertDocument,
+} from "./data";
 import {
   DOCUMENT_TOKEN_TTL_SECONDS,
   type DocumentClaims,
@@ -125,7 +131,10 @@ export function readTokenFor(token: string, name: string): DocumentClaims {
 
 export interface DocumentAccess {
   actor: Actor;
-  /** Viewers read; admins and responders also write. */
+  /**
+   * Viewers read; admins and responders also write. Nobody writes a postmortem while the
+   * incident is not resolved.
+   */
   readOnly: boolean;
   /** The person's name, shown on their cursor (step 4.3). */
   name: string;
@@ -147,7 +156,7 @@ export async function checkDocumentAccess(
   if (!access.signedIn) {
     throw new Unauthenticated("Your session ended. Sign in again.");
   }
-  if (!access.role || !access.incidentExists) throw new NotFound("Incident");
+  if (!access.role || !access.incidentStatus) throw new NotFound("Incident");
   const actor: Actor = {
     type: "human",
     id: claims.userId,
@@ -155,10 +164,41 @@ export async function checkDocumentAccess(
     role: access.role,
   };
   if (!can(actor, "incidents.read")) throw new NotFound("Incident");
-  // Notes are part of the incident: whoever may edit it may edit them.
+  // Both documents are part of the incident: whoever may edit it may edit them. The postmortem
+  // opens for writing when the incident is resolved, and closes again if it is reopened: what
+  // it says about the end is then no longer true (step 6.3).
+  const open =
+    ref.kind !== "postmortem" || access.incidentStatus === "resolved";
   return {
     actor,
-    readOnly: !can(actor, "incidents.write"),
+    readOnly: !open || !can(actor, "incidents.write"),
     name: access.name ?? "",
   };
+}
+
+// --- Postmortem (step 6.3) ---------------------------------------------------------------------
+
+/**
+ * `unavailable`: the incident is not resolved and nothing was written; `open`: resolved;
+ * `locked`: written after an earlier resolution, and the incident was reopened since, so it is
+ * read-only until the incident is resolved again.
+ */
+export type PostmortemState = "unavailable" | "open" | "locked";
+
+/** Whether the incident's postmortem can be opened, for the pages that link to it or show it. */
+export async function postmortemState(
+  actor: Actor,
+  input: unknown,
+): Promise<PostmortemState> {
+  assertCan(actor, "incidents.read");
+  const parsed = incidentIdSchema.safeParse(input);
+  if (!parsed.success) throw new NotFound("Incident");
+  const row = await findDocumentStatus(getDb(), {
+    workspaceId: actor.workspaceId,
+    incidentId: parsed.data.incidentId,
+    kind: "postmortem",
+  });
+  if (!row) throw new NotFound("Incident");
+  if (row.incidentStatus === "resolved") return "open";
+  return row.saved ? "locked" : "unavailable";
 }

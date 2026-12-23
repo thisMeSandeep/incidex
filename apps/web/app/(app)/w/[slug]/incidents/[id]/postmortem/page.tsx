@@ -1,0 +1,105 @@
+import {
+  can,
+  getIncident,
+  listTimelineEvents,
+  NotFound,
+  postmortemState,
+} from "@incidex/core";
+import { documentName } from "@incidex/shared";
+import Link from "next/link";
+import { notFound } from "next/navigation";
+import { Suspense } from "react";
+import { QueryProvider } from "@/components/query-provider";
+import { realtimeUrl } from "@/lib/realtime-url";
+import { requireWorkspace } from "@/lib/session";
+import { LiveConnection } from "../live-connection";
+import type { TimelineRow } from "../live-timeline";
+import { PresenceList } from "../presence-list";
+import { PostmortemEditor } from "./postmortem-editor";
+
+// The incident's postmortem (step 6.3), on its own page: a second shared document, so this page
+// has its own realtime connection and the incident page keeps its one.
+export default function PostmortemPage({
+  params,
+}: PageProps<"/w/[slug]/incidents/[id]/postmortem">) {
+  return (
+    <Suspense fallback={<p className="text-sm text-zinc-500">Loading…</p>}>
+      <Postmortem params={params} />
+    </Suspense>
+  );
+}
+
+async function Postmortem({
+  params,
+}: {
+  params: Promise<{ slug: string; id: string }>;
+}) {
+  const { slug, id } = await params;
+  const { actor, user, workspace } = await requireWorkspace(slug);
+  const ids = { incidentId: id };
+  // Another workspace's incident, an unknown id or a mangled URL: the same 404.
+  const [incident, postmortem, events] = await Promise.all([
+    getIncident(actor, ids),
+    postmortemState(actor, ids),
+    listTimelineEvents(actor, ids),
+  ]).catch((error) => {
+    if (error instanceof NotFound) notFound();
+    throw error;
+  });
+  const canWrite = can(actor, "incidents.write");
+
+  const heading = (
+    <>
+      <Link
+        href={`/w/${slug}/incidents/${incident.id}`}
+        className="text-sm text-zinc-500 underline"
+      >
+        ← {incident.title}
+      </Link>
+      <h1 className="text-2xl font-semibold">Postmortem</h1>
+    </>
+  );
+
+  if (postmortem === "unavailable") {
+    return (
+      <main className="flex flex-col gap-4">
+        {heading}
+        <p className="text-sm text-zinc-500">
+          The postmortem opens when the incident is resolved. Its status is now{" "}
+          {incident.status}
+          {canWrite && ": change it on the incident page"}.
+        </p>
+      </main>
+    );
+  }
+
+  return (
+    <QueryProvider>
+      <LiveConnection
+        url={realtimeUrl()}
+        name={documentName({
+          workspaceId: workspace.id,
+          incidentId: incident.id,
+          kind: "postmortem",
+        })}
+        slug={slug}
+        incidentId={incident.id}
+        kind="postmortem"
+        // A first guess; the realtime server decides (step 4.2).
+        readOnly={!canWrite || postmortem === "locked"}
+      >
+        <main className="flex flex-col gap-4">
+          {heading}
+          <PresenceList myUserId={user.id} />
+          <PostmortemEditor
+            slug={slug}
+            incidentId={incident.id}
+            user={{ id: user.id, name: user.name }}
+            canWrite={canWrite}
+            initialEvents={JSON.parse(JSON.stringify(events)) as TimelineRow[]}
+          />
+        </main>
+      </LiveConnection>
+    </QueryProvider>
+  );
+}
