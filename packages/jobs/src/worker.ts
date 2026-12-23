@@ -1,6 +1,6 @@
 // Running jobs: one worker per queue, on its own connection, with scheduled jobs (like a
 // sweep), payload checks, failures logged once per attempt, and a bounded stop.
-import { type Job, UnrecoverableError, Worker } from "bullmq";
+import { DelayedError, type Job, UnrecoverableError, Worker } from "bullmq";
 import { Redis } from "ioredis";
 import { openQueue, type Producer, producer } from "./producer";
 import type { QueueDefinition } from "./queues";
@@ -8,6 +8,14 @@ import type { QueueDefinition } from "./queues";
 /** A failure no retry can fix (a refused key, an unknown model): the job is not retried. */
 export class PermanentJobError extends Error {
   override readonly name = "PermanentJobError";
+}
+
+/**
+ * Thrown by a job that stopped because the process is stopping: it goes back to the queue and
+ * runs again, here after the restart or on another worker. Not counted as a failed attempt.
+ */
+export class RequeueJob extends Error {
+  override readonly name = "RequeueJob";
 }
 
 /** A job the worker queues for itself, every `everyMs` and once at start. */
@@ -63,7 +71,7 @@ export function startWorker<T>(
   const own = producer(definition, connection, prefix);
   const schedules = new Map((options.schedules ?? []).map((s) => [s.name, s]));
 
-  async function run(job: Job) {
+  async function run(job: Job, token?: string) {
     const schedule = schedules.get(job.name);
     if (schedule) return schedule.run({ queue: own });
     const data = definition.payload.safeParse(job.data);
@@ -76,6 +84,10 @@ export function startWorker<T>(
     } catch (error) {
       if (error instanceof PermanentJobError) {
         throw new UnrecoverableError(error.message);
+      }
+      if (error instanceof RequeueJob) {
+        await job.moveToDelayed(Date.now() + 500, token);
+        throw new DelayedError();
       }
       throw error;
     }

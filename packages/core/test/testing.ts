@@ -7,6 +7,7 @@ import { getDb } from "../src/db";
 import { signDocumentToken } from "../src/documents/token";
 import { setQueryEmbedderForTests } from "../src/embeddings/query";
 import { emptyEmbeddingQueue } from "../src/embeddings/service";
+import { emptyPostmortemQueue } from "../src/postmortem/service";
 
 export { migrateTestDb, testDatabaseUrl } from "@incidex/db/testing";
 export { setQueryEmbedderForTests } from "../src/embeddings/query";
@@ -47,12 +48,13 @@ export function pointAtTestDatabase(): void {
 }
 
 /**
- * Empties every table, and the test database's embedding queue: saves queue jobs that no
+ * Empties every table, and the test database's queues: saves queue jobs that no
  * worker runs in tests (step 5.3), and they would pile up in Redis from run to run.
  */
 export async function emptyTestDatabase(): Promise<void> {
   await truncateAll(getDb());
   await emptyEmbeddingQueue();
+  await emptyPostmortemQueue();
 }
 
 /**

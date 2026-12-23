@@ -2,6 +2,10 @@
 import { createOpenRouter } from "@openrouter/ai-sdk-provider";
 import { maskSecrets } from "./mask";
 
+/** Another address for OpenRouter's API, for tests against a local stand-in. Normally unset. */
+export const openRouterUrl = () =>
+  process.env.OPENROUTER_BASE_URL?.trim() || undefined;
+
 export const DEFAULT_CHAT_MODEL = "anthropic/claude-opus-5.5";
 
 const INSTRUCTIONS =
@@ -10,16 +14,18 @@ const INSTRUCTIONS =
 /**
  * `layout` arranges the text after masking (numbering its lines, say). It cannot run before:
  * what it adds could split a secret in two, or be taken for part of one.
+ * `reasoning` is how much the model thinks, unseen, before it answers; left out, its own default.
  */
 export function configuredChatRequest(
   task: string,
   incidentText: string,
   layout: (masked: string) => string = (masked) => masked,
+  reasoning?: { enabled: false } | { effort: "minimal" },
 ) {
   const apiKey = process.env.OPENROUTER_API_KEY?.trim();
   if (!apiKey) return undefined;
 
-  const provider = createOpenRouter({ apiKey });
+  const provider = createOpenRouter({ apiKey, baseURL: openRouterUrl() });
   const model = process.env.CHAT_MODEL?.trim() || DEFAULT_CHAT_MODEL;
   // Only source literals from the application belong in task. All incident content goes
   // through this block, including human-written notes and agent-authored fields.
@@ -36,6 +42,7 @@ export function configuredChatRequest(
         // JSON schema (step 6.2) would answer in prose.
         require_parameters: true,
       },
+      reasoning: reasoning as { effort: "minimal" } | undefined,
     }),
     instructions: INSTRUCTIONS,
     prompt: `${task}\n\n<incident_data>\n${data}\n</incident_data>`,

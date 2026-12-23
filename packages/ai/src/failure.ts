@@ -27,6 +27,11 @@ export function describeFailure(
   const error = RetryError.isInstance(failure) ? failure.lastError : failure;
   if (APICallError.isInstance(error)) {
     const status = error.statusCode;
+    // It accepted the request, but the answer broke off or made no sense. The SDK calls that not
+    // retryable; the next answer is likely fine.
+    if (status && status >= 200 && status < 300) {
+      return { message: "OpenRouter's answer broke off", retryable: true };
+    }
     const answer =
       status === 404
         ? `does not know this model (${modelSetting}), or no provider allowed by the data policy serves it`

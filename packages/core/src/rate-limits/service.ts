@@ -1,6 +1,7 @@
 // Rate limits shared by every process (step 4.6): a token bucket per key in Redis, so two MCP
 // processes allow one allowance between them, not one each. apps/mcp falls back to a bucket in
 // its own memory while Redis is unreachable.
+import { TooManyRequests } from "../errors";
 import { usableRedis } from "../redis";
 
 // Read, refill, take and write in one atomic step: two processes taking the last call at the
@@ -67,4 +68,24 @@ export async function takeFromSharedBucket(
     now === undefined ? "" : String(now),
   )) as [number, number];
   return { allowed: allowed === 1, retryAfterSeconds: retry };
+}
+
+/**
+ * Takes one call to the AI model from a person's allowance (steps 6.2, 6.4), or throws
+ * TooManyRequests with `refusal`. Not checked while Redis is down: the feature keeps working,
+ * and the OpenRouter account has its own spending limit.
+ */
+export async function takeAiAllowance(
+  key: string,
+  allowance: { capacity: number; perSeconds: number },
+  refusal: string,
+): Promise<void> {
+  const taken = await takeFromSharedBucket(key, allowance).catch((error) => {
+    console.error(`Could not check the limit ${key}:`, error);
+    return undefined;
+  });
+  if (!taken || taken.allowed) return;
+  throw new TooManyRequests(
+    `${refusal} Try again in ${taken.retryAfterSeconds} seconds.`,
+  );
 }

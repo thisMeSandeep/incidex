@@ -1,14 +1,18 @@
 // The postmortem's two marks (step 6.3). In the Yjs document a mark is an attribute on the text,
-// under the mark's name: `eventRef: { eventId }` and `aiGenerated: {}`. The postmortem job (6.4)
+// under the mark's name: `eventRef: { eventId }` and `aiGenerated: {}`. The draft job (6.4)
 // writes those attributes itself, so the names and shapes are part of the saved documents.
 //
 // Both tolerate anything: text whose marks the editor cannot build is not skipped by the Yjs
 // binding but DELETED from the document, for everyone. So a missing or odd eventId is a link
 // that leads nowhere, never an error.
+import { AI_GENERATED_MARK, EVENT_REF_MARK } from "@incidex/shared";
 import { Mark, mergeAttributes } from "@tiptap/core";
+import type { Node } from "@tiptap/pm/model";
+import { Plugin } from "@tiptap/pm/state";
+import { ySyncPluginKey } from "@tiptap/y-tiptap";
 
-export const EVENT_REF = "eventRef";
-export const AI_GENERATED = "aiGenerated";
+export const EVENT_REF = EVENT_REF_MARK;
+export const AI_GENERATED = AI_GENERATED_MARK;
 /** On the rendered link: the event's id. Text, never a URL, so it can only be looked up. */
 export const EVENT_REF_ATTRIBUTE = "data-event-ref";
 
@@ -67,7 +71,52 @@ export const EventRef = Mark.create<{ onOpen: (eventId: string) => void }>({
   },
 });
 
-/** Text an AI model wrote that no person has checked yet. Step 6.4 writes and removes it. */
+/** The paragraphs that hold AI-written text, with their positions. */
+function aiBlocks(doc: Node): { node: Node; pos: number }[] {
+  const blocks: { node: Node; pos: number }[] = [];
+  doc.descendants((node, pos) => {
+    if (!node.isTextblock) return true;
+    const type = node.type.schema.marks[AI_GENERATED];
+    if (type && node.rangeHasMark(0, node.content.size, type)) {
+      blocks.push({ node, pos });
+    }
+    return false;
+  });
+  return blocks;
+}
+
+export const hasAiText = (doc: Node) => aiBlocks(doc).length > 0;
+
+/**
+ * A paragraph whose text this person changed is theirs: its AI label goes (step 6.4). The whole
+ * paragraph, since whoever edits one has read it. Compared by text, so a new line after it, a
+ * link on it or a move keeps the label. Other people's changes, and undo, arrive through the
+ * Yjs binding, with the label already as it should be.
+ */
+export const clearAiOnEdit = () =>
+  new Plugin({
+    appendTransaction(transactions, before, after) {
+      if (!transactions.some((tr) => tr.docChanged)) return null;
+      if (transactions.some((tr) => tr.getMeta(ySyncPluginKey))) return null;
+      const type = after.schema.marks[AI_GENERATED];
+      const blocks = aiBlocks(after.doc);
+      if (!type || blocks.length === 0) return null;
+      const unchanged = new Set(
+        aiBlocks(before.doc).map(({ node }) => node.textContent),
+      );
+      const tr = after.tr;
+      for (const { node, pos } of blocks) {
+        if (unchanged.has(node.textContent)) continue;
+        tr.removeMark(pos + 1, pos + 1 + node.content.size, type);
+      }
+      if (!tr.docChanged) return null;
+      // Typing on in bold must stay bold.
+      if (after.storedMarks) tr.setStoredMarks(after.storedMarks);
+      return tr;
+    },
+  });
+
+/** Text an AI model wrote that no person has edited or checked yet. The draft job writes it. */
 export const AiGenerated = Mark.create({
   name: AI_GENERATED,
   // What a person types after it is theirs.
@@ -85,5 +134,8 @@ export const AiGenerated = Mark.create({
       }),
       0,
     ];
+  },
+  addProseMirrorPlugins() {
+    return [clearAiOnEdit()];
   },
 });

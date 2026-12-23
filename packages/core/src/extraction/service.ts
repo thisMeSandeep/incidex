@@ -17,9 +17,9 @@ import {
 } from "@incidex/shared";
 import { type Actor, assertCan } from "../actor";
 import { getDb } from "../db";
-import { NotFound, TooManyRequests, Unavailable } from "../errors";
+import { NotFound, Unavailable } from "../errors";
 import * as incidentsData from "../incidents/data";
-import { takeFromSharedBucket } from "../rate-limits/service";
+import { takeAiAllowance } from "../rate-limits/service";
 import { parse } from "../validate";
 import { dayIn, resolveTime } from "./times";
 
@@ -75,7 +75,11 @@ export async function extractTimeline(
   if (!model) {
     throw new Unavailable("Reading events from text is not set up here.");
   }
-  await takeAllowance(actor);
+  await takeAiAllowance(
+    `extract:${actor.workspaceId}:${actor.id}`,
+    ALLOWANCE,
+    "You have read events from text many times in a row.",
+  );
 
   const { startedAt } = incident;
   let events: ExtractedEvent[];
@@ -125,24 +129,6 @@ function toProposal(
       lastLine,
     },
   ];
-}
-
-/**
- * Takes one call from the person's allowance in this workspace. Not checked while Redis is
- * down: extraction keeps working, and the OpenRouter account has its own spending limit.
- */
-async function takeAllowance(actor: Actor): Promise<void> {
-  const taken = await takeFromSharedBucket(
-    `extract:${actor.workspaceId}:${actor.id}`,
-    ALLOWANCE,
-  ).catch((error) => {
-    console.error("Could not check the extraction limit:", error);
-    return undefined;
-  });
-  if (!taken || taken.allowed) return;
-  throw new TooManyRequests(
-    `You have read events from text many times in a row. Try again in ${taken.retryAfterSeconds} seconds.`,
-  );
 }
 
 /** What the person is told; the reason goes to the log (it never holds the pasted text). */

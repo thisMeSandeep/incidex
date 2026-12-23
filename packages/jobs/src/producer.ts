@@ -45,7 +45,14 @@ export function producer<T>(
   return {
     async add(name, data) {
       const payload = definition.payload.parse(data);
-      const debounce = definition.debounce;
+      const { debounce, oneAtATime } = definition;
+      if (oneAtATime) {
+        // Without a time limit, BullMQ keeps the id until the job completes or fails.
+        await queue.add(name, payload, {
+          deduplication: { id: oneAtATime(payload) },
+        });
+        return;
+      }
       await queue.add(
         name,
         payload,

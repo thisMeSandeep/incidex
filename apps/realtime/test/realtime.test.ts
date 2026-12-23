@@ -1,7 +1,11 @@
 // The real server: a separate Bun process, with clients connecting over WebSockets as browsers
 // would. Restarts, crashes and a failing database are real too.
 import { type ChildProcess, spawn } from "node:child_process";
-import { request } from "node:http";
+import {
+  createServer as createHttpServer,
+  type Server as HttpServer,
+  request,
+} from "node:http";
 import { connect, createServer, type Socket } from "node:net";
 import { resolve } from "node:path";
 import {
@@ -19,6 +23,7 @@ import {
   recordAgentActivity,
   recordSolution,
   removeMember,
+  requestPostmortemDraft,
   updateIncident,
 } from "@incidex/core";
 import {
@@ -1152,6 +1157,152 @@ describe("postmortem", () => {
     await recordAgentActivity(agent, incidentId);
     await waitFor(() => ana.messages.some((m) => m.payload.includes(event.id)));
     await waitFor(() => ana.messages.some((m) => m.payload.includes("Claude")));
+  });
+});
+
+describe("postmortem drafts", () => {
+  const model = { server: undefined as HttpServer | undefined, asked: 0 };
+  afterEach(() => {
+    model.server?.closeAllConnections();
+    model.server?.close();
+    model.asked = 0;
+    delete process.env.OPENROUTER_API_KEY;
+  });
+
+  /** A stand-in for OpenRouter: streams `words` one by one, `pauseMs` apart. */
+  async function openRouter(words: string[], pauseMs: number) {
+    const server = createHttpServer(async (req, res) => {
+      if (!req.url?.endsWith("/chat/completions")) {
+        res.writeHead(400).end("{}"); // embeddings
+        return;
+      }
+      model.asked += 1;
+      res.writeHead(200, { "Content-Type": "text/event-stream" });
+      const send = (delta: object, finish_reason: string | null = null) =>
+        res.write(
+          `data: ${JSON.stringify({ id: "c", created: 1, model: "m", choices: [{ index: 0, delta, finish_reason }] })}\n\n`,
+        );
+      for (const content of words) {
+        if (res.destroyed) return;
+        send({ role: "assistant", content });
+        await sleep(pauseMs);
+      }
+      send({}, "stop");
+      res.end("data: [DONE]\n\n");
+    });
+    model.server = server;
+    await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
+    const address = server.address();
+    if (address === null || typeof address === "string") throw new Error();
+    // This process queues the job, and only checks that there is a key.
+    process.env.OPENROUTER_API_KEY = "test-key";
+    return {
+      OPENROUTER_API_KEY: "test-key",
+      OPENROUTER_BASE_URL: `http://127.0.0.1:${address.port}/api/v1`,
+      REALTIME_ACCESS_CHECK_SECONDS: "60",
+    };
+  }
+
+  async function resolved() {
+    const made = await makeIncident("postmortem");
+    const { admin, incidentId } = made;
+    await updateIncident(admin, { incidentId, status: "resolved" });
+    return made;
+  }
+  const summary = (doc: Y.Doc) => doc.getXmlFragment("summary").toString();
+  const drafting = (doc: Y.Doc) => doc.getMap("drafts").size;
+
+  test("streams into every open page, and is saved", async () => {
+    const env = await openRouter(
+      ["It was ", "resolved [[e", "vt:1]].", " Done."],
+      150,
+    );
+    const { admin, incidentId, name, token } = await resolved();
+    const server = await start(undefined, env);
+    const ana = open(server.port, name, token);
+    const bo = open(server.port, name, token);
+    await Promise.all([ana.synced(), bo.synced()]);
+
+    const asked = Date.now();
+    await requestPostmortemDraft(admin, { incidentId });
+    await Promise.all(
+      [ana, bo].map((c) => waitFor(() => summary(c.doc).includes("It was"))),
+    );
+    expect(Date.now() - asked).toBeLessThan(3_000);
+    // The text shows while the model still writes.
+    expect(summary(ana.doc)).not.toContain("Done");
+    expect(drafting(ana.doc)).toBeGreaterThan(0);
+
+    await waitFor(() => summary(bo.doc).includes("Done."));
+    await waitFor(() => drafting(bo.doc) === 0);
+    expect(model.asked).toBe(7);
+    expect(summary(bo.doc)).toMatch(/resolved.*\d\d:\d\d UTC.*\. Done\./);
+    await waitFor(async () => {
+      const state = await loadDocument(name);
+      const saved = new Y.Doc();
+      if (state) Y.applyUpdate(saved, state);
+      return summary(saved).includes("Done.") && drafting(saved) === 0;
+    });
+  });
+
+  test("is written and saved with nobody there", async () => {
+    const env = await openRouter(["Alone."], 10);
+    const { admin, incidentId, name } = await resolved();
+    await start(undefined, env);
+    await requestPostmortemDraft(admin, { incidentId });
+    await waitFor(async () => {
+      const state = await loadDocument(name);
+      const saved = new Y.Doc();
+      if (state) Y.applyUpdate(saved, state);
+      return summary(saved).includes("Alone.") && drafting(saved) === 0;
+    });
+  });
+
+  test("a restart in the middle writes the unfinished sections again, once", async () => {
+    const words = Array.from({ length: 30 }, (_, i) => `w${i} `);
+    const env = await openRouter(words, 100);
+    const { admin, incidentId, name, token } = await resolved();
+    const first = await start(undefined, env);
+    const ana = open(first.port, name, token);
+    await ana.synced();
+    await requestPostmortemDraft(admin, { incidentId });
+    await waitFor(() => summary(ana.doc).includes("w3"));
+    expect(await stop(first)).toBe(0);
+    expect(first.output()).not.toContain("not saved");
+
+    // The page reconnects by itself, still holding the half-written text.
+    await start(first.port, env);
+    await waitFor(() => summary(ana.doc).includes("w29"), 20_000);
+    await waitFor(() => drafting(ana.doc) === 0);
+    expect(summary(ana.doc).match(/w0 /g)).toHaveLength(1);
+    expect(model.asked).toBe(14);
+  });
+
+  test("a model that fails leaves the sections empty, and asking again works", async () => {
+    const env = await openRouter(["Fine."], 10);
+    const { admin, incidentId, name, token } = await resolved();
+    const server = await start(undefined, {
+      ...env,
+      // Nothing listens there: OpenRouter unreachable.
+      OPENROUTER_BASE_URL: `http://127.0.0.1:${await freePort()}/api/v1`,
+    });
+    const ana = open(server.port, name, token);
+    await ana.synced();
+    await requestPostmortemDraft(admin, { incidentId });
+    await waitFor(
+      () => server.output().includes("7 section(s) not written"),
+      20_000,
+    );
+    await waitFor(() => drafting(ana.doc) === 0);
+    expect(summary(ana.doc)).toBe("");
+    ana.close();
+    await stop(server);
+
+    const next = await start(undefined, env);
+    const bo = open(next.port, name, token);
+    await bo.synced();
+    await requestPostmortemDraft(admin, { incidentId });
+    await waitFor(() => summary(bo.doc).includes("Fine."));
   });
 });
 

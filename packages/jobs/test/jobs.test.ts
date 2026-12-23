@@ -10,6 +10,7 @@ import {
   producer,
   type QueueDefinition,
   queuePrefix,
+  RequeueJob,
   type RunningWorker,
   startWorker,
 } from "../src/index";
@@ -214,6 +215,71 @@ describe("debounce", () => {
     await waitFor(() => ran.length === 2, 3_000);
     await new Promise((r) => setTimeout(r, 500));
     expect(ran).toEqual([1, 3]);
+  });
+});
+
+describe("one at a time", () => {
+  const single: QueueDefinition<{ n: number }> = {
+    ...testQueue,
+    name: "single",
+    oneAtATime: ({ n }) => String(n),
+  };
+  afterEach(() => emptyQueue(single, redisUrl, prefix));
+  afterAll(() => openQueue(single, connection, prefix).close());
+
+  it("drops a job whose key is waiting or running, and takes it again afterwards", async () => {
+    const ran: number[] = [];
+    let release = () => {};
+    const blocked = new Promise<void>((r) => {
+      release = r;
+    });
+    const queue = producer(single, connection, prefix);
+    await queue.add("n", { n: 1 });
+    await queue.add("n", { n: 1 }); // waiting
+    workers.push(
+      startWorker(single, {
+        redisUrl,
+        prefix,
+        label: "Single worker",
+        run: async (job) => {
+          ran.push(job.data.n);
+          await blocked;
+        },
+      }),
+    );
+    await waitFor(() => ran.length === 1);
+    await queue.add("n", { n: 1 }); // running
+    release();
+    await new Promise((r) => setTimeout(r, 300));
+    expect(ran).toEqual([1]);
+    await queue.add("n", { n: 1 });
+    await waitFor(() => ran.length === 2);
+  });
+});
+
+describe("RequeueJob", () => {
+  it("puts a job back for the next worker when this one stops, without a failure", async () => {
+    const errors = quiet();
+    let stop = () => {};
+    const stopped = new Promise<void>((r) => {
+      stop = r;
+    });
+    let started = false;
+    const first = start(async () => {
+      started = true;
+      await stopped;
+      throw new RequeueJob();
+    });
+    await queue().add("again", { n: 5 });
+    await waitFor(() => started);
+    const closing = first.close();
+    stop();
+    await closing;
+    workers = [];
+    const seen: number[] = [];
+    start(async (job) => seen.push(job.data.n));
+    await waitFor(() => seen.length === 1, 5_000);
+    expect(errors).not.toHaveBeenCalled();
   });
 });
 

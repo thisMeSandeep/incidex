@@ -2,6 +2,7 @@
 // the background worker only. Only this package reads OPENROUTER_API_KEY.
 import { createOpenRouter } from "@openrouter/ai-sdk-provider";
 import { embed } from "ai";
+import { openRouterUrl } from "./chat";
 import { describeFailure } from "./failure";
 
 export const DEFAULT_EMBEDDING_MODEL = "mongodb/voyage-4";
@@ -42,6 +43,7 @@ export function openRouterEmbedder(options: EmbedderOptions): Embedder {
   const model = options.model ?? DEFAULT_EMBEDDING_MODEL;
   const provider = createOpenRouter({
     apiKey: options.apiKey,
+    baseURL: openRouterUrl(),
     fetch: options.fetch,
   });
   // Only providers that do not keep or train on what they are sent (also set in the account).

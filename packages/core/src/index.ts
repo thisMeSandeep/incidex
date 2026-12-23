@@ -89,6 +89,14 @@ export {
   removeMember,
 } from "./members/service";
 export {
+  type DraftDocument,
+  type DraftPiece,
+  type OpenDraft,
+  postmortemDraftAvailable,
+  requestPostmortemDraft,
+  startPostmortemWorker,
+} from "./postmortem/service";
+export {
   type BucketResult,
   takeFromSharedBucket,
 } from "./rate-limits/service";

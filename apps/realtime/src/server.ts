@@ -2,8 +2,10 @@
 // Node (its WebSocket adapter refuses Bun), so this file does what that class does: hand each
 // socket to Hocuspocus, pass on its messages, closes and pongs, and save before stopping.
 import { Hocuspocus } from "@hocuspocus/server";
+import type { OpenDraft } from "@incidex/core";
 import { AgentPresence } from "./agents";
 import { Authorization } from "./authorization";
+import { openDraftDocument } from "./draft-document";
 import { Persistence } from "./persistence";
 import { Relay } from "./relay";
 
@@ -30,6 +32,8 @@ export interface Realtime {
   port: number;
   /** Resolves when row events from Redis are relayed (step 4.5); waits while Redis is down. */
   relaying: Promise<void>;
+  /** Opens a postmortem for the draft job (step 6.4), in the memory its open pages share. */
+  openDraft: OpenDraft;
   /**
    * Stops accepting connections, closes the open ones and saves every document, waiting at
    * most `timeoutMs`. Returns the names of documents that could not be saved in time.
@@ -134,5 +138,10 @@ export function startRealtime({
     return [...hocuspocus.documents.keys()];
   }
 
-  return { port: server.port ?? port, relaying, stop };
+  return {
+    port: server.port ?? port,
+    relaying,
+    openDraft: (name) => openDraftDocument(hocuspocus, name),
+    stop,
+  };
 }

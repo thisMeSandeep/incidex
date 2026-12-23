@@ -1,5 +1,10 @@
 // The realtime server, at ws://127.0.0.1:3004 (`bun run dev` starts it).
-import { appOrigin, realtimeEnv, startEmbeddingWorker } from "@incidex/core";
+import {
+  appOrigin,
+  realtimeEnv,
+  startEmbeddingWorker,
+  startPostmortemWorker,
+} from "@incidex/core";
 import { z } from "zod";
 import { type Realtime, startRealtime } from "./server";
 
@@ -91,6 +96,14 @@ console.error(
     : "Embeddings are off: set OPENROUTER_API_KEY to embed solutions and incidents (for search by meaning).",
 );
 
+// The postmortem worker (step 6.4): writes AI drafts into the documents this process holds.
+const postmortems = startPostmortemWorker(realtime.openDraft);
+console.error(
+  postmortems
+    ? `Writing postmortem drafts with ${postmortems.model}.`
+    : "Postmortem drafts are off: set OPENROUTER_API_KEY to write them with AI.",
+);
+
 let stopping = false;
 for (const signal of ["SIGINT", "SIGTERM"] as const) {
   process.on(signal, async () => {
@@ -101,6 +114,8 @@ for (const signal of ["SIGINT", "SIGTERM"] as const) {
     const [unsaved] = await Promise.all([
       realtime.stop(8_000),
       embeddings?.close(),
+      // Puts a running draft back in the queue and lets go of its document, so it can be saved.
+      postmortems?.close(),
     ]);
     if (unsaved.length > 0) {
       console.error(

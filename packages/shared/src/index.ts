@@ -954,6 +954,24 @@ export const POSTMORTEM_SECTIONS = [
   },
 ] as const;
 
+export type PostmortemField = (typeof POSTMORTEM_SECTIONS)[number]["field"];
+
+/**
+ * The postmortem's two marks, as they are saved: attributes on the text in the Yjs document,
+ * `eventRef: { eventId }` and `aiGenerated: {}`. The editor and the draft job both write them.
+ */
+export const EVENT_REF_MARK = "eventRef";
+export const AI_GENERATED_MARK = "aiGenerated";
+
+/**
+ * A Y.Map in the postmortem document: the sections an AI draft is being written into (step 6.4),
+ * field → `{ startedAt }` in milliseconds. In the document, so every page shows it, also one
+ * opened halfway, and so a job that starts again after a crash knows which text is unfinished.
+ */
+export const POSTMORTEM_DRAFTS = "drafts";
+/** A draft older than this was interrupted: pages stop waiting for it. Longer than one can take. */
+export const POSTMORTEM_DRAFT_STALE_MS = 150_000;
+
 /** Like DOCUMENT_MAX_SIZE, for one postmortem section: seven of them stay near that total. */
 export const POSTMORTEM_SECTION_MAX_SIZE = 30_000;
 

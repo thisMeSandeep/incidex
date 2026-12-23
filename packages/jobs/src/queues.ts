@@ -20,6 +20,11 @@ export interface QueueDefinition<T> {
    * not wait.
    */
   debounce?: { ms: number; key: (data: T) => string };
+  /**
+   * At most one job per key at a time, waiting or running (step 6.4): another `add` meanwhile
+   * does nothing. Not together with `debounce`.
+   */
+  oneAtATime?: (data: T) => string;
 }
 
 const embeddingTarget = z.object({
@@ -49,6 +54,31 @@ export const embeddingsQueue: QueueDefinition<EmbeddingTarget> = {
   // An agent often creates an incident and updates it straight after: embed the last text,
   // once (step 5.5). Short, so similar incidents still show within a few seconds.
   debounce: { ms: 1_500, key: (data) => `${data.kind}:${data.id}` },
+};
+
+const postmortemTarget = z.object({
+  workspaceId: z.uuid(),
+  incidentId: z.uuid(),
+});
+/** The incident whose postmortem a job drafts (step 6.4). */
+export type PostmortemTarget = z.infer<typeof postmortemTarget>;
+
+/**
+ * Postmortem drafts (step 6.4). One try: someone is watching and can ask again, and text that
+ * appears by itself minutes later would surprise whoever is writing by then. The AI SDK still
+ * repeats a request that fails at once.
+ */
+export const postmortemsQueue: QueueDefinition<PostmortemTarget> = {
+  name: "postmortems",
+  payload: postmortemTarget,
+  jobOptions: {
+    attempts: 1,
+    removeOnComplete: { age: 3_600, count: 1_000 },
+    removeOnFail: { age: 7 * 24 * 3_600 },
+  },
+  describe: (_name, data) => `Postmortem draft of incident ${data.incidentId}`,
+  afterGivingUp: "until someone asks again",
+  oneAtATime: (data) => data.incidentId,
 };
 
 /**

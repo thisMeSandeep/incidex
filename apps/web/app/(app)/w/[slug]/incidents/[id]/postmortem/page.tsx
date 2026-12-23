@@ -3,6 +3,7 @@ import {
   getIncident,
   listTimelineEvents,
   NotFound,
+  postmortemDraftAvailable,
   postmortemState,
 } from "@incidex/core";
 import { documentName } from "@incidex/shared";
@@ -96,6 +97,7 @@ async function Postmortem({
             incidentId={incident.id}
             user={{ id: user.id, name: user.name }}
             canWrite={canWrite}
+            draftAvailable={postmortemDraftAvailable()}
             initialEvents={JSON.parse(JSON.stringify(events)) as TimelineRow[]}
           />
         </main>

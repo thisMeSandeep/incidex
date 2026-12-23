@@ -5,12 +5,15 @@ export { type Producer, producer } from "./producer";
 export {
   type EmbeddingTarget,
   embeddingsQueue,
+  type PostmortemTarget,
+  postmortemsQueue,
   type QueueDefinition,
   queuePrefix,
 } from "./queues";
 export {
   emptyQueue,
   PermanentJobError,
+  RequeueJob,
   type RunningWorker,
   type Schedule,
   startWorker,

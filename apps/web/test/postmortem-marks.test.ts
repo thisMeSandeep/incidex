@@ -1,16 +1,21 @@
 // The postmortem's marks as they are saved: attributes in the Yjs document (step 6.3). The
 // postmortem job (6.4) writes these attributes itself, so their names and shapes are checked.
 import { getSchema } from "@tiptap/core";
+import { EditorState, type Transaction } from "@tiptap/pm/state";
 import StarterKit from "@tiptap/starter-kit";
 import {
   prosemirrorToYXmlFragment,
+  ySyncPluginKey,
   yXmlFragmentToProseMirrorRootNode,
 } from "@tiptap/y-tiptap";
 import { describe, expect, test } from "vitest";
 import * as Y from "yjs";
+import { sectionStates } from "../app/(app)/w/[slug]/incidents/[id]/postmortem/section-states";
 import {
   AiGenerated,
+  clearAiOnEdit,
   EventRef,
+  hasAiText,
 } from "../app/(app)/w/[slug]/incidents/[id]/postmortem-marks";
 
 const schema = getSchema([StarterKit, EventRef, AiGenerated]);
@@ -91,5 +96,79 @@ describe("postmortem marks", () => {
     const first = type.create({ eventId });
     const second = type.create({ eventId: eventId.replace(/1$/, "2") });
     expect(second.addToSet(first.addToSet([]))).toEqual([second]);
+  });
+});
+
+describe("the AI label", () => {
+  const ai = (text: string) => ({
+    type: "paragraph",
+    content: [{ type: "text", text, marks: [{ type: "aiGenerated" }] }],
+  });
+  /** Two AI paragraphs, "First" at 1–6 and "Second" at 8–14, changed by `change`. */
+  function edited(change: (tr: Transaction) => Transaction) {
+    const state = EditorState.create({
+      doc: schema.nodeFromJSON({
+        type: "doc",
+        content: [ai("First"), ai("Second")],
+      }),
+      plugins: [clearAiOnEdit()],
+    });
+    const next = state.applyTransaction(change(state.tr)).state.doc;
+    const labels: string[] = [];
+    next.forEach((node) => {
+      const ai = hasAiText(schema.node("doc", null, [node]));
+      labels.push(`${node.textContent}:${ai}`);
+    });
+    return labels;
+  }
+
+  test("goes from a paragraph whose text a person changed, and only from that one", () => {
+    expect(edited((tr) => tr.insertText("!", 6))).toEqual([
+      "First!:false",
+      "Second:true",
+    ]);
+    expect(edited((tr) => tr.delete(8, 10))).toEqual([
+      "First:true",
+      "cond:false",
+    ]);
+  });
+
+  test("stays when only a line is added, or a link set", () => {
+    expect(edited((tr) => tr.split(6))).toEqual([
+      "First:true",
+      ":false",
+      "Second:true",
+    ]);
+    const link = schema.marks.eventRef?.create({ eventId });
+    if (!link) throw new Error("no eventRef mark");
+    expect(edited((tr) => tr.addMark(1, 6, link))).toEqual([
+      "First:true",
+      "Second:true",
+    ]);
+  });
+
+  test("stays when the change came from the shared document: the job, or someone else", () => {
+    expect(
+      edited((tr) =>
+        tr.insertText("!", 6).setMeta(ySyncPluginKey, { isChangeOrigin: true }),
+      ),
+    ).toEqual(["First!:true", "Second:true"]);
+  });
+});
+
+describe("section states", () => {
+  test("which sections are empty, and which are being written; an old draft is over", () => {
+    const doc = new Y.Doc();
+    const paragraph = new Y.XmlElement("paragraph");
+    paragraph.insert(0, [new Y.XmlText("Ours")]);
+    doc.getXmlFragment("summary").push([paragraph]);
+    doc.getXmlFragment("impact").push([new Y.XmlElement("paragraph")]);
+    doc.getMap("drafts").set("impact", { startedAt: 1_000_000 });
+    doc.getMap("drafts").set("wentWell", "nonsense");
+    const states = sectionStates(doc, 1_010_000);
+    expect(states.empty).toHaveLength(6);
+    expect(states.empty).not.toContain("summary");
+    expect(states.drafting).toEqual(["impact"]);
+    expect(sectionStates(doc, 1_000_000 + 10 * 60_000).drafting).toEqual([]);
   });
 });

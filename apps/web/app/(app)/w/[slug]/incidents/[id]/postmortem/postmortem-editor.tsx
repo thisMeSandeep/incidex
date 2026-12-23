@@ -9,6 +9,7 @@ import {
   POSTMORTEM_SECTIONS,
 } from "@incidex/shared";
 import { type Editor, getMarkRange } from "@tiptap/core";
+import { useEditorState } from "@tiptap/react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { buttonClasses, inputClass } from "@/components/action-form";
 import { LocalTime } from "@/components/local-time";
@@ -16,10 +17,12 @@ import { Writers } from "@/components/writers";
 import { useLive } from "../live-connection";
 import type { TimelineRow } from "../live-timeline";
 import {
+  AI_GENERATED,
   AiGenerated,
   EVENT_REF,
   EVENT_REF_ATTRIBUTE,
   EventRef,
+  hasAiText,
 } from "../postmortem-marks";
 import {
   DocumentStatus,
@@ -27,6 +30,8 @@ import {
   SharedEditor,
 } from "../shared-editor";
 import { refetchProblem, useLiveRows } from "../use-live-rows";
+import { DraftButton } from "./draft-button";
+import { useSectionStates } from "./section-states";
 
 const readEvents = (body: unknown) =>
   (body as { events: TimelineRow[] }).events;
@@ -34,7 +39,7 @@ const readEvents = (body: unknown) =>
 /** The link the person opened: which event, and where it is in the text if they clicked it. */
 interface Opened {
   eventId: string;
-  field: string;
+  editor: Editor | null;
   element?: Element;
 }
 
@@ -43,6 +48,7 @@ export function PostmortemEditor({
   incidentId,
   user,
   canWrite,
+  draftAvailable,
   initialEvents,
 }: {
   slug: string;
@@ -50,9 +56,11 @@ export function PostmortemEditor({
   user: EditorUser;
   /** By role; the incident must also be resolved, which the realtime server checks. */
   canWrite: boolean;
+  /** Whether this server can write drafts with AI. */
+  draftAvailable: boolean;
   initialEvents: TimelineRow[];
 }) {
-  const { doc, provider, state, initialReadOnly } = useLive();
+  const { doc, state } = useLive();
   const live = useLiveRows({
     entity: "timelineEvent",
     incidentId,
@@ -66,8 +74,8 @@ export function PostmortemEditor({
   /** The section whose last change was refused for its size. */
   const [full, setFull] = useState<string>();
   const [opened, setOpened] = useState<Opened>();
-  const editors = useRef(new Map<string, Editor>());
   const editable = !state.readOnly && state.refused === undefined;
+  const { empty, drafting } = useSectionStates(doc);
 
   return (
     <div className="flex flex-col gap-6">
@@ -91,52 +99,28 @@ export function PostmortemEditor({
           </p>
         )}
       </div>
+      {draftAvailable && editable && state.synced && (
+        <DraftButton
+          slug={slug}
+          incidentId={incidentId}
+          empty={empty.length}
+          drafting={drafting.length > 0}
+        />
+      )}
       {POSTMORTEM_SECTIONS.map(({ field, title, hint }) => (
-        <section key={field} className="flex flex-col gap-2">
-          <div>
-            <h2 className="font-medium">{title}</h2>
-            <p className="text-xs text-zinc-500">{hint}</p>
-          </div>
-          {doc && provider ? (
-            <Section
-              field={field}
-              onOpen={(eventId, element) =>
-                setOpened({ eventId, field, element })
-              }
-              render={(extensions) => (
-                <SharedEditor
-                  doc={doc}
-                  provider={provider}
-                  field={field}
-                  label={title}
-                  user={user}
-                  editable={editable}
-                  initialEditable={!initialReadOnly}
-                  maxSize={POSTMORTEM_SECTION_MAX_SIZE}
-                  extensions={extensions}
-                  className="postmortem-section"
-                  onFull={() => setFull(title)}
-                  onSize={() => setFull(undefined)}
-                  onEditor={(editor) => {
-                    if (editor) editors.current.set(field, editor);
-                    else editors.current.delete(field);
-                  }}
-                />
-              )}
-            />
-          ) : (
-            <div className="min-h-18 rounded border border-zinc-300 p-3 text-sm text-zinc-500">
-              Loading…
-            </div>
-          )}
-          {editable && doc && (
-            <LinkEvent
-              section={title}
-              events={events}
-              onLink={(event) => linkEvent(editors.current.get(field), event)}
-            />
-          )}
-        </section>
+        <Section
+          key={field}
+          field={field}
+          title={title}
+          hint={hint}
+          user={user}
+          editable={editable}
+          drafting={drafting.includes(field)}
+          events={events}
+          onOpen={setOpened}
+          onFull={() => setFull(title)}
+          onSize={() => setFull(undefined)}
+        />
       ))}
       {opened && (
         <LinkedEvent
@@ -146,7 +130,7 @@ export function PostmortemEditor({
           onUnlink={
             editable && opened.element
               ? () => {
-                  unlink(editors.current.get(opened.field), opened);
+                  unlink(opened);
                   setOpened(undefined);
                 }
               : undefined
@@ -157,20 +141,34 @@ export function PostmortemEditor({
   );
 }
 
-/** Opens a link on click, also when the text is read-only, and with Ctrl or Cmd + Enter. */
 function Section({
   field,
+  title,
+  hint,
+  user,
+  editable,
+  drafting,
+  events,
   onOpen,
-  render,
+  onFull,
+  onSize,
 }: {
   field: string;
-  onOpen: (eventId: string, element?: Element) => void;
-  render: (
-    extensions: Parameters<typeof SharedEditor>[0]["extensions"],
-  ) => React.ReactNode;
+  title: string;
+  hint: string;
+  user: EditorUser;
+  editable: boolean;
+  /** An AI draft is being written into it: nobody types here until it is done. */
+  drafting: boolean;
+  events: TimelineRow[];
+  onOpen: (opened: Opened) => void;
+  onFull: () => void;
+  onSize: () => void;
 }) {
-  const open = useRef(onOpen);
-  open.current = onOpen;
+  const { doc, provider, initialReadOnly } = useLive();
+  const [editor, setEditor] = useState<Editor | null>(null);
+  const open = useRef((_eventId: string, _element?: Element) => {});
+  open.current = (eventId, element) => onOpen({ eventId, editor, element });
   // Made once: the editor reads them when it is created.
   const extensions = useMemo(
     () => [
@@ -179,6 +177,7 @@ function Section({
     ],
     [],
   );
+  // Links open on click, also when the text is read-only.
   const container = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const element = container.current;
@@ -192,9 +191,85 @@ function Section({
     element?.addEventListener("click", onClick);
     return () => element?.removeEventListener("click", onClick);
   }, []);
+  const writable = editable && !drafting;
   return (
-    <div ref={container} data-section={field}>
-      {render(extensions)}
+    <section className="flex flex-col gap-2">
+      <div>
+        <h2 className="font-medium">{title}</h2>
+        <p className="text-xs text-zinc-500">{hint}</p>
+      </div>
+      <div ref={container} data-section={field} aria-busy={drafting}>
+        {doc && provider ? (
+          <SharedEditor
+            doc={doc}
+            provider={provider}
+            field={field}
+            label={title}
+            user={user}
+            editable={writable}
+            initialEditable={!initialReadOnly}
+            maxSize={POSTMORTEM_SECTION_MAX_SIZE}
+            extensions={extensions}
+            className="postmortem-section"
+            onFull={onFull}
+            onSize={onSize}
+            onEditor={setEditor}
+          />
+        ) : (
+          <div className="min-h-18 rounded border border-zinc-300 p-3 text-sm text-zinc-500">
+            Loading…
+          </div>
+        )}
+      </div>
+      {drafting ? (
+        <p className="text-xs text-zinc-500">
+          AI is writing this section. It can be edited when it is done.
+        </p>
+      ) : (
+        editor && <AiNotice editor={editor} editable={writable} />
+      )}
+      {writable && doc && (
+        <LinkEvent
+          section={title}
+          events={events}
+          onLink={(event) => linkEvent(editor, event)}
+        />
+      )}
+    </section>
+  );
+}
+
+/** Says that a section holds unchecked AI text, and lets a writer take the label off. */
+function AiNotice({ editor, editable }: { editor: Editor; editable: boolean }) {
+  const unchecked = useEditorState({
+    editor,
+    selector: ({ editor }) => hasAiText(editor.state.doc),
+  });
+  if (!unchecked) return null;
+  return (
+    <div className="flex flex-wrap items-center gap-2 text-xs text-zinc-500">
+      <span>
+        The <span className="ai-generated">shaded text</span> was written by AI
+        and nobody has checked it yet. Editing a paragraph removes its shading.
+      </span>
+      {editable && (
+        <button
+          type="button"
+          className={buttonClasses.secondary}
+          onClick={() =>
+            editor
+              .chain()
+              .command(({ tr }) => {
+                const type = editor.schema.marks[AI_GENERATED];
+                if (type) tr.removeMark(0, tr.doc.content.size, type);
+                return true;
+              })
+              .run()
+          }
+        >
+          Mark as checked
+        </button>
+      )}
     </div>
   );
 }
@@ -207,7 +282,7 @@ const utcTime = (iso: string) => `${iso.slice(11, 16)} UTC`;
  * Returns what to tell the person if it could not.
  */
 function linkEvent(
-  editor: Editor | undefined,
+  editor: Editor | null,
   event: TimelineRow,
 ): string | undefined {
   if (!editor) return "The editor is still loading. Try again.";
@@ -234,10 +309,7 @@ function linkEvent(
 }
 
 /** Removes the clicked link and keeps its text. */
-function unlink(
-  editor: Editor | undefined,
-  { element, eventId }: Opened,
-): void {
+function unlink({ editor, element, eventId }: Opened): void {
   // Someone else's edit may have redrawn or removed it meanwhile: then there is nothing to do.
   if (!editor || !element?.isConnected) return;
   const type = editor.schema.marks[EVENT_REF];

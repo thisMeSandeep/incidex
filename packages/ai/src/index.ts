@@ -1,4 +1,8 @@
-export { configuredChatRequest, DEFAULT_CHAT_MODEL } from "./chat";
+export {
+  configuredChatRequest,
+  DEFAULT_CHAT_MODEL,
+  unescapeIncidentText,
+} from "./chat";
 export {
   configuredEmbedder,
   DEFAULT_EMBEDDING_MODEL,
@@ -14,3 +18,8 @@ export {
   type TimelineExtractor,
 } from "./extraction";
 export { maskSecrets } from "./mask";
+export {
+  configuredPostmortemWriter,
+  type PostmortemWriter,
+  WritingFailed,
+} from "./postmortem";
