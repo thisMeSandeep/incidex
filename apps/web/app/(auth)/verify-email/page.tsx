@@ -14,7 +14,9 @@ export default function VerifyEmailPage({
   searchParams,
 }: PageProps<"/verify-email">) {
   return (
-    <Suspense fallback={<p className="text-sm text-zinc-500">Loading…</p>}>
+    <Suspense
+      fallback={<p className="text-sm text-muted-foreground">Loading…</p>}
+    >
       <VerifyEmail searchParams={searchParams} />
     </Suspense>
   );
@@ -50,9 +52,9 @@ async function VerifyEmail({
   return (
     <>
       <h1 className="text-2xl font-semibold">{title}</h1>
-      <p className="text-zinc-600 dark:text-zinc-400">{body}</p>
+      <p className="text-muted-foreground">{body}</p>
       <ResendVerification next={next} />
-      <p className="text-sm text-zinc-600 dark:text-zinc-400">
+      <p className="text-sm text-muted-foreground">
         Already confirmed?{" "}
         <Link
           href={`/sign-in?next=${encodeURIComponent(next)}`}

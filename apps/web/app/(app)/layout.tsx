@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { type ReactNode, Suspense } from "react";
+import { ThemeMenu } from "@/components/theme";
 import { requireUser } from "@/lib/session";
 import { SignOutButton } from "./sign-out-button";
 
@@ -10,7 +11,7 @@ import { SignOutButton } from "./sign-out-button";
 export default function AppLayout({ children }: { children: ReactNode }) {
   return (
     <>
-      <header className="flex items-center justify-between border-b border-zinc-200 px-4 py-3 dark:border-zinc-800">
+      <header className="flex items-center justify-between gap-3 border-b px-4 py-3">
         <Link href="/home" className="font-semibold">
           Incidex
         </Link>
@@ -26,8 +27,9 @@ export default function AppLayout({ children }: { children: ReactNode }) {
 async function UserMenu() {
   const user = await requireUser();
   return (
-    <div className="flex items-center gap-3 text-sm">
-      <span className="text-zinc-600 dark:text-zinc-400">{user.email}</span>
+    <div className="flex min-w-0 items-center gap-3 text-sm">
+      <span className="truncate text-muted-foreground">{user.email}</span>
+      <ThemeMenu />
       <SignOutButton />
     </div>
   );

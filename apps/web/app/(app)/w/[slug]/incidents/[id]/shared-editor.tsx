@@ -175,7 +175,7 @@ export function DocumentStatus({
       ? "/sign-in"
       : `/sign-in?next=${encodeURIComponent(window.location.pathname)}`;
   return (
-    <p className="text-sm text-zinc-500" aria-live="polite">
+    <p className="text-sm text-muted-foreground" aria-live="polite">
       {message(state, { full, readOnly, lost, note })}
       {state.refused === DOCUMENT_REFUSALS.signedOut && (
         <>

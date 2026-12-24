@@ -13,8 +13,10 @@ import {
 import { type Editor, getMarkRange } from "@tiptap/core";
 import { useEditorState } from "@tiptap/react";
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
-import { buttonClasses, inputClass } from "@/components/action-form";
 import { LocalTime } from "@/components/local-time";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { fieldClass } from "@/components/ui/input";
 import { Writers } from "@/components/writers";
 import { useLive } from "../live-connection";
 import type { TimelineRow } from "../live-timeline";
@@ -113,7 +115,7 @@ export function PostmortemEditor({
           lost="The incident was reopened, or your role changed."
         />
         {problem && (
-          <p role="alert" className="text-sm text-red-600">
+          <p role="alert" className="text-sm text-destructive-foreground">
             {problem}
           </p>
         )}
@@ -250,7 +252,7 @@ function Section({
     <section className="flex flex-col gap-2">
       <div>
         <h2 className="font-medium">{title}</h2>
-        <p className="text-xs text-zinc-500">{hint}</p>
+        <p className="text-xs text-muted-foreground">{hint}</p>
       </div>
       <div ref={container} data-section={field} aria-busy={drafting}>
         {doc && provider ? (
@@ -270,13 +272,13 @@ function Section({
             onEditor={setEditor}
           />
         ) : (
-          <div className="min-h-18 rounded border border-zinc-300 p-3 text-sm text-zinc-500">
+          <div className="min-h-18 rounded border border-input p-3 text-sm text-muted-foreground">
             Loading…
           </div>
         )}
       </div>
       {drafting ? (
-        <p className="text-xs text-zinc-500">
+        <p className="text-xs text-muted-foreground">
           {replacing
             ? "AI is writing a new version. The text here stays until it is complete."
             : "AI is writing this section. It can be edited when it is done."}
@@ -312,15 +314,16 @@ function AiNotice({ editor, editable }: { editor: Editor; editable: boolean }) {
   });
   if (!unchecked) return null;
   return (
-    <div className="flex flex-wrap items-center gap-2 text-xs text-zinc-500">
+    <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
       <span>
         The <span className="ai-generated">shaded text</span> was written by AI
         and nobody has checked it yet. Editing a paragraph removes its shading.
       </span>
       {editable && (
-        <button
+        <Button
           type="button"
-          className={buttonClasses.secondary}
+          variant="outline"
+          size="sm"
           onClick={() =>
             editor
               .chain()
@@ -333,7 +336,7 @@ function AiNotice({ editor, editable }: { editor: Editor; editable: boolean }) {
           }
         >
           Mark as checked
-        </button>
+        </Button>
       )}
     </div>
   );
@@ -400,7 +403,7 @@ function LinkEvent({
   const event = events.find((row) => row.id === chosen);
   if (events.length === 0) {
     return (
-      <p className="text-xs text-zinc-500">
+      <p className="text-xs text-muted-foreground">
         The timeline has no events to link to yet.
       </p>
     );
@@ -411,7 +414,7 @@ function LinkEvent({
         value={event ? chosen : ""}
         onChange={(change) => setChosen(change.target.value)}
         aria-label={`Timeline event to link in ${section}`}
-        className={`${inputClass} max-w-md min-w-0 flex-1`}
+        className={`${fieldClass} max-w-md min-w-0 flex-1`}
       >
         <option value="">Choose a timeline event…</option>
         {events.map((row) => (
@@ -420,18 +423,19 @@ function LinkEvent({
           </option>
         ))}
       </select>
-      <button
+      <Button
         type="button"
         disabled={!event}
-        className={buttonClasses.secondary}
+        variant="outline"
+        size="sm"
         onClick={() => {
           if (event) setProblem(onLink(event));
         }}
       >
         Link event
-      </button>
+      </Button>
       {problem && (
-        <span role="alert" className="text-red-600">
+        <span role="alert" className="text-destructive-foreground">
           {problem}
         </span>
       )}
@@ -462,7 +466,7 @@ function LinkedEvent({
     <aside
       aria-label="Linked timeline event"
       aria-live="polite"
-      className="fixed inset-x-4 bottom-4 z-10 mx-auto flex max-h-[50vh] max-w-xl flex-col gap-2 overflow-auto rounded-md border border-zinc-300 bg-background p-4 text-sm shadow-lg dark:border-zinc-700"
+      className="fixed inset-x-4 bottom-4 z-10 mx-auto flex max-h-[50vh] max-w-xl flex-col gap-2 overflow-auto rounded-lg border bg-popover p-4 text-sm shadow-float"
     >
       {event ? (
         <>
@@ -470,9 +474,7 @@ function LinkedEvent({
             <span className="font-medium">
               <LocalTime value={event.occurredAt} />
             </span>
-            <span className="rounded bg-zinc-100 px-1.5 text-xs dark:bg-zinc-800">
-              {event.eventType}
-            </span>
+            <Badge>{event.eventType}</Badge>
             <Writers row={event} />
           </div>
           <p className="whitespace-pre-wrap break-words">{event.body}</p>
@@ -484,21 +486,18 @@ function LinkedEvent({
         </p>
       )}
       <div className="flex gap-3">
-        <button
-          type="button"
-          className={buttonClasses.secondary}
-          onClick={onClose}
-        >
+        <Button type="button" variant="outline" size="sm" onClick={onClose}>
           Close
-        </button>
+        </Button>
         {onUnlink && (
-          <button
+          <Button
             type="button"
-            className={buttonClasses.danger}
+            variant="destructive"
+            size="sm"
             onClick={onUnlink}
           >
             Remove link
-          </button>
+          </Button>
         )}
       </div>
     </aside>

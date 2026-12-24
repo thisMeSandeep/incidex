@@ -5,7 +5,7 @@
 // solution pages; this list only shows them.
 import { byCreatedAt } from "@incidex/shared";
 import Link from "next/link";
-import { buttonClasses } from "@/components/action-form";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { Writers } from "@/components/writers";
 import { refetchProblem, useLiveRows } from "./use-live-rows";
 
@@ -55,22 +55,25 @@ export function LiveSolutions({
       {problem && (
         <p
           role="alert"
-          className="flex items-center gap-3 text-sm text-red-600"
+          className="flex items-center gap-3 text-sm text-destructive-foreground"
         >
           {problem}
-          <button
+          <Button
             type="button"
-            className={buttonClasses.secondary}
+            variant="outline"
+            size="sm"
             onClick={live.refetch}
           >
             Try again
-          </button>
+          </Button>
         </p>
       )}
       {live.rows.length === 0 ? (
-        <p className="text-sm text-zinc-500">No solutions recorded yet.</p>
+        <p className="text-sm text-muted-foreground">
+          No solutions recorded yet.
+        </p>
       ) : (
-        <ul className="divide-y divide-zinc-200 rounded-md border border-zinc-200 dark:divide-zinc-800 dark:border-zinc-800">
+        <ul className="divide-y divide-border rounded-lg border bg-card">
           {live.rows.map((solution) => (
             <li key={solution.id} className="flex flex-col gap-1 p-3 text-sm">
               <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
@@ -84,12 +87,12 @@ export function LiveSolutions({
               </div>
               {solution.rootCause && (
                 <p className="whitespace-pre-wrap break-words">
-                  <span className="text-zinc-500">Root cause: </span>
+                  <span className="text-muted-foreground">Root cause: </span>
                   {solution.rootCause}
                 </p>
               )}
               <p className="whitespace-pre-wrap break-words">
-                <span className="text-zinc-500">Fix: </span>
+                <span className="text-muted-foreground">Fix: </span>
                 {solution.fix}
               </p>
               {solution.link && (
@@ -97,7 +100,7 @@ export function LiveSolutions({
                   href={solution.link}
                   target="_blank"
                   rel="noopener noreferrer nofollow"
-                  className="break-all text-zinc-500 underline"
+                  className="break-all text-muted-foreground underline"
                 >
                   {solution.link}
                 </a>
@@ -109,7 +112,11 @@ export function LiveSolutions({
       {canRecord && (
         <Link
           href={`/w/${slug}/solutions/new?incident=${incidentId}`}
-          className={`${buttonClasses.secondary} self-start`}
+          className={buttonVariants({
+            variant: "outline",
+            size: "sm",
+            className: "self-start",
+          })}
         >
           Record a solution
         </Link>

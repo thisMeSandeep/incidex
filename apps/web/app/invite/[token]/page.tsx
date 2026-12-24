@@ -4,13 +4,16 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { acceptInvitationAction } from "@/actions/invitations";
-import { ActionForm, buttonClasses } from "@/components/action-form";
+import { ActionForm } from "@/components/action-form";
+import { buttonVariants } from "@/components/ui/button";
 
 // Public: the person may not have an account yet. The token in the URL is the only key.
 export default function InvitePage({ params }: PageProps<"/invite/[token]">) {
   return (
     <main className="mx-auto flex w-full max-w-md flex-1 flex-col justify-center gap-4 px-4 py-16">
-      <Suspense fallback={<p className="text-sm text-zinc-500">Loading…</p>}>
+      <Suspense
+        fallback={<p className="text-sm text-muted-foreground">Loading…</p>}
+      >
         <Invite params={params} />
       </Suspense>
     </main>
@@ -29,13 +32,13 @@ async function Invite({ params }: { params: Promise<{ token: string }> }) {
   return (
     <>
       <h1 className="text-2xl font-semibold">Join {invite.workspaceName}</h1>
-      <p className="text-zinc-600 dark:text-zinc-400">
+      <p className="text-muted-foreground">
         {invite.invitedBy} invited <strong>{invite.email}</strong> to join as{" "}
         {invite.role}.
       </p>
 
       {invite.status !== "pending" ? (
-        <p className="text-sm text-red-600">
+        <p className="text-sm text-destructive-foreground">
           This invite has{" "}
           {invite.status === "expired" ? "expired" : `been ${invite.status}`}.
           Ask an admin of {invite.workspaceName} for a new one.
@@ -48,20 +51,20 @@ async function Invite({ params }: { params: Promise<{ token: string }> }) {
           <div className="flex gap-2">
             <Link
               href={`/sign-up?next=${encodeURIComponent(here)}&email=${encodeURIComponent(invite.email)}`}
-              className={buttonClasses.primary}
+              className={buttonVariants()}
             >
               Sign up
             </Link>
             <Link
               href={`/sign-in?next=${encodeURIComponent(here)}`}
-              className={buttonClasses.secondary}
+              className={buttonVariants({ variant: "outline" })}
             >
               Log in
             </Link>
           </div>
         </div>
       ) : user.email.toLowerCase() !== invite.email ? (
-        <p className="text-sm text-red-600">
+        <p className="text-sm text-destructive-foreground">
           You are logged in as {user.email}, but this invite is for{" "}
           {invite.email}. Log out and log in with that address to accept it.
         </p>

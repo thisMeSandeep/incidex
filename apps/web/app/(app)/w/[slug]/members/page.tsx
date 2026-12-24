@@ -6,6 +6,7 @@ import {
 } from "@/actions/invitations";
 import { leaveWorkspaceAction, removeMemberAction } from "@/actions/members";
 import { ActionForm } from "@/components/action-form";
+import { Badge } from "@/components/ui/badge";
 import { requireWorkspace } from "@/lib/session";
 import { InviteForm, RoleSelect } from "./client-forms";
 
@@ -13,7 +14,9 @@ export default function MembersPage({
   params,
 }: PageProps<"/w/[slug]/members">) {
   return (
-    <Suspense fallback={<p className="text-sm text-zinc-500">Loading…</p>}>
+    <Suspense
+      fallback={<p className="text-sm text-muted-foreground">Loading…</p>}
+    >
       <Members params={params} />
     </Suspense>
   );
@@ -33,7 +36,7 @@ async function Members({ params }: { params: Promise<{ slug: string }> }) {
     <main className="flex flex-col gap-8">
       <section className="flex flex-col gap-3">
         <h1 className="text-2xl font-semibold">Members</h1>
-        <ul className="divide-y divide-zinc-200 rounded-md border border-zinc-200 dark:divide-zinc-800 dark:border-zinc-800">
+        <ul className="divide-y divide-border rounded-lg border bg-card">
           {members.map((member) => {
             const isMe = member.userId === actor.id;
             return (
@@ -44,9 +47,13 @@ async function Members({ params }: { params: Promise<{ slug: string }> }) {
                 <div className="flex min-w-48 flex-1 flex-col">
                   <span className="font-medium">
                     {member.name}
-                    {isMe && <span className="text-zinc-500"> (you)</span>}
+                    {isMe && (
+                      <span className="text-muted-foreground"> (you)</span>
+                    )}
                   </span>
-                  <span className="text-sm text-zinc-500">{member.email}</span>
+                  <span className="text-sm text-muted-foreground">
+                    {member.email}
+                  </span>
                 </div>
                 {isAdmin ? (
                   <RoleSelect
@@ -63,7 +70,11 @@ async function Members({ params }: { params: Promise<{ slug: string }> }) {
                     hidden={{ slug, userId: member.userId }}
                     label="Remove"
                     variant="danger"
-                    confirm={`Remove ${member.name} from this workspace?`}
+                    confirm={{
+                      title: `Remove ${member.name} from this workspace?`,
+                      description:
+                        "They lose access to its incidents at once. You can invite them again.",
+                    }}
                   />
                 )}
                 {isMe && (
@@ -72,7 +83,11 @@ async function Members({ params }: { params: Promise<{ slug: string }> }) {
                     hidden={{ slug }}
                     label="Leave"
                     variant="secondary"
-                    confirm="Leave this workspace?"
+                    confirm={{
+                      title: "Leave this workspace?",
+                      description:
+                        "You lose access to its incidents. An admin can invite you again.",
+                    }}
                   />
                 )}
               </li>
@@ -87,10 +102,10 @@ async function Members({ params }: { params: Promise<{ slug: string }> }) {
           <InviteForm slug={slug} />
           {pending.length > 0 && (
             <>
-              <h3 className="text-sm font-medium text-zinc-600 dark:text-zinc-400">
+              <h3 className="text-sm font-medium text-muted-foreground">
                 Open invites
               </h3>
-              <ul className="divide-y divide-zinc-200 rounded-md border border-zinc-200 dark:divide-zinc-800 dark:border-zinc-800">
+              <ul className="divide-y divide-border rounded-lg border bg-card">
                 {pending.map((invite) => (
                   <li
                     key={invite.id}
@@ -99,11 +114,11 @@ async function Members({ params }: { params: Promise<{ slug: string }> }) {
                     <span className="min-w-48 flex-1">
                       {invite.email} · {invite.role}
                       {invite.expired && (
-                        <span className="ml-2 rounded bg-amber-100 px-1.5 py-0.5 text-xs text-amber-800 dark:bg-amber-950 dark:text-amber-300">
+                        <Badge variant="warning" className="ml-2">
                           Expired
-                        </span>
+                        </Badge>
                       )}
-                      <span className="block text-zinc-500">
+                      <span className="block text-muted-foreground">
                         Invited by {invite.invitedBy},{" "}
                         {invite.expired ? "expired" : "expires"}{" "}
                         {invite.expiresAt.toISOString().slice(0, 10)}

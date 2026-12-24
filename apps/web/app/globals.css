@@ -1,41 +1,41 @@
 @import "tailwindcss";
+@import "./tokens.css";
 
-:root {
-  --background: #ffffff;
-  --foreground: #171717;
-}
+/* The theme is a class on <html>, set by next-themes before the first paint, so a person's
+   choice can differ from their computer's setting. */
+@custom-variant dark (&:is(.dark *));
 
-@theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
-}
-
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
+@layer base {
+  * {
+    border-color: var(--border);
   }
-}
-
-body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  body {
+    background: var(--background);
+    color: var(--foreground);
+    font-family: var(--font-sans);
+  }
+  /* Keyboard only: browsers do not match :focus-visible on a clicked button or link. Fields
+     are the exception (they match on click too) and show focus with their border instead. */
+  :where(a, button, summary, [tabindex]):focus-visible {
+    outline: 1px solid var(--ring);
+    outline-offset: 2px;
+  }
 }
 
 /* Shared notes editor (step 4.3). Tailwind's reset removes list markers and heading sizes. */
 .notes-editor {
   min-height: 10rem;
-  border: 1px solid #d4d4d8;
-  border-radius: 0.25rem;
+  border: 1px solid var(--input);
+  border-radius: 8px;
+  background: var(--card);
   padding: 0.75rem;
   line-height: 1.5;
+  /* Not "none": Windows high-contrast mode draws this outline and ignores border colours. */
+  outline: 2px solid transparent;
+  transition: border-color 150ms;
 }
 .notes-editor:focus {
-  outline: 2px solid #2563eb;
-  outline-offset: 1px;
+  border-color: var(--muted-foreground);
 }
 .notes-editor > * + * {
   margin-top: 0.5rem;
@@ -61,19 +61,19 @@ body {
   padding-left: 1.5rem;
 }
 .notes-editor blockquote {
-  border-left: 3px solid #d4d4d8;
+  border-left: 3px solid var(--input);
   padding-left: 0.75rem;
 }
 .notes-editor code {
-  font-family: var(--font-mono), monospace;
+  font-family: var(--font-mono);
   font-size: 0.9em;
-  background: rgb(127 127 127 / 0.15);
+  background: var(--secondary);
   padding: 0 0.2em;
   border-radius: 0.2em;
 }
 .notes-editor pre {
-  font-family: var(--font-mono), monospace;
-  background: rgb(127 127 127 / 0.15);
+  font-family: var(--font-mono);
+  background: var(--secondary);
   padding: 0.5rem 0.75rem;
   border-radius: 0.25rem;
   white-space: pre-wrap;
@@ -94,15 +94,10 @@ body {
   cursor: pointer;
   text-decoration: underline dotted;
   text-underline-offset: 0.2em;
-  color: #1d4ed8;
+  color: var(--link);
 }
 .ai-generated {
-  background: rgb(139 92 246 / 0.15);
-}
-@media (prefers-color-scheme: dark) {
-  .event-ref {
-    color: #93c5fd;
-  }
+  background: color-mix(in srgb, var(--agent) 15%, transparent);
 }
 
 /* Other people's carets (Tiptap CollaborationCaret): a line in their colour, with their name. */

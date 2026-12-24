@@ -6,8 +6,11 @@
 import { byOccurredAt, type RowEvent } from "@incidex/shared";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { deleteTimelineEventAction } from "@/actions/timeline-events";
-import { ActionForm, buttonClasses } from "@/components/action-form";
+import { ActionForm } from "@/components/action-form";
+import { useConfirm } from "@/components/confirm";
 import { LocalTime } from "@/components/local-time";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
 import { Writers } from "@/components/writers";
 import { ExtractEvents } from "./extract-events";
 import { type Pending, sendEvent, TimelineOutbox } from "./outbox";
@@ -111,7 +114,7 @@ export function LiveTimeline({
   return (
     <div className="flex flex-col gap-3">
       {!listening && !live.refused && (
-        <p className="text-sm text-zinc-500">
+        <p className="text-sm text-muted-foreground">
           Offline: others' new events appear when the connection is back. Events
           you add are kept here and sent then; edit and delete need a
           connection.
@@ -120,22 +123,23 @@ export function LiveTimeline({
       {problem && (
         <p
           role="alert"
-          className="flex items-center gap-3 text-sm text-red-600"
+          className="flex items-center gap-3 text-sm text-destructive-foreground"
         >
           {problem}
-          <button
+          <Button
             type="button"
-            className={buttonClasses.secondary}
+            variant="outline"
+            size="sm"
             onClick={live.refetch}
           >
             Try again
-          </button>
+          </Button>
         </p>
       )}
       {events.length === 0 ? (
-        <p className="text-sm text-zinc-500">No events yet.</p>
+        <p className="text-sm text-muted-foreground">No events yet.</p>
       ) : (
-        <ol className="divide-y divide-zinc-200 rounded-md border border-zinc-200 dark:divide-zinc-800 dark:border-zinc-800">
+        <ol className="divide-y divide-border rounded-lg border bg-card">
           {events.map((event) =>
             "state" in event ? (
               <PendingEvent
@@ -150,9 +154,7 @@ export function LiveTimeline({
                   <span className="font-medium">
                     <LocalTime value={event.occurredAt} />
                   </span>
-                  <span className="rounded bg-zinc-100 px-1.5 text-xs dark:bg-zinc-800">
-                    {event.eventType}
-                  </span>
+                  <Badge>{event.eventType}</Badge>
                   <Writers row={event} />
                   {canEdit && (
                     <ActionForm
@@ -160,7 +162,10 @@ export function LiveTimeline({
                       hidden={{ slug, timelineEventId: event.id }}
                       label="Delete"
                       variant="danger"
-                      confirm="Delete this event? This cannot be undone."
+                      confirm={{
+                        title: "Delete this event?",
+                        description: "This cannot be undone.",
+                      }}
                       className="ml-auto flex flex-col gap-2"
                     />
                   )}
@@ -169,7 +174,7 @@ export function LiveTimeline({
                 <p className="whitespace-pre-wrap break-words">{event.body}</p>
                 {canEdit && (
                   <details>
-                    <summary className="cursor-pointer text-zinc-500">
+                    <summary className="cursor-pointer text-muted-foreground">
                       Edit
                     </summary>
                     {/* Remounts when the event changes, so the form shows the saved values. */}
@@ -214,16 +219,15 @@ function PendingEvent({
   onRetry: () => void;
   onDiscard: () => void;
 }) {
+  const { dialog, ask } = useConfirm();
   return (
-    <li className="flex flex-col gap-1 bg-zinc-50 p-3 text-sm dark:bg-zinc-900">
+    <li className="flex flex-col gap-1 bg-secondary p-3 text-sm">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
         <span className="font-medium">
           <LocalTime value={event.occurredAt} />
         </span>
-        <span className="rounded bg-zinc-100 px-1.5 text-xs dark:bg-zinc-800">
-          {event.eventType}
-        </span>
-        <span className="text-zinc-500" role="status">
+        <Badge>{event.eventType}</Badge>
+        <span className="text-muted-foreground" role="status">
           {event.state === "sending"
             ? "Sending…"
             : event.state === "waiting"
@@ -234,29 +238,30 @@ function PendingEvent({
       <p className="whitespace-pre-wrap break-words">{event.body}</p>
       {event.state === "failed" && (
         <div className="flex flex-wrap items-center gap-3">
-          <p role="alert" className="text-red-600">
+          <p role="alert" className="text-destructive-foreground">
             {event.problem}
           </p>
-          <button
-            type="button"
-            className={buttonClasses.secondary}
-            onClick={onRetry}
-          >
+          <Button type="button" variant="outline" size="sm" onClick={onRetry}>
             Try again
-          </button>
-          <button
+          </Button>
+          <Button
             type="button"
-            className={buttonClasses.danger}
-            onClick={() => {
-              if (window.confirm("Discard this event? It was never saved.")) {
-                onDiscard();
-              }
+            variant="destructive"
+            size="sm"
+            onClick={async () => {
+              const yes = await ask({
+                title: "Discard this event?",
+                description: "It was never saved.",
+                action: "Discard",
+              });
+              if (yes) onDiscard();
             }}
           >
             Discard
-          </button>
+          </Button>
         </div>
       )}
+      {dialog}
     </li>
   );
 }

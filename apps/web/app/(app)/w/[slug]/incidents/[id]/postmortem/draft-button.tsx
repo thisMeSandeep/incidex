@@ -11,7 +11,8 @@ import {
 } from "@incidex/shared";
 import { useActionState, useEffect, useState } from "react";
 import { draftPostmortemAction } from "@/actions/postmortem";
-import { buttonClasses } from "@/components/action-form";
+import { useConfirm } from "@/components/confirm";
+import { Button } from "@/components/ui/button";
 import { reachable } from "@/lib/reachable";
 import { useLive } from "../live-connection";
 
@@ -64,7 +65,7 @@ export function DraftButton({
 
   if (drafting) {
     return (
-      <p className="text-sm text-zinc-500" role="status">
+      <p className="text-sm text-muted-foreground" role="status">
         AI is writing…
       </p>
     );
@@ -75,24 +76,20 @@ export function DraftButton({
       <input type="hidden" name="slug" value={slug} />
       <input type="hidden" name="incidentId" value={incidentId} />
       <div className="flex flex-wrap items-center gap-3">
-        <button
-          type="submit"
-          disabled={starting}
-          className={buttonClasses.primary}
-        >
+        <Button type="submit" disabled={starting}>
           {starting
             ? "Starting…"
             : empty === POSTMORTEM_SECTIONS.length
               ? "Write a draft with AI"
               : `Write the empty sections with AI (${empty})`}
-        </button>
-        <span className="text-xs text-zinc-500">
+        </Button>
+        <span className="text-xs text-muted-foreground">
           Uses the timeline, findings and action items; passwords, keys and
           email addresses are masked first. Sections with text are not changed.
         </span>
       </div>
       {problem && (
-        <p role="alert" className="text-sm text-red-600">
+        <p role="alert" className="text-sm text-destructive-foreground">
           {problem}
         </p>
       )}
@@ -133,62 +130,68 @@ export function SectionDraft({
   losesText: () => boolean;
 }) {
   const { doc } = useLive();
+  const { dialog, askBeforeSubmit } = useConfirm();
   const { action, starting, problem } = useDraftRequest(drafting);
   if (!failed && !canAsk) return null;
   return (
-    <form
-      action={action}
-      className="flex flex-wrap items-center gap-2 text-sm"
-      onSubmit={(event) => {
-        if (
-          losesText() &&
-          !window.confirm(
-            `Replace the text of "${title}" with a new one written by AI? The text there now is removed when the new one is complete, and cannot be brought back.`,
-          )
-        ) {
-          event.preventDefault();
-        }
-      }}
-    >
-      <input type="hidden" name="slug" value={slug} />
-      <input type="hidden" name="incidentId" value={incidentId} />
-      <input type="hidden" name="section" value={field} />
-      {failed && !starting && (
-        <p role="alert" className="w-full text-red-600">
-          {FAILED[failed]}
-          {!empty && " The text has not changed."}
-        </p>
-      )}
-      {canAsk && (
-        <button
-          type="submit"
-          disabled={starting || drafting}
-          aria-label={`${failed ? "Try again" : empty ? "Write with AI" : "Regenerate with AI"}: ${title}`}
-          className={buttonClasses.secondary}
-        >
-          {starting
-            ? "Starting…"
-            : failed
-              ? "Try again"
-              : empty
-                ? "Write with AI"
-                : "Regenerate with AI"}
-        </button>
-      )}
-      {canAsk && failed && !starting && (
-        <button
-          type="button"
-          className={buttonClasses.secondary}
-          onClick={() => doc?.getMap(POSTMORTEM_DRAFTS).delete(field)}
-        >
-          Dismiss
-        </button>
-      )}
-      {problem && (
-        <p role="alert" className="w-full text-red-600">
-          {problem}
-        </p>
-      )}
-    </form>
+    <>
+      <form
+        action={action}
+        className="flex flex-wrap items-center gap-2 text-sm"
+        onSubmit={(event) => {
+          if (losesText()) {
+            askBeforeSubmit(event, {
+              title: `Replace the text of "${title}"?`,
+              description:
+                "AI writes a new version. The text there now is removed when the new one is complete, and cannot be brought back.",
+              action: "Replace",
+            });
+          }
+        }}
+      >
+        <input type="hidden" name="slug" value={slug} />
+        <input type="hidden" name="incidentId" value={incidentId} />
+        <input type="hidden" name="section" value={field} />
+        {failed && !starting && (
+          <p role="alert" className="w-full text-destructive-foreground">
+            {FAILED[failed]}
+            {!empty && " The text has not changed."}
+          </p>
+        )}
+        {canAsk && (
+          <Button
+            type="submit"
+            disabled={starting || drafting}
+            aria-label={`${failed ? "Try again" : empty ? "Write with AI" : "Regenerate with AI"}: ${title}`}
+            variant="outline"
+            size="sm"
+          >
+            {starting
+              ? "Starting…"
+              : failed
+                ? "Try again"
+                : empty
+                  ? "Write with AI"
+                  : "Regenerate with AI"}
+          </Button>
+        )}
+        {canAsk && failed && !starting && (
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={() => doc?.getMap(POSTMORTEM_DRAFTS).delete(field)}
+          >
+            Dismiss
+          </Button>
+        )}
+        {problem && (
+          <p role="alert" className="w-full text-destructive-foreground">
+            {problem}
+          </p>
+        )}
+      </form>
+      {dialog}
+    </>
   );
 }

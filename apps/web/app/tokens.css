@@ -1,0 +1,130 @@
+/* Design tokens (step U.2): quiet-ui's values under shadcn/ui's names, so shadcn components
+   and our pages share one vocabulary. Colours live here and nowhere else: a component says
+   what a colour is for (bg-card, text-success) and never needs a dark: variant for it. */
+
+:root {
+  /* Surfaces, one small step apart: grey page, white card, grey panel inside a card. */
+  --background: #f7f7f8;
+  --card: #ffffff;
+  --popover: #ffffff;
+
+  /* Text: headings and values, long prose, then secondary (5.2:1 on --background). */
+  --foreground: #18181b;
+  --prose: #3f3f46;
+  --muted-foreground: #66666f;
+  /* Decoration and disabled only: too faint for text people must read. */
+  --faint: #a0a0a8;
+
+  /* Fills for quiet controls, chips and hover. */
+  --secondary: #f2f2f4;
+  --secondary-hover: #e9e9ec;
+
+  /* The main action is ink, not a brand colour. */
+  --primary: #18181b;
+  --primary-hover: #34343a;
+  --primary-foreground: #ffffff;
+
+  /* Hairlines are translucent, so they work on every surface. */
+  --border: rgb(18 18 24 / 0.08);
+  --input: rgb(18 18 24 / 0.14);
+  /* Keyboard focus on buttons and links: a thin line in the text colour. */
+  --ring: #18181b;
+
+  /* Meaning. The plain colour is for dots and lines, -foreground for text, -tint behind it. */
+  --link: #1d4ed8;
+  --success: #16a34a;
+  --success-foreground: #147238;
+  --warning: #f59e0b;
+  --warning-foreground: #a14a08;
+  --destructive: #dc2626;
+  --destructive-foreground: #b91c1c;
+  /* Agents, and text written by AI. */
+  --agent: #8b5cf6;
+  --agent-foreground: #6d28d9;
+
+  /* Only things that float have a shadow: menus, toasts, dialogs. */
+  --float:
+    0 1px 2px rgb(18 18 24 / 0.04), 0 10px 28px -6px rgb(18 18 24 / 0.12);
+}
+
+.dark {
+  /* In the dark, higher means lighter. */
+  --background: #0e0e10;
+  --card: #121214;
+  --popover: #1a1a1d;
+  --foreground: #f4f4f5;
+  --prose: #d4d4d8;
+  --muted-foreground: #a1a1aa;
+  --faint: #63636b;
+  --secondary: #1e1e22;
+  --secondary-hover: #29292e;
+  --primary: #f4f4f5;
+  --primary-hover: #ffffff;
+  --primary-foreground: #0a0a0b;
+  --border: rgb(255 255 255 / 0.08);
+  --input: rgb(255 255 255 / 0.14);
+  --ring: #f4f4f5;
+  --link: #93b4fb;
+  --success: #22c55e;
+  --success-foreground: #4ade80;
+  --warning: #f59e0b;
+  --warning-foreground: #fbbf24;
+  --destructive: #ef4444;
+  --destructive-foreground: #f87171;
+  --agent: #8b5cf6;
+  --agent-foreground: #c4b5fd;
+  --float: 0 1px 2px rgb(0 0 0 / 0.4), 0 12px 32px -6px rgb(0 0 0 / 0.6);
+}
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-prose: var(--prose);
+  --color-faint: var(--faint);
+  --color-card: var(--card);
+  --color-card-foreground: var(--foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--foreground);
+  --color-primary: var(--primary);
+  --color-primary-hover: var(--primary-hover);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-hover: var(--secondary-hover);
+  --color-secondary-foreground: var(--foreground);
+  --color-muted: var(--secondary);
+  --color-muted-foreground: var(--muted-foreground);
+  /* shadcn's "accent" is the hover fill, not a brand colour. */
+  --color-accent: var(--secondary);
+  --color-accent-foreground: var(--foreground);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-link: var(--link);
+  --color-success: var(--success);
+  --color-success-foreground: var(--success-foreground);
+  --color-success-tint: color-mix(in srgb, var(--success) 12%, var(--card));
+  --color-warning: var(--warning);
+  --color-warning-foreground: var(--warning-foreground);
+  --color-warning-tint: color-mix(in srgb, var(--warning) 14%, var(--card));
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-destructive-tint: color-mix(
+    in srgb,
+    var(--destructive) 11%,
+    var(--card)
+  );
+  --color-agent: var(--agent);
+  --color-agent-foreground: var(--agent-foreground);
+  --color-agent-tint: color-mix(in srgb, var(--agent) 13%, var(--card));
+
+  --font-sans: var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif;
+  --font-mono: var(--font-geist-mono), ui-monospace, monospace;
+
+  /* Fields and menu items, menus, cards. Controls are pills (rounded-full). */
+  --radius-md: 8px;
+  --radius-lg: 12px;
+  --radius-xl: 16px;
+
+  --shadow-float: var(--float);
+  --ease-quiet: cubic-bezier(0.2, 0, 0, 1);
+}

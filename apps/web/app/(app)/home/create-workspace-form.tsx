@@ -2,11 +2,9 @@
 
 import { useActionState, useState } from "react";
 import { createWorkspaceAction } from "@/actions/workspaces";
-import {
-  buttonClasses,
-  FormMessage,
-  inputClass,
-} from "@/components/action-form";
+import { FormMessage } from "@/components/action-form";
+import { Button } from "@/components/ui/button";
+import { fieldClass } from "@/components/ui/input";
 
 /** Suggests a slug from the name until the user edits the slug themselves. */
 function toSlug(name: string) {
@@ -36,16 +34,18 @@ export function CreateWorkspaceForm() {
             if (!slugEdited) setSlug(toSlug(e.target.value));
           }}
           aria-invalid={Boolean(errors.name)}
-          className={inputClass}
+          className={fieldClass}
         />
         {errors.name && (
-          <span className="text-xs text-red-600">{errors.name}</span>
+          <span className="text-xs text-destructive-foreground">
+            {errors.name}
+          </span>
         )}
       </label>
       <label className="flex flex-col gap-1 text-sm font-medium">
         URL
         <span className="flex items-center gap-1 font-normal">
-          <span className="text-zinc-500">/w/</span>
+          <span className="text-muted-foreground">/w/</span>
           <input
             name="slug"
             value={slug}
@@ -54,25 +54,23 @@ export function CreateWorkspaceForm() {
               setSlugEdited(true);
             }}
             aria-invalid={Boolean(errors.slug)}
-            className={`${inputClass} flex-1`}
+            className={`${fieldClass} flex-1`}
           />
         </span>
         {errors.slug && (
-          <span className="text-xs text-red-600">{errors.slug}</span>
+          <span className="text-xs text-destructive-foreground">
+            {errors.slug}
+          </span>
         )}
       </label>
       <label className="flex flex-col gap-1 text-sm font-medium">
         Description{" "}
-        <span className="font-normal text-zinc-500">(optional)</span>
-        <textarea name="description" rows={2} className={inputClass} />
+        <span className="font-normal text-muted-foreground">(optional)</span>
+        <textarea name="description" rows={2} className={fieldClass} />
       </label>
-      <button
-        type="submit"
-        disabled={pending}
-        className={buttonClasses.primary}
-      >
+      <Button type="submit" disabled={pending}>
         {pending ? "Creating…" : "Create workspace"}
-      </button>
+      </Button>
       <FormMessage
         state={{ error: state.fieldErrors ? undefined : state.error }}
       />

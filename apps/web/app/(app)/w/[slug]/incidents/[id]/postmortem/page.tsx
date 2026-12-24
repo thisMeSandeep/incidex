@@ -26,7 +26,9 @@ export default function PostmortemPage({
   params,
 }: PageProps<"/w/[slug]/incidents/[id]/postmortem">) {
   return (
-    <Suspense fallback={<p className="text-sm text-zinc-500">Loading…</p>}>
+    <Suspense
+      fallback={<p className="text-sm text-muted-foreground">Loading…</p>}
+    >
       <Postmortem params={params} />
     </Suspense>
   );
@@ -56,7 +58,7 @@ async function Postmortem({
     <>
       <Link
         href={`/w/${slug}/incidents/${incident.id}`}
-        className="text-sm text-zinc-500 underline"
+        className="text-sm text-muted-foreground underline"
       >
         ← {incident.title}
       </Link>
@@ -68,7 +70,7 @@ async function Postmortem({
     return (
       <main className="flex flex-col gap-4">
         {heading}
-        <p className="text-sm text-zinc-500">
+        <p className="text-sm text-muted-foreground">
           The postmortem opens when the incident is resolved. Its status is now{" "}
           {incident.status}
           {canWrite && ": change it on the incident page"}.

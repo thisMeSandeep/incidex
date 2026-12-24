@@ -1,6 +1,7 @@
 import { randomUUIDv7 } from "node:crypto";
-import { agents, members, sessions, users } from "@incidex/db";
+import { accounts, agents, members, sessions, users } from "@incidex/db";
 import type { MemberRole } from "@incidex/shared";
+import { hashPassword } from "better-auth/crypto";
 import { and, eq } from "drizzle-orm";
 import type { Actor } from "../src/actor";
 import type { SessionUser } from "../src/auth";
@@ -36,6 +37,19 @@ export async function makeUser(
       expiresAt: new Date(Date.now() + 24 * 60 * 60 * 1000),
     });
   return { ...user, sessionId };
+}
+
+/** Lets a user from makeUser log in through the page (browser tests, step U.2). */
+export async function givePassword(userId: string, password: string) {
+  await getDb()
+    .insert(accounts)
+    .values({
+      id: randomUUIDv7(),
+      userId,
+      accountId: userId,
+      providerId: "credential",
+      password: await hashPassword(password),
+    });
 }
 
 /** Logs the session out, as Better Auth's sign-out does: its row is deleted. */

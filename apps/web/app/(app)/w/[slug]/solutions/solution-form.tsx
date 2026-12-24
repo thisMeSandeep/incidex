@@ -5,13 +5,12 @@ import {
   recordSolutionAction,
   updateSolutionAction,
 } from "@/actions/solutions";
-import {
-  buttonClasses,
-  FormMessage,
-  inputClass,
-} from "@/components/action-form";
+import { FormMessage } from "@/components/action-form";
+import { Button } from "@/components/ui/button";
+import { fieldClass } from "@/components/ui/input";
 import type { IncidentOption } from "@/lib/incident-choices";
 import { reachable } from "@/lib/reachable";
+import { savedToast } from "@/lib/saved-toast";
 
 export interface SolutionDefaults {
   incidentId: string;
@@ -44,7 +43,9 @@ export function SolutionForm({
   // Unique per form, so labels point at their own field.
   const formId = useId();
   const [state, action, pending] = useActionState(
-    reachable(editing ? updateSolutionAction : recordSolutionAction),
+    reachable(
+      editing ? savedToast(updateSolutionAction) : recordSolutionAction,
+    ),
     {},
   );
   const errors = state.fieldErrors ?? {};
@@ -75,7 +76,7 @@ export function SolutionForm({
           defaultValue={value("title")}
           placeholder="Checkout 500s: connection pool too small after v2.14"
           aria-invalid={Boolean(errors.title)}
-          className={inputClass}
+          className={fieldClass}
         />
       </Field>
 
@@ -90,7 +91,7 @@ export function SolutionForm({
           name="incidentId"
           defaultValue={value("incidentId")}
           aria-invalid={Boolean(errors.incidentId)}
-          className={inputClass}
+          className={fieldClass}
         >
           <option value="">No incident</option>
           {incidents.map((incident) => (
@@ -113,7 +114,7 @@ export function SolutionForm({
           rows={4}
           defaultValue={value("symptoms")}
           aria-invalid={Boolean(errors.symptoms)}
-          className={`${inputClass} font-mono`}
+          className={`${fieldClass} font-mono`}
         />
       </Field>
 
@@ -129,7 +130,7 @@ export function SolutionForm({
           rows={3}
           defaultValue={value("rootCause")}
           aria-invalid={Boolean(errors.rootCause)}
-          className={inputClass}
+          className={fieldClass}
         />
       </Field>
 
@@ -145,7 +146,7 @@ export function SolutionForm({
           rows={4}
           defaultValue={value("fix")}
           aria-invalid={Boolean(errors.fix)}
-          className={inputClass}
+          className={fieldClass}
         />
       </Field>
 
@@ -162,7 +163,7 @@ export function SolutionForm({
           defaultValue={value("link")}
           placeholder="https://github.com/acme/api/pull/42"
           aria-invalid={Boolean(errors.link)}
-          className={inputClass}
+          className={fieldClass}
         />
       </Field>
 
@@ -178,16 +179,12 @@ export function SolutionForm({
           defaultValue={value("tags")}
           placeholder="postgres, connection-pool"
           aria-invalid={Boolean(errors.tags)}
-          className={inputClass}
+          className={fieldClass}
         />
       </Field>
 
       <div className="flex items-center gap-3">
-        <button
-          type="submit"
-          disabled={pending}
-          className={buttonClasses.primary}
-        >
+        <Button type="submit" disabled={pending}>
           {editing
             ? pending
               ? "Saving…"
@@ -195,7 +192,7 @@ export function SolutionForm({
             : pending
               ? "Recording…"
               : "Record solution"}
-        </button>
+        </Button>
         <FormMessage
           state={{
             ...state,
@@ -226,7 +223,9 @@ function Field({
         {label}
       </label>
       {children}
-      {error && <span className="text-xs text-red-600">{error}</span>}
+      {error && (
+        <span className="text-xs text-destructive-foreground">{error}</span>
+      )}
     </div>
   );
 }

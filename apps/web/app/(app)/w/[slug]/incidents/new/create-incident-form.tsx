@@ -3,12 +3,10 @@
 import { SEVERITIES } from "@incidex/shared";
 import { useActionState } from "react";
 import { createIncidentAction } from "@/actions/incidents";
-import {
-  buttonClasses,
-  FormMessage,
-  inputClass,
-} from "@/components/action-form";
+import { FormMessage } from "@/components/action-form";
 import { LocalDateTimeInput } from "@/components/local-datetime-input";
+import { Button } from "@/components/ui/button";
+import { fieldClass } from "@/components/ui/input";
 
 export function CreateIncidentForm({ slug }: { slug: string }) {
   const [state, action, pending] = useActionState(createIncidentAction, {});
@@ -25,7 +23,7 @@ export function CreateIncidentForm({ slug }: { slug: string }) {
           name="title"
           defaultValue={values.title}
           aria-invalid={Boolean(errors.title)}
-          className={inputClass}
+          className={fieldClass}
         />
         <FieldError message={errors.title} />
       </label>
@@ -36,7 +34,7 @@ export function CreateIncidentForm({ slug }: { slug: string }) {
           name="severity"
           defaultValue={values.severity ?? "SEV3"}
           aria-invalid={Boolean(errors.severity)}
-          className={inputClass}
+          className={fieldClass}
         >
           {SEVERITIES.map((s) => (
             <option key={s} value={s}>
@@ -70,7 +68,7 @@ export function CreateIncidentForm({ slug }: { slug: string }) {
           rows={6}
           defaultValue={values.description}
           aria-invalid={Boolean(errors.description)}
-          className={inputClass}
+          className={fieldClass}
         />
         <FieldError message={errors.description} />
       </label>
@@ -79,18 +77,18 @@ export function CreateIncidentForm({ slug }: { slug: string }) {
         state={{ ...state, error: state.fieldErrors ? undefined : state.error }}
       />
       {/* Disabled while saving, so a double click cannot open two incidents. */}
-      <button
-        type="submit"
-        disabled={pending}
-        className={buttonClasses.primary}
-      >
+      <Button type="submit" disabled={pending}>
         {pending ? "Opening…" : "Open incident"}
-      </button>
+      </Button>
     </form>
   );
 }
 
 function FieldError({ message }: { message?: string }) {
   if (!message) return null;
-  return <span className="text-xs font-normal text-red-600">{message}</span>;
+  return (
+    <span className="text-xs font-normal text-destructive-foreground">
+      {message}
+    </span>
+  );
 }

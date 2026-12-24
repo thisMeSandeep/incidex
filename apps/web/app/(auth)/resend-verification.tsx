@@ -2,6 +2,7 @@
 
 import { firstFieldErrors, resendVerificationSchema } from "@incidex/shared";
 import { type SubmitEvent, useEffect, useState } from "react";
+import { Button } from "@/components/ui/button";
 import { authClient } from "@/lib/auth-client";
 import { verifyEmailCallbackURL } from "@/lib/auth-urls";
 import { Field, FormError } from "./form-ui";
@@ -88,15 +89,16 @@ export function ResendVerification({
           error={fieldError}
         />
       )}
-      <button
+      <Button
         type="submit"
         disabled={pending || cooldown > 0}
-        className="w-fit rounded-md border border-zinc-300 px-4 py-2 text-sm font-medium hover:bg-zinc-100 disabled:opacity-50 dark:border-zinc-700 dark:hover:bg-zinc-900"
+        variant="outline"
+        size="sm"
       >
         {label}
-      </button>
+      </Button>
       {sentTo && (
-        <p role="status" className="text-sm text-green-700 dark:text-green-400">
+        <p role="status" className="text-sm text-success-foreground">
           If {sentTo} has an account waiting for confirmation, a new link is on
           its way.
         </p>

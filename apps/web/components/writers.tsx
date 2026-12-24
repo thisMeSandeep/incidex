@@ -9,9 +9,9 @@ export function Writers({
     updatedByType: "human" | "agent" | null;
   };
 }) {
-  const agent = <span className="text-zinc-400"> (agent)</span>;
+  const agent = <span className="text-muted-foreground"> (agent)</span>;
   return (
-    <span className="text-zinc-500">
+    <span className="text-muted-foreground">
       by {row.createdByName}
       {row.createdByType === "agent" && agent}
       {row.updatedByName && (

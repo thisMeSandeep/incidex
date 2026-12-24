@@ -2,11 +2,9 @@
 
 import { useActionState, useEffect, useRef } from "react";
 import { updateIncidentAction } from "@/actions/incidents";
-import {
-  buttonClasses,
-  FormMessage,
-  inputClass,
-} from "@/components/action-form";
+import { FormMessage } from "@/components/action-form";
+import { Button } from "@/components/ui/button";
+import { fieldClass } from "@/components/ui/input";
 
 type Ids = { slug: string; incidentId: string };
 
@@ -47,7 +45,7 @@ export function FieldSelect({
           defaultValue={value}
           disabled={pending}
           onChange={() => form.current?.requestSubmit()}
-          className={inputClass}
+          className={fieldClass}
         >
           {options.map((o) => (
             <option key={o.value} value={o.value}>
@@ -57,7 +55,7 @@ export function FieldSelect({
         </select>
       </label>
       {state.error && (
-        <span className="text-xs text-red-600">
+        <span className="text-xs text-destructive-foreground">
           {state.fieldErrors?.[name] ?? state.error}
         </span>
       )}
@@ -90,10 +88,10 @@ export function DetailsForm({
           name="title"
           defaultValue={state.values?.title ?? title}
           aria-invalid={Boolean(errors.title)}
-          className={inputClass}
+          className={fieldClass}
         />
         {errors.title && (
-          <span className="text-xs font-normal text-red-600">
+          <span className="text-xs font-normal text-destructive-foreground">
             {errors.title}
           </span>
         )}
@@ -105,22 +103,18 @@ export function DetailsForm({
           rows={6}
           defaultValue={state.values?.description ?? description}
           aria-invalid={Boolean(errors.description)}
-          className={inputClass}
+          className={fieldClass}
         />
         {errors.description && (
-          <span className="text-xs font-normal text-red-600">
+          <span className="text-xs font-normal text-destructive-foreground">
             {errors.description}
           </span>
         )}
       </label>
       <div className="flex items-center gap-3">
-        <button
-          type="submit"
-          disabled={pending}
-          className={buttonClasses.primary}
-        >
+        <Button type="submit" disabled={pending}>
           {pending ? "Saving…" : "Save"}
-        </button>
+        </Button>
         <FormMessage
           state={{
             ...state,

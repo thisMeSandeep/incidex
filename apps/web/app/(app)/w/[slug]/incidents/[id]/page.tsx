@@ -40,7 +40,9 @@ export default function IncidentPage({
   params,
 }: PageProps<"/w/[slug]/incidents/[id]">) {
   return (
-    <Suspense fallback={<p className="text-sm text-zinc-500">Loading…</p>}>
+    <Suspense
+      fallback={<p className="text-sm text-muted-foreground">Loading…</p>}
+    >
       <Incident params={params} />
     </Suspense>
   );
@@ -101,7 +103,7 @@ async function Incident({
         <main className="flex flex-col gap-6">
           <Link
             href={`/w/${slug}/incidents`}
-            className="text-sm text-zinc-500 underline"
+            className="text-sm text-muted-foreground underline"
           >
             ← Incidents
           </Link>
@@ -112,36 +114,36 @@ async function Incident({
             </h1>
             <PresenceList myUserId={user.id} />
             <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm">
-              <dt className="text-zinc-500">Started</dt>
+              <dt className="text-muted-foreground">Started</dt>
               <dd>
                 <LocalTime value={incident.startedAt} />
               </dd>
               {incident.resolvedAt && (
                 <>
-                  <dt className="text-zinc-500">Resolved</dt>
+                  <dt className="text-muted-foreground">Resolved</dt>
                   <dd>
                     <LocalTime value={incident.resolvedAt} />
                   </dd>
                 </>
               )}
-              <dt className="text-zinc-500">Opened by</dt>
+              <dt className="text-muted-foreground">Opened by</dt>
               <dd>
                 {incident.createdByName}
                 {incident.createdByType === "agent" && (
-                  <span className="text-zinc-500"> (agent)</span>
+                  <span className="text-muted-foreground"> (agent)</span>
                 )}
               </dd>
               {!canWrite && (
                 <>
-                  <dt className="text-zinc-500">Severity</dt>
+                  <dt className="text-muted-foreground">Severity</dt>
                   <dd>{incident.severity}</dd>
-                  <dt className="text-zinc-500">Status</dt>
+                  <dt className="text-muted-foreground">Status</dt>
                   <dd>{incident.status}</dd>
                 </>
               )}
               {!canCommand && (
                 <>
-                  <dt className="text-zinc-500">Commander</dt>
+                  <dt className="text-muted-foreground">Commander</dt>
                   <dd>{incident.commanderName ?? "Nobody yet"}</dd>
                 </>
               )}
@@ -204,7 +206,9 @@ async function Incident({
             />
           ) : (
             <section className="flex flex-col gap-1">
-              <h2 className="text-sm font-medium text-zinc-500">Description</h2>
+              <h2 className="text-sm font-medium text-muted-foreground">
+                Description
+              </h2>
               <p className="whitespace-pre-wrap break-words">
                 {incident.description || "No description."}
               </p>
@@ -214,7 +218,7 @@ async function Incident({
           <section className="flex flex-col gap-1">
             <h2 className="font-medium">Postmortem</h2>
             {postmortem === "unavailable" ? (
-              <p className="text-sm text-zinc-500">
+              <p className="text-sm text-muted-foreground">
                 Available once the incident is resolved.
               </p>
             ) : (
@@ -226,7 +230,7 @@ async function Incident({
                   Open the postmortem
                 </Link>
                 {postmortem === "locked" && (
-                  <span className="text-zinc-500">
+                  <span className="text-muted-foreground">
                     {" "}
                     (read only until the incident is resolved again)
                   </span>
@@ -268,9 +272,9 @@ async function Incident({
           <section className="flex flex-col gap-3">
             <h2 className="font-medium">Findings</h2>
             {findings.length === 0 ? (
-              <p className="text-sm text-zinc-500">No findings yet.</p>
+              <p className="text-sm text-muted-foreground">No findings yet.</p>
             ) : (
-              <ul className="divide-y divide-zinc-200 rounded-md border border-zinc-200 dark:divide-zinc-800 dark:border-zinc-800">
+              <ul className="divide-y divide-border rounded-lg border bg-card">
                 {findings.map((finding) => (
                   <li
                     key={finding.id}
@@ -282,7 +286,7 @@ async function Incident({
                           ? "Root cause"
                           : "Hypothesis"}
                       </span>
-                      <span className="text-zinc-500">
+                      <span className="text-muted-foreground">
                         {finding.confidence} confidence
                       </span>
                       <Writers row={finding} />
@@ -292,7 +296,10 @@ async function Incident({
                           hidden={{ slug, findingId: finding.id }}
                           label="Delete"
                           variant="danger"
-                          confirm="Delete this finding? This cannot be undone."
+                          confirm={{
+                            title: "Delete this finding?",
+                            description: "This cannot be undone.",
+                          }}
                           className="ml-auto flex flex-col gap-2"
                         />
                       )}
@@ -301,13 +308,13 @@ async function Incident({
                       {finding.statement}
                     </p>
                     {finding.evidence && (
-                      <pre className="max-h-48 overflow-auto rounded bg-zinc-50 p-2 text-xs whitespace-pre-wrap break-words dark:bg-zinc-900">
+                      <pre className="max-h-48 overflow-auto rounded bg-secondary p-2 text-xs whitespace-pre-wrap break-words">
                         {finding.evidence}
                       </pre>
                     )}
                     {canEditFindings && (
                       <details>
-                        <summary className="cursor-pointer text-zinc-500">
+                        <summary className="cursor-pointer text-muted-foreground">
                           Edit
                         </summary>
                         <EditFindingForm
@@ -340,18 +347,20 @@ async function Incident({
           <section className="flex flex-col gap-3">
             <h2 className="font-medium">Action items</h2>
             {items.length === 0 ? (
-              <p className="text-sm text-zinc-500">No action items yet.</p>
+              <p className="text-sm text-muted-foreground">
+                No action items yet.
+              </p>
             ) : (
-              <ul className="divide-y divide-zinc-200 rounded-md border border-zinc-200 dark:divide-zinc-800 dark:border-zinc-800">
+              <ul className="divide-y divide-border rounded-lg border bg-card">
                 {items.map((item) => (
                   <li key={item.id} className="flex flex-col gap-1 p-3 text-sm">
                     <div className="flex flex-wrap items-center gap-3">
                       <span
-                        className={`min-w-48 flex-1 break-words ${item.doneAt ? "text-zinc-400 line-through" : ""}`}
+                        className={`min-w-48 flex-1 break-words ${item.doneAt ? "text-muted-foreground line-through" : ""}`}
                       >
                         {item.title}
                       </span>
-                      <span className="text-zinc-500">
+                      <span className="text-muted-foreground">
                         {item.ownerName ?? "No owner"}
                         {item.dueDate && ` · due ${item.dueDate}`}
                       </span>
@@ -373,14 +382,17 @@ async function Incident({
                             hidden={{ slug, actionItemId: item.id }}
                             label="Delete"
                             variant="danger"
-                            confirm={`Delete "${item.title}"?`}
+                            confirm={{
+                              title: `Delete "${item.title}"?`,
+                              description: "This cannot be undone.",
+                            }}
                           />
                         </>
                       )}
                     </div>
                     {canEditItems && (
                       <details>
-                        <summary className="cursor-pointer text-zinc-500">
+                        <summary className="cursor-pointer text-muted-foreground">
                           Edit
                         </summary>
                         {/* Remounts when the item changes, so the form shows the saved values. */}

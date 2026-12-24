@@ -4,7 +4,9 @@ import { requireWorkspace } from "@/lib/session";
 
 export default function WorkspacePage({ params }: PageProps<"/w/[slug]">) {
   return (
-    <Suspense fallback={<p className="text-sm text-zinc-500">Loading…</p>}>
+    <Suspense
+      fallback={<p className="text-sm text-muted-foreground">Loading…</p>}
+    >
       <Overview params={params} />
     </Suspense>
   );
@@ -17,11 +19,9 @@ async function Overview({ params }: { params: Promise<{ slug: string }> }) {
     <main className="flex flex-col gap-3">
       <h1 className="text-2xl font-semibold">{workspace.name}</h1>
       {workspace.description && (
-        <p className="text-zinc-600 dark:text-zinc-400">
-          {workspace.description}
-        </p>
+        <p className="text-muted-foreground">{workspace.description}</p>
       )}
-      <p className="text-sm text-zinc-500">
+      <p className="text-sm text-muted-foreground">
         Your role: {actor.role}.{" "}
         <Link href={`/w/${slug}/incidents`} className="underline">
           Go to incidents

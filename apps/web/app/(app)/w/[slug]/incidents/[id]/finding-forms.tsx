@@ -3,12 +3,11 @@
 import { FINDING_CONFIDENCES, FINDING_KINDS } from "@incidex/shared";
 import { useActionState } from "react";
 import { addFindingAction, updateFindingAction } from "@/actions/findings";
-import {
-  buttonClasses,
-  FormMessage,
-  inputClass,
-} from "@/components/action-form";
+import { FormMessage } from "@/components/action-form";
+import { Button } from "@/components/ui/button";
+import { fieldClass } from "@/components/ui/input";
 import type { ActionState } from "@/lib/action-state";
+import { savedToast } from "@/lib/saved-toast";
 
 type Defaults = {
   kind: string;
@@ -43,7 +42,7 @@ function Fields({
             aria-label="Kind"
             defaultValue={value("kind")}
             aria-invalid={Boolean(errors.kind)}
-            className={inputClass}
+            className={fieldClass}
           >
             {FINDING_KINDS.map((k) => (
               <option key={k} value={k}>
@@ -59,7 +58,7 @@ function Fields({
             aria-label="Confidence"
             defaultValue={value("confidence")}
             aria-invalid={Boolean(errors.confidence)}
-            className={inputClass}
+            className={fieldClass}
           >
             {FINDING_CONFIDENCES.map((c) => (
               <option key={c} value={c}>
@@ -77,7 +76,7 @@ function Fields({
         aria-label="Finding"
         defaultValue={value("statement")}
         aria-invalid={Boolean(errors.statement)}
-        className={inputClass}
+        className={fieldClass}
       />
       <FieldError message={errors.statement} />
       <textarea
@@ -87,7 +86,7 @@ function Fields({
         aria-label="Evidence"
         defaultValue={value("evidence")}
         aria-invalid={Boolean(errors.evidence)}
-        className={`${inputClass} font-mono`}
+        className={`${fieldClass} font-mono`}
       />
       <FieldError message={errors.evidence} />
     </div>
@@ -116,13 +115,9 @@ export function AddFindingForm({
         }}
       />
       <div className="flex items-center gap-3">
-        <button
-          type="submit"
-          disabled={pending}
-          className={buttonClasses.primary}
-        >
+        <Button type="submit" disabled={pending}>
           {pending ? "Adding…" : "Add finding"}
-        </button>
+        </Button>
         <FormMessage
           state={{
             ...state,
@@ -142,7 +137,10 @@ export function EditFindingForm({
   slug: string;
   finding: { id: string } & Defaults;
 }) {
-  const [state, action, pending] = useActionState(updateFindingAction, {});
+  const [state, action, pending] = useActionState(
+    savedToast(updateFindingAction),
+    {},
+  );
   const loaded: Defaults = {
     kind: finding.kind,
     statement: finding.statement,
@@ -163,13 +161,9 @@ export function EditFindingForm({
       ))}
       <Fields state={state} defaults={loaded} />
       <div className="flex items-center gap-3">
-        <button
-          type="submit"
-          disabled={pending}
-          className={buttonClasses.secondary}
-        >
+        <Button type="submit" disabled={pending} variant="outline" size="sm">
           {pending ? "Saving…" : "Save"}
-        </button>
+        </Button>
         <FormMessage
           state={{
             ...state,
@@ -183,5 +177,5 @@ export function EditFindingForm({
 
 function FieldError({ message }: { message?: string }) {
   if (!message) return null;
-  return <span className="text-xs text-red-600">{message}</span>;
+  return <span className="text-xs text-destructive-foreground">{message}</span>;
 }

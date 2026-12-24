@@ -11,8 +11,9 @@ import { SOLUTION_SEARCH_LIMIT_MAX } from "@incidex/shared";
 import Form from "next/form";
 import Link from "next/link";
 import { Suspense } from "react";
-import { buttonClasses, inputClass } from "@/components/action-form";
 import { LocalTime } from "@/components/local-time";
+import { Button, buttonVariants } from "@/components/ui/button";
+import { fieldClass } from "@/components/ui/input";
 import { requireWorkspace } from "@/lib/session";
 
 export default function SolutionsPage({
@@ -20,7 +21,9 @@ export default function SolutionsPage({
   searchParams,
 }: PageProps<"/w/[slug]/solutions">) {
   return (
-    <Suspense fallback={<p className="text-sm text-zinc-500">Loading…</p>}>
+    <Suspense
+      fallback={<p className="text-sm text-muted-foreground">Loading…</p>}
+    >
       <Solutions params={params} searchParams={searchParams} />
     </Suspense>
   );
@@ -69,7 +72,7 @@ async function Solutions({
       <div className="flex items-center justify-between">
         <h1 className="text-2xl font-semibold">Solutions</h1>
         {can(actor, "solutions.write") && (
-          <Link href={`${base}/new`} className={buttonClasses.primary}>
+          <Link href={`${base}/new`} className={buttonVariants()}>
             Record a solution
           </Link>
         )}
@@ -83,11 +86,11 @@ async function Solutions({
           placeholder='The error or the problem, like ECONNREFUSED or "database ran out of connections"'
           defaultValue={q}
           aria-label="Search solutions"
-          className={`${inputClass} min-w-64 flex-1`}
+          className={`${fieldClass} min-w-64 flex-1`}
         />
-        <button type="submit" className={buttonClasses.secondary}>
+        <Button type="submit" variant="outline">
           Search
-        </button>
+        </Button>
         {q && (
           <Link href={base} className="text-sm underline">
             Clear
@@ -96,7 +99,7 @@ async function Solutions({
       </Form>
 
       {q && byMeaning && byMeaning !== "used" && (
-        <p className="text-sm text-amber-700 dark:text-amber-400">
+        <p className="text-sm text-warning-foreground">
           {byMeaning === "off"
             ? "Search by meaning is not set up (no OpenRouter key): matching words only, and every word must appear."
             : "Search by meaning is unavailable right now: matching words only, and every word must appear."}
@@ -104,14 +107,14 @@ async function Solutions({
       )}
 
       {error ? (
-        <p role="alert" className="text-sm text-red-600">
+        <p role="alert" className="text-sm text-destructive-foreground">
           {error}{" "}
           <Link href={base} className="underline">
             All solutions
           </Link>
         </p>
       ) : items.length === 0 ? (
-        <p className="text-sm text-zinc-500">
+        <p className="text-sm text-muted-foreground">
           {q
             ? "No solution matches these words or their meaning. Try other words."
             : cursor
@@ -121,24 +124,24 @@ async function Solutions({
       ) : (
         <>
           {q && (
-            <p className="text-sm text-zinc-500">
+            <p className="text-sm text-muted-foreground">
               {items.length === SOLUTION_SEARCH_LIMIT_MAX
                 ? `The best ${items.length} matches. Add a word to narrow them down.`
                 : `${items.length} ${items.length === 1 ? "match" : "matches"}, best first.`}
             </p>
           )}
-          <ul className="divide-y divide-zinc-200 rounded-md border border-zinc-200 dark:divide-zinc-800 dark:border-zinc-800">
+          <ul className="divide-y divide-border rounded-lg border bg-card">
             {items.map((solution) => (
               <li key={solution.id}>
                 <Link
                   href={`${base}/${solution.id}`}
-                  className="flex flex-col gap-1 p-3 hover:bg-zinc-50 dark:hover:bg-zinc-900"
+                  className="flex flex-col gap-1 p-3 hover:bg-background"
                 >
                   <span className="font-medium break-words">
                     {solution.title}
                   </span>
                   {solution.match && (
-                    <span className="text-xs text-zinc-500">
+                    <span className="text-xs text-muted-foreground">
                       {solution.match.by === "keywords"
                         ? "Matches your words"
                         : `${solution.match.by === "both" ? "Matches your words and meaning" : "Similar in meaning"} (${Math.round((solution.match.similarity ?? 0) * 100)}%)`}
@@ -147,11 +150,11 @@ async function Solutions({
                   {q && (
                     // What was done, so a result can be judged without opening it.
                     <span className="line-clamp-2 text-sm break-words">
-                      <span className="text-zinc-500">Fix: </span>
+                      <span className="text-muted-foreground">Fix: </span>
                       {solution.fix}
                     </span>
                   )}
-                  <span className="text-sm text-zinc-500">
+                  <span className="text-sm text-muted-foreground">
                     by {solution.createdByName}
                     {solution.createdByType === "agent" && " (agent)"} ·{" "}
                     <LocalTime value={solution.createdAt} />

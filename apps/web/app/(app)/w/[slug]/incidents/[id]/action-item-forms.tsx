@@ -5,12 +5,11 @@ import {
   createActionItemAction,
   updateActionItemAction,
 } from "@/actions/action-items";
-import {
-  buttonClasses,
-  FormMessage,
-  inputClass,
-} from "@/components/action-form";
+import { FormMessage } from "@/components/action-form";
+import { Button } from "@/components/ui/button";
+import { fieldClass } from "@/components/ui/input";
 import type { ActionState } from "@/lib/action-state";
+import { savedToast } from "@/lib/saved-toast";
 
 type Owner = { userId: string; name: string };
 
@@ -37,7 +36,7 @@ function Fields({
           aria-label="Title"
           defaultValue={value("title")}
           aria-invalid={Boolean(errors.title)}
-          className={inputClass}
+          className={fieldClass}
         />
         <FieldError message={errors.title} />
       </div>
@@ -46,7 +45,7 @@ function Fields({
           name="ownerId"
           aria-label="Owner"
           defaultValue={value("ownerId")}
-          className={inputClass}
+          className={fieldClass}
         >
           <option value="">No owner</option>
           {owners.map((o) => (
@@ -65,7 +64,7 @@ function Fields({
           aria-label="Due date"
           defaultValue={value("dueDate")}
           aria-invalid={Boolean(errors.dueDate)}
-          className={inputClass}
+          className={fieldClass}
         />
         <FieldError message={errors.dueDate} />
       </div>
@@ -93,13 +92,9 @@ export function AddActionItemForm({
         defaults={{ title: "", ownerId: "", dueDate: "" }}
       />
       <div className="flex items-center gap-3">
-        <button
-          type="submit"
-          disabled={pending}
-          className={buttonClasses.primary}
-        >
+        <Button type="submit" disabled={pending}>
           {pending ? "Adding…" : "Add action item"}
-        </button>
+        </Button>
         <FormMessage
           state={{
             ...state,
@@ -126,7 +121,10 @@ export function EditActionItemForm({
   };
   owners: Owner[];
 }) {
-  const [state, action, pending] = useActionState(updateActionItemAction, {});
+  const [state, action, pending] = useActionState(
+    savedToast(updateActionItemAction),
+    {},
+  );
   const loaded = {
     title: item.title,
     ownerId: item.ownerId ?? "",
@@ -146,13 +144,9 @@ export function EditActionItemForm({
       ))}
       <Fields state={state} owners={owners} defaults={loaded} />
       <div className="flex items-center gap-3">
-        <button
-          type="submit"
-          disabled={pending}
-          className={buttonClasses.secondary}
-        >
+        <Button type="submit" disabled={pending} variant="outline" size="sm">
           {pending ? "Saving…" : "Save"}
-        </button>
+        </Button>
         <FormMessage
           state={{
             ...state,
@@ -166,5 +160,5 @@ export function EditActionItemForm({
 
 function FieldError({ message }: { message?: string }) {
   if (!message) return null;
-  return <span className="text-xs text-red-600">{message}</span>;
+  return <span className="text-xs text-destructive-foreground">{message}</span>;
 }

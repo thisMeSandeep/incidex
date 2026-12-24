@@ -78,10 +78,12 @@ export function PresenceList({ myUserId }: { myUserId: string }) {
   return (
     <section aria-label="Who is here" className="text-sm">
       {!known ? (
-        <p className="text-zinc-500">Who is here: unknown while offline.</p>
+        <p className="text-muted-foreground">
+          Who is here: unknown while offline.
+        </p>
       ) : (
         <p className="flex flex-wrap items-center gap-x-3 gap-y-1">
-          <span className="text-zinc-500">
+          <span className="text-muted-foreground">
             {alone ? "Only you are here." : "Here now:"}
           </span>
           {!alone &&
@@ -95,10 +97,10 @@ export function PresenceList({ myUserId }: { myUserId: string }) {
                   {/* A square, not a dot: agents have no cursor or colour of their own. */}
                   <span
                     aria-hidden="true"
-                    className="inline-block size-2.5 rounded-sm bg-zinc-400"
+                    className="inline-block size-2.5 rounded-sm bg-agent"
                   />
                   {person.name}
-                  <span className="text-zinc-400">(agent)</span>
+                  <span className="text-muted-foreground">(agent)</span>
                 </span>
               ) : (
                 <span
@@ -118,7 +120,7 @@ export function PresenceList({ myUserId }: { myUserId: string }) {
               ),
             )}
           {!alone && more > 0 && (
-            <span className="text-zinc-500">and {more} more</span>
+            <span className="text-muted-foreground">and {more} more</span>
           )}
         </p>
       )}

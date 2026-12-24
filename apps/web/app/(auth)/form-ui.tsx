@@ -1,7 +1,9 @@
 "use client";
 
 // Small building blocks shared by the sign-in and sign-up forms.
-import { useState } from "react";
+import { useId, useState } from "react";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { authClient } from "@/lib/auth-client";
 
 export function Field({
@@ -19,21 +21,27 @@ export function Field({
   defaultValue?: string;
   error?: string;
 }) {
-  const errorId = `${name}-error`;
+  // Not the name: Next.js keeps the page you came from in the document, hidden, and sign-in
+  // and sign-up share field names.
+  const id = useId();
+  const errorId = `${id}-error`;
   return (
-    <label className="flex flex-col gap-1 text-sm font-medium">
+    <label htmlFor={id} className="flex flex-col gap-1 text-sm font-medium">
       {label}
-      <input
+      <Input
+        id={id}
         name={name}
         type={type}
         autoComplete={autoComplete}
         defaultValue={defaultValue}
         aria-invalid={Boolean(error)}
         aria-describedby={error ? errorId : undefined}
-        className="rounded-md border border-zinc-300 bg-transparent px-3 py-2 font-normal aria-invalid:border-red-500 dark:border-zinc-700"
       />
       {error && (
-        <span id={errorId} className="text-xs font-normal text-red-600">
+        <span
+          id={errorId}
+          className="text-xs font-normal text-destructive-foreground"
+        >
           {error}
         </span>
       )}
@@ -49,20 +57,16 @@ export function SubmitButton({
   children: string;
 }) {
   return (
-    <button
-      type="submit"
-      disabled={pending}
-      className="rounded-md bg-zinc-900 px-4 py-2 text-sm font-medium text-white hover:bg-zinc-700 disabled:opacity-50 dark:bg-zinc-100 dark:text-zinc-900 dark:hover:bg-zinc-300"
-    >
+    <Button type="submit" disabled={pending} className="w-full">
       {children}
-    </button>
+    </Button>
   );
 }
 
 export function FormError({ message }: { message?: string }) {
   if (!message) return null;
   return (
-    <p role="alert" className="text-sm text-red-600">
+    <p role="alert" className="text-sm text-destructive-foreground">
       {message}
     </p>
   );
@@ -93,14 +97,15 @@ export function GithubButton({ next }: { next: string }) {
 
   return (
     <div className="flex flex-col gap-2">
-      <button
+      <Button
         type="button"
         onClick={signInWithGithub}
         disabled={pending}
-        className="rounded-md border border-zinc-300 px-4 py-2 text-sm font-medium hover:bg-zinc-100 disabled:opacity-50 dark:border-zinc-700 dark:hover:bg-zinc-900"
+        variant="outline"
+        className="w-full"
       >
         Continue with GitHub
-      </button>
+      </Button>
       <FormError message={error} />
     </div>
   );

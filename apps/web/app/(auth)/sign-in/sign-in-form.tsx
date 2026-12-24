@@ -85,7 +85,7 @@ export function SignInForm() {
       {unverifiedEmail && (
         <div
           role="alert"
-          className="flex flex-col gap-2 rounded-md border border-amber-300 p-3 text-sm dark:border-amber-800"
+          className="flex flex-col gap-2 rounded-md border border-warning/40 bg-warning-tint p-3 text-sm"
         >
           <p>
             Confirm your email first. We just sent a new link to{" "}
@@ -95,7 +95,7 @@ export function SignInForm() {
         </div>
       )}
       <GithubButton next={next} />
-      <p className="text-sm text-zinc-600 dark:text-zinc-400">
+      <p className="text-sm text-muted-foreground">
         New to Incidex?{" "}
         <Link
           href={`/sign-up?next=${encodeURIComponent(next)}`}

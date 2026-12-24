@@ -10,7 +10,9 @@ export default function NewSolutionPage({
   searchParams,
 }: PageProps<"/w/[slug]/solutions/new">) {
   return (
-    <Suspense fallback={<p className="text-sm text-zinc-500">Loading…</p>}>
+    <Suspense
+      fallback={<p className="text-sm text-muted-foreground">Loading…</p>}
+    >
       <NewSolution params={params} searchParams={searchParams} />
     </Suspense>
   );
@@ -32,7 +34,7 @@ async function NewSolution({
     return (
       <main className="flex flex-col gap-4">
         <h1 className="text-2xl font-semibold">Record a solution</h1>
-        <p className="text-sm text-zinc-600 dark:text-zinc-400">
+        <p className="text-sm text-muted-foreground">
           Your role ({actor.role}) can read solutions but not record them.{" "}
           <Link href={`/w/${slug}/solutions`} className="underline">
             Back to solutions
@@ -52,7 +54,7 @@ async function NewSolution({
     <main className="flex flex-col gap-4">
       <h1 className="text-2xl font-semibold">Record a solution</h1>
       {missing && (
-        <p role="alert" className="text-sm text-amber-700">
+        <p role="alert" className="text-sm text-warning-foreground">
           The incident in this link cannot be found (it may have been deleted).
           Choose another below, or record the solution without one.
         </p>

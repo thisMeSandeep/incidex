@@ -8,7 +8,9 @@ export default function NewIncidentPage({
   params,
 }: PageProps<"/w/[slug]/incidents/new">) {
   return (
-    <Suspense fallback={<p className="text-sm text-zinc-500">Loading…</p>}>
+    <Suspense
+      fallback={<p className="text-sm text-muted-foreground">Loading…</p>}
+    >
       <NewIncident params={params} />
     </Suspense>
   );
@@ -24,7 +26,7 @@ async function NewIncident({ params }: { params: Promise<{ slug: string }> }) {
         <CreateIncidentForm slug={slug} />
       ) : (
         // core refuses the action too; this only saves a viewer from filling in the form.
-        <p className="text-sm text-zinc-600 dark:text-zinc-400">
+        <p className="text-sm text-muted-foreground">
           Your role ({actor.role}) can read incidents but not open them.{" "}
           <Link href={`/w/${slug}/incidents`} className="underline">
             Back to incidents

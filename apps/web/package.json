@@ -7,9 +7,11 @@
     "build": "next build",
     "start": "next start",
     "typecheck": "next typegen && tsc --noEmit",
-    "test": "vitest run"
+    "test": "vitest run",
+    "test:e2e": "cp -R public .next/standalone/apps/web/ && cp -R .next/static .next/standalone/apps/web/.next/ && playwright test"
   },
   "dependencies": {
+    "@base-ui/react": "1.10.0",
     "@hocuspocus/provider": "4.9.0",
     "@incidex/core": "workspace:*",
     "@incidex/shared": "workspace:*",
@@ -22,13 +24,19 @@
     "@tiptap/starter-kit": "3.35.1",
     "@tiptap/y-tiptap": "3.3.1",
     "better-auth": "1.7.25",
+    "class-variance-authority": "0.7.1",
+    "cn": "0.5.2",
+    "lucide-react": "1.94.0",
     "next": "16.4.6",
+    "next-themes": "0.4.6",
     "react": "19.3.1",
     "react-dom": "19.3.1",
+    "sonner": "2.0.8",
     "y-protocols": "1.0.7",
     "yjs": "13.6.33"
   },
   "devDependencies": {
+    "@playwright/test": "1.66.1",
     "@tailwindcss/turbopack": "4.3.5",
     "@types/node": "26.6.6",
     "@types/react": "19.3.0",

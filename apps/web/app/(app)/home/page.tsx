@@ -11,7 +11,9 @@ import { CreateWorkspaceForm } from "./create-workspace-form";
 export default function HomePage() {
   return (
     <main className="mx-auto flex w-full max-w-xl flex-col gap-8 px-4 py-12">
-      <Suspense fallback={<p className="text-sm text-zinc-500">Loading…</p>}>
+      <Suspense
+        fallback={<p className="text-sm text-muted-foreground">Loading…</p>}
+      >
         <Onboarding />
       </Suspense>
     </main>
@@ -36,7 +38,7 @@ async function Onboarding() {
             {invitations.map((invite) => (
               <li
                 key={invite.id}
-                className="flex flex-col gap-2 rounded-md border border-zinc-200 p-4 dark:border-zinc-800"
+                className="flex flex-col gap-2 rounded-lg border bg-card p-4"
               >
                 <p className="text-sm">
                   {invite.invitedBy} invited you to{" "}
@@ -60,7 +62,7 @@ async function Onboarding() {
             ? "Or create your own workspace"
             : "Create your workspace"}
         </h2>
-        <p className="text-sm text-zinc-600 dark:text-zinc-400">
+        <p className="text-sm text-muted-foreground">
           You will be its admin and can invite your team.
         </p>
         <CreateWorkspaceForm />

@@ -11,7 +11,7 @@ import {
 import type { Editor } from "@tiptap/core";
 import { useMemo, useState } from "react";
 import { decidePostmortemSuggestionAction } from "@/actions/postmortem";
-import { buttonClasses } from "@/components/action-form";
+import { Button } from "@/components/ui/button";
 import { reachable } from "@/lib/reachable";
 import type { TimelineRow } from "../live-timeline";
 import { ADDS_AI_TEXT } from "../postmortem-marks";
@@ -106,9 +106,9 @@ export function Suggestions({
         <article
           key={row.id}
           aria-label={`Suggestion for ${title}`}
-          className="flex flex-col gap-2 rounded-md border border-dashed border-zinc-300 p-3 dark:border-zinc-700"
+          className="flex flex-col gap-2 rounded-md border border-dashed border-input bg-card p-3"
         >
-          <p className="text-xs text-zinc-500">
+          <p className="text-xs text-muted-foreground">
             Suggested by {row.createdByName}
             {row.createdByType === "agent" && " (agent)"}. It is not part of the
             postmortem yet.
@@ -116,28 +116,30 @@ export function Suggestions({
           <Preview text={row.text} times={times} />
           {editable && (
             <div className="flex gap-2">
-              <button
+              <Button
                 type="button"
                 disabled={busy || !editor}
-                className={buttonClasses.secondary}
+                variant="outline"
+                size="sm"
                 onClick={() => run(row, "accepted")}
               >
                 Add to section
-              </button>
-              <button
+              </Button>
+              <Button
                 type="button"
                 disabled={busy}
-                className={buttonClasses.secondary}
+                variant="outline"
+                size="sm"
                 onClick={() => run(row, "dismissed")}
               >
                 Dismiss
-              </button>
+              </Button>
             </div>
           )}
         </article>
       ))}
       {problem && (
-        <div role="alert" className="text-red-600">
+        <div role="alert" className="text-destructive-foreground">
           <p>{problem.message}</p>
           {problem.text && (
             <pre className="whitespace-pre-wrap break-words text-foreground">

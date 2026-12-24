@@ -15,7 +15,8 @@ import {
   markSolutionUsedAction,
   unmarkSolutionUsedAction,
 } from "@/actions/solutions";
-import { buttonClasses, FormMessage } from "@/components/action-form";
+import { FormMessage } from "@/components/action-form";
+import { Button } from "@/components/ui/button";
 import { reachable } from "@/lib/reachable";
 import { useLive } from "./live-connection";
 import { RefetchFailed, refetchProblem } from "./use-live-rows";
@@ -92,15 +93,17 @@ export function SimilarIncidents({
   return (
     <div className="flex flex-col gap-4">
       {problem && (
-        <p role="alert" className="text-sm text-red-600">
+        <p role="alert" className="text-sm text-destructive-foreground">
           {problem}
         </p>
       )}
 
       {used.length > 0 && (
         <div className="flex flex-col gap-2">
-          <h3 className="text-sm font-medium text-zinc-500">Used here</h3>
-          <ul className="divide-y divide-zinc-200 rounded-md border border-zinc-200 dark:divide-zinc-800 dark:border-zinc-800">
+          <h3 className="text-sm font-medium text-muted-foreground">
+            Used here
+          </h3>
+          <ul className="divide-y divide-border rounded-lg border bg-card">
             {used.map((fix) => (
               <li key={fix.id} className="flex flex-col gap-1 p-3">
                 <Link
@@ -109,7 +112,7 @@ export function SimilarIncidents({
                 >
                   {fix.title}
                 </Link>
-                <span className="text-xs text-zinc-500">
+                <span className="text-xs text-muted-foreground">
                   Marked used by {fix.usedByName}
                   {fix.usedByType === "agent" ? " (agent)" : ""} · used on{" "}
                   {fix.usageCount}{" "}
@@ -130,17 +133,17 @@ export function SimilarIncidents({
       )}
 
       {status === "off" ? (
-        <p className="text-sm text-zinc-500">
+        <p className="text-sm text-muted-foreground">
           Similar incidents are off: search by meaning is not set up on this
           server (no OpenRouter key).
         </p>
       ) : status === "pending" ? (
-        <p className="text-sm text-zinc-500" role="status">
+        <p className="text-sm text-muted-foreground" role="status">
           Looking for similar incidents… They appear a few seconds after the
           incident is saved or its description changes.
         </p>
       ) : fixes.length === 0 && incidents.length === 0 ? (
-        <p className="text-sm text-zinc-500">
+        <p className="text-sm text-muted-foreground">
           No similar incidents or fixes found. If you fix this one, record the
           solution so the next one is found.
         </p>
@@ -148,10 +151,10 @@ export function SimilarIncidents({
         <>
           {fixes.length > 0 && (
             <div className="flex flex-col gap-2">
-              <h3 className="text-sm font-medium text-zinc-500">
+              <h3 className="text-sm font-medium text-muted-foreground">
                 Fixes to try
               </h3>
-              <ul className="divide-y divide-zinc-200 rounded-md border border-zinc-200 dark:divide-zinc-800 dark:border-zinc-800">
+              <ul className="divide-y divide-border rounded-lg border bg-card">
                 {fixes.map((fix) => (
                   <li key={fix.id} className="flex flex-col gap-1 p-3">
                     <div className="flex flex-wrap items-baseline gap-2">
@@ -161,7 +164,7 @@ export function SimilarIncidents({
                       >
                         {fix.title}
                       </Link>
-                      <span className="text-xs text-zinc-500">
+                      <span className="text-xs text-muted-foreground">
                         {percent(fix.similarity)} similar
                         {fix.via === "incident" && fix.incidentTitle
                           ? `, fixed "${fix.incidentTitle}"`
@@ -174,12 +177,14 @@ export function SimilarIncidents({
                     </div>
                     {fix.rootCause && (
                       <p className="whitespace-pre-wrap break-words text-sm">
-                        <span className="text-zinc-500">Root cause: </span>
+                        <span className="text-muted-foreground">
+                          Root cause:{" "}
+                        </span>
                         {cut(fix.rootCause)}
                       </p>
                     )}
                     <p className="whitespace-pre-wrap break-words text-sm">
-                      <span className="text-zinc-500">Fix: </span>
+                      <span className="text-muted-foreground">Fix: </span>
                       {cut(fix.fix)}
                     </p>
                     {canMark && (
@@ -198,7 +203,7 @@ export function SimilarIncidents({
 
           {incidents.length > 0 && (
             <div className="flex flex-col gap-2">
-              <h3 className="text-sm font-medium text-zinc-500">
+              <h3 className="text-sm font-medium text-muted-foreground">
                 Similar incidents
               </h3>
               <ul className="flex flex-col gap-1 text-sm">
@@ -210,7 +215,7 @@ export function SimilarIncidents({
                     >
                       {incident.title}
                     </Link>{" "}
-                    <span className="text-xs text-zinc-500">
+                    <span className="text-xs text-muted-foreground">
                       {percent(incident.similarity)} similar ·{" "}
                       {incident.severity} · {incident.status} ·{" "}
                       {incident.solutionCount === 0
@@ -254,13 +259,9 @@ function UseButton({
       {Object.entries(hidden).map(([name, value]) => (
         <input key={name} type="hidden" name={name} value={value} />
       ))}
-      <button
-        type="submit"
-        disabled={pending}
-        className={buttonClasses.secondary}
-      >
+      <Button type="submit" disabled={pending} variant="outline" size="sm">
         {pending ? `${label}…` : label}
-      </button>
+      </Button>
       <FormMessage state={state} />
     </form>
   );

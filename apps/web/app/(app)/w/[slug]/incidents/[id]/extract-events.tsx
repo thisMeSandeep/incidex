@@ -6,7 +6,9 @@
 // only, so leaving with undecided ones asks first.
 import { type TimelineProposal, uuidv7 } from "@incidex/shared";
 import { useEffect, useRef, useState } from "react";
-import { buttonClasses, inputClass } from "@/components/action-form";
+import { useConfirm } from "@/components/confirm";
+import { Button } from "@/components/ui/button";
+import { fieldClass } from "@/components/ui/input";
 import type { ActionState } from "@/lib/action-state";
 import { requestExtraction } from "./extraction";
 import type { NewEvent } from "./outbox";
@@ -34,6 +36,7 @@ export function ExtractEvents({
   const [items, setItems] = useState<Item[]>([]);
   const [nothingFound, setNothingFound] = useState(false);
   const [running, setRunning] = useState<AbortController>();
+  const { dialog, ask } = useConfirm();
   const undecided = items.filter((item) => !item.decision).length;
 
   // The server renders this too, and does not know the browser's zone.
@@ -79,10 +82,14 @@ export function ExtractEvents({
       list.map((item) => (item.id === id ? { ...item, decision } : item)),
     );
 
-  function finish() {
+  async function finish() {
     if (
       undecided > 0 &&
-      !window.confirm(`Discard ${undecided} proposed events not decided yet?`)
+      !(await ask({
+        title: `Discard ${undecided} proposed ${undecided === 1 ? "event" : "events"}?`,
+        description: "You have not accepted or rejected them yet.",
+        action: "Discard",
+      }))
     ) {
       return;
     }
@@ -94,42 +101,39 @@ export function ExtractEvents({
     return (
       <section
         aria-label="Proposed events"
-        className="flex flex-col gap-3 rounded-md border border-zinc-300 p-3 dark:border-zinc-700"
+        className="flex flex-col gap-3 rounded-md border border-input bg-card p-3"
       >
         <div className="flex flex-wrap items-center gap-3">
           <h3 className="text-sm font-medium" role="status">
             {items.length} proposed {items.length === 1 ? "event" : "events"},{" "}
             {undecided} to decide
           </h3>
-          <button
-            type="button"
-            className={buttonClasses.secondary}
-            onClick={finish}
-          >
+          <Button type="button" variant="outline" size="sm" onClick={finish}>
             {undecided > 0 ? "Discard the rest" : "Done"}
-          </button>
+          </Button>
         </div>
-        <p className="text-xs text-zinc-500">
+        <p className="text-xs text-muted-foreground">
           An AI model read these from your text and can be wrong. Compare each
           one with its source. Nothing is added until you accept it.
         </p>
-        <ol className="flex flex-col divide-y divide-zinc-200 dark:divide-zinc-800">
+        <ol className="flex flex-col divide-y divide-border">
           {items.map((item) => (
             <li key={item.id} className="py-3">
               {item.decision ? (
-                <p className="flex flex-wrap items-center gap-3 text-sm text-zinc-500">
+                <p className="flex flex-wrap items-center gap-3 text-sm text-muted-foreground">
                   <span>
                     {item.decision === "accepted" ? "Accepted" : "Rejected"}:{" "}
                     {item.proposal.body}
                   </span>
                   {item.decision === "rejected" && (
-                    <button
+                    <Button
                       type="button"
-                      className={buttonClasses.secondary}
+                      variant="outline"
+                      size="sm"
                       onClick={() => decide(item.id, undefined)}
                     >
                       Undo
-                    </button>
+                    </Button>
                   )}
                 </p>
               ) : (
@@ -146,13 +150,14 @@ export function ExtractEvents({
             </li>
           ))}
         </ol>
+        {dialog}
       </section>
     );
   }
 
   return (
     <details>
-      <summary className="cursor-pointer text-sm text-zinc-500">
+      <summary className="cursor-pointer text-sm text-muted-foreground">
         Read events from pasted logs or chat
       </summary>
       <form
@@ -164,7 +169,7 @@ export function ExtractEvents({
       >
         <p
           id="extract-warning"
-          className="rounded-md border border-amber-300 bg-amber-50 p-2 text-sm text-amber-900 dark:border-amber-900 dark:bg-amber-950 dark:text-amber-200"
+          className="rounded-md border border-warning/40 bg-warning-tint p-2 text-sm text-warning-foreground"
         >
           This text is sent to an outside AI model. Remove passwords, keys and
           customer data first: common secrets and email addresses are masked
@@ -181,14 +186,14 @@ export function ExtractEvents({
           aria-label="Text to read events from"
           aria-describedby="extract-warning"
           aria-invalid={Boolean(error)}
-          className={`${inputClass} font-mono`}
+          className={`${fieldClass} font-mono`}
         />
         <label className="flex flex-wrap items-center gap-2 text-sm">
           Times without a time zone are in
           <select
             value={zone}
             onChange={(event) => setZone(event.target.value as typeof zone)}
-            className={inputClass}
+            className={fieldClass}
           >
             <option value="local">
               my time zone{localZone && ` (${localZone})`}
@@ -197,34 +202,31 @@ export function ExtractEvents({
           </select>
         </label>
         <div className="flex flex-wrap items-center gap-3">
-          <button
-            type="submit"
-            disabled={Boolean(running)}
-            className={buttonClasses.primary}
-          >
+          <Button type="submit" disabled={Boolean(running)}>
             {running ? "Reading…" : "Find events"}
-          </button>
+          </Button>
           {running && (
             <>
-              <button
+              <Button
                 type="button"
-                className={buttonClasses.secondary}
+                variant="outline"
+                size="sm"
                 onClick={() => running.abort()}
               >
                 Cancel
-              </button>
-              <span role="status" className="text-sm text-zinc-500">
+              </Button>
+              <span role="status" className="text-sm text-muted-foreground">
                 This can take a minute. The rest of the page keeps working.
               </span>
             </>
           )}
           {error && (
-            <p role="alert" className="text-sm text-red-600">
+            <p role="alert" className="text-sm text-destructive-foreground">
               {error}
             </p>
           )}
           {nothingFound && (
-            <p role="status" className="text-sm text-zinc-500">
+            <p role="status" className="text-sm text-muted-foreground">
               No events found in this text. Paste a part where something
               happens, or add an event by hand.
             </p>
@@ -272,7 +274,7 @@ function ProposalForm({
       }}
     >
       {!proposal.occurredAt && (
-        <p className="text-sm text-amber-700 dark:text-amber-400">
+        <p className="text-sm text-warning-foreground">
           The text gives no time for this one. Enter it before accepting.
         </p>
       )}
@@ -287,27 +289,26 @@ function ProposalForm({
         }}
       />
       <figure className="flex flex-col gap-1">
-        <figcaption className="text-xs text-zinc-500">
+        <figcaption className="text-xs text-muted-foreground">
           From your text,{" "}
           {firstLine === lastLine
             ? `line ${firstLine}`
             : `lines ${firstLine} to ${lastLine}`}
         </figcaption>
-        <pre className="max-h-48 overflow-auto rounded bg-zinc-50 p-2 text-xs whitespace-pre-wrap break-words dark:bg-zinc-900">
+        <pre className="max-h-48 overflow-auto rounded bg-secondary p-2 text-xs whitespace-pre-wrap break-words">
           {proposal.source}
         </pre>
       </figure>
       <div className="flex items-center gap-3">
-        <button type="submit" className={buttonClasses.primary}>
-          Accept
-        </button>
-        <button
+        <Button type="submit">Accept</Button>
+        <Button
           type="button"
-          className={buttonClasses.danger}
+          variant="destructive"
+          size="sm"
           onClick={onReject}
         >
           Reject
-        </button>
+        </Button>
       </div>
     </form>
   );

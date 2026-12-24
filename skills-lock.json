@@ -7,6 +7,13 @@
       "source": "vercel/turborepo",
       "sourceType": "github"
     },
+    "background-designer": {
+      "commit": "b39c9793ab5450eb116ce6edb631649e9cdc5a5b",
+      "computedHash": "78205567d6bad889b135ebbb54dc1a2a263d994c196182155528ad09ebd34508",
+      "skillPath": "skills/background-designer/SKILL.md",
+      "source": "thisMeSandeep/peacedesigns",
+      "sourceType": "github"
+    },
     "better-auth-best-practices": {
       "commit": "20c9e88a5c007461a703f1c213572b073196113e",
       "computedHash": "2773c3687f2cf96d659049ebf2d8c86058a33541b09360712df0dc6b1404c403",
@@ -42,6 +49,13 @@
       "source": "better-auth/skills",
       "sourceType": "github"
     },
+    "design-discovery": {
+      "commit": "b39c9793ab5450eb116ce6edb631649e9cdc5a5b",
+      "computedHash": "b408eba9e2eaf71c232fa9f54da78f69c3d30b65665d44c1a4290adfb211c7c0",
+      "skillPath": "skills/design-discovery/SKILL.md",
+      "source": "thisMeSandeep/peacedesigns",
+      "sourceType": "github"
+    },
     "email-and-password-best-practices": {
       "commit": "20c9e88a5c007461a703f1c213572b073196113e",
       "computedHash": "407c1244202876daa748818ed41dc55afde1b3f7aec48ae3a1f1c8a7ee40465e",
@@ -56,11 +70,32 @@
       "source": "anthropics/skills",
       "sourceType": "github"
     },
+    "micro-interactions": {
+      "commit": "b39c9793ab5450eb116ce6edb631649e9cdc5a5b",
+      "computedHash": "112b3666e675caed200b75aa386941e21d67310a45ad153064fad3fcdae45746",
+      "skillPath": "skills/micro-interactions/SKILL.md",
+      "source": "thisMeSandeep/peacedesigns",
+      "sourceType": "github"
+    },
     "organization-best-practices": {
       "commit": "20c9e88a5c007461a703f1c213572b073196113e",
       "computedHash": "e5b1238c3b62c789918fe397ed52787742e50944343de33f459629f29b0fe922",
       "skillPath": "better-auth/organization/SKILL.md",
       "source": "better-auth/skills",
+      "sourceType": "github"
+    },
+    "product-visuals": {
+      "commit": "b39c9793ab5450eb116ce6edb631649e9cdc5a5b",
+      "computedHash": "d94b2994250df6f14099beb9c242092e961216b3afd8cc3bbf2e2c39507699d1",
+      "skillPath": "skills/product-visuals/SKILL.md",
+      "source": "thisMeSandeep/peacedesigns",
+      "sourceType": "github"
+    },
+    "quiet-ui": {
+      "commit": "b39c9793ab5450eb116ce6edb631649e9cdc5a5b",
+      "computedHash": "8b145757f09c2204ae0d30050e5e93649bf9a8769007515918035277d171f78b",
+      "skillPath": "skills/quiet-ui/SKILL.md",
+      "source": "thisMeSandeep/peacedesigns",
       "sourceType": "github"
     },
     "turborepo": {

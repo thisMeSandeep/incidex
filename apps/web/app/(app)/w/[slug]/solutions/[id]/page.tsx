@@ -14,7 +14,9 @@ export default function SolutionPage({
   params,
 }: PageProps<"/w/[slug]/solutions/[id]">) {
   return (
-    <Suspense fallback={<p className="text-sm text-zinc-500">Loading…</p>}>
+    <Suspense
+      fallback={<p className="text-sm text-muted-foreground">Loading…</p>}
+    >
       <SolutionView params={params} />
     </Suspense>
   );
@@ -43,7 +45,7 @@ async function SolutionView({
     <main className="flex flex-col gap-6">
       <Link
         href={`/w/${slug}/solutions`}
-        className="text-sm text-zinc-500 underline"
+        className="text-sm text-muted-foreground underline"
       >
         ← Solutions
       </Link>
@@ -52,14 +54,14 @@ async function SolutionView({
         <h1 className="text-2xl font-semibold break-words">{solution.title}</h1>
         <p className="text-sm">
           <Writers row={solution} />
-          <span className="text-zinc-500">
+          <span className="text-muted-foreground">
             {" "}
             · recorded <LocalTime value={solution.createdAt} /> · used{" "}
             {solution.usageCount} {solution.usageCount === 1 ? "time" : "times"}
           </span>
         </p>
         <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm">
-          <dt className="text-zinc-500">Incident</dt>
+          <dt className="text-muted-foreground">Incident</dt>
           <dd>
             {solution.incidentId ? (
               <Link
@@ -72,7 +74,7 @@ async function SolutionView({
               "None"
             )}
           </dd>
-          <dt className="text-zinc-500">Link</dt>
+          <dt className="text-muted-foreground">Link</dt>
           <dd className="break-all">
             {solution.link ? (
               // Only http(s) can be stored (shared schema and a CHECK). nofollow and noreferrer:
@@ -89,7 +91,7 @@ async function SolutionView({
               "None"
             )}
           </dd>
-          <dt className="text-zinc-500">Tags</dt>
+          <dt className="text-muted-foreground">Tags</dt>
           <dd>
             {solution.tags.length > 0 ? solution.tags.join(", ") : "None"}
           </dd>
@@ -132,7 +134,11 @@ async function SolutionView({
             hidden={{ slug, solutionId: solution.id }}
             label="Delete solution"
             variant="danger"
-            confirm="Delete this solution? This cannot be undone."
+            confirm={{
+              title: "Delete this solution?",
+              description: "This cannot be undone.",
+              action: "Delete",
+            }}
             className="flex flex-col items-start gap-2"
           />
         </>
@@ -154,7 +160,7 @@ function TextSection({
     <section className="flex flex-col gap-1">
       <h2 className="font-medium">{title}</h2>
       <p
-        className={`whitespace-pre-wrap break-words ${mono ? "rounded bg-zinc-50 p-2 font-mono text-xs dark:bg-zinc-900" : ""}`}
+        className={`whitespace-pre-wrap break-words ${mono ? "rounded bg-secondary p-2 font-mono text-xs" : ""}`}
       >
         {text}
       </p>

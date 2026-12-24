@@ -8,14 +8,13 @@ import {
 } from "@incidex/shared";
 import { useActionState, useState } from "react";
 import { updateTimelineEventAction } from "@/actions/timeline-events";
-import {
-  buttonClasses,
-  FormMessage,
-  inputClass,
-} from "@/components/action-form";
+import { FormMessage } from "@/components/action-form";
 import { LocalDateTimeInput } from "@/components/local-datetime-input";
+import { Button } from "@/components/ui/button";
+import { fieldClass } from "@/components/ui/input";
 import type { ActionState } from "@/lib/action-state";
 import { reachable } from "@/lib/reachable";
+import { savedToast } from "@/lib/saved-toast";
 import type { NewEvent } from "./outbox";
 
 type Defaults = { occurredAt: string; eventType: string; body: string };
@@ -85,7 +84,7 @@ export function Fields({
             aria-label="Type"
             defaultValue={value("eventType")}
             aria-invalid={Boolean(errors.eventType)}
-            className={inputClass}
+            className={fieldClass}
           >
             {TIMELINE_EVENT_TYPES.map((t) => (
               <option key={t} value={t}>
@@ -103,7 +102,7 @@ export function Fields({
         aria-label="What happened"
         defaultValue={value("body")}
         aria-invalid={Boolean(errors.body)}
-        className={inputClass}
+        className={fieldClass}
       />
       <FieldError message={errors.body} />
     </div>
@@ -145,7 +144,9 @@ export function AddTimelineEventForm({
         form.reset();
       }}
     >
-      <p className="text-xs text-zinc-500">Leave the time empty for now.</p>
+      <p className="text-xs text-muted-foreground">
+        Leave the time empty for now.
+      </p>
       {/* Remounted after a refusal, so the fields show what was typed. */}
       <Fields
         key={JSON.stringify(state.values ?? {})}
@@ -153,9 +154,7 @@ export function AddTimelineEventForm({
         defaults={{ occurredAt: "", eventType: "action", body: "" }}
       />
       <div className="flex items-center gap-3">
-        <button type="submit" className={buttonClasses.primary}>
-          Add event
-        </button>
+        <Button type="submit">Add event</Button>
         <FormMessage
           state={{
             ...state,
@@ -177,7 +176,7 @@ export function EditTimelineEventForm({
   event: { id: string; occurredAt: string; eventType: string; body: string };
 }) {
   const [state, action, pending] = useActionState(
-    reachable(updateTimelineEventAction),
+    reachable(savedToast(updateTimelineEventAction)),
     {},
   );
   const loaded = {
@@ -199,13 +198,9 @@ export function EditTimelineEventForm({
       ))}
       <Fields state={state} defaults={loaded} />
       <div className="flex items-center gap-3">
-        <button
-          type="submit"
-          disabled={pending}
-          className={buttonClasses.secondary}
-        >
+        <Button type="submit" disabled={pending} variant="outline" size="sm">
           {pending ? "Saving…" : "Save"}
-        </button>
+        </Button>
         <FormMessage
           state={{
             ...state,
@@ -219,5 +214,5 @@ export function EditTimelineEventForm({
 
 function FieldError({ message }: { message?: string }) {
   if (!message) return null;
-  return <span className="text-xs text-red-600">{message}</span>;
+  return <span className="text-xs text-destructive-foreground">{message}</span>;
 }

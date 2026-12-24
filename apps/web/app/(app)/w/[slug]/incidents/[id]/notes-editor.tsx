@@ -33,7 +33,7 @@ export function NotesEditor({ user }: { user: EditorUser }) {
           }}
         />
       ) : (
-        <div className="min-h-40 rounded border border-zinc-300 p-3 text-sm text-zinc-500">
+        <div className="min-h-40 rounded border border-input p-3 text-sm text-muted-foreground">
           Loading notes…
         </div>
       )}

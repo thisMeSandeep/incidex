@@ -4,11 +4,9 @@ import { MEMBER_ROLES, type MemberRole } from "@incidex/shared";
 import { useActionState, useEffect, useRef } from "react";
 import { inviteMemberAction } from "@/actions/invitations";
 import { changeMemberRoleAction } from "@/actions/members";
-import {
-  buttonClasses,
-  FormMessage,
-  inputClass,
-} from "@/components/action-form";
+import { FormMessage } from "@/components/action-form";
+import { Button } from "@/components/ui/button";
+import { fieldClass } from "@/components/ui/input";
 
 export function InviteForm({ slug }: { slug: string }) {
   const [state, action, pending] = useActionState(inviteMemberAction, {});
@@ -23,13 +21,13 @@ export function InviteForm({ slug }: { slug: string }) {
           placeholder="name@company.com"
           aria-label="Email"
           aria-invalid={Boolean(errors.email)}
-          className={`${inputClass} min-w-56 flex-1`}
+          className={`${fieldClass} min-w-56 flex-1`}
         />
         <select
           name="role"
           defaultValue="responder"
           aria-label="Role"
-          className={inputClass}
+          className={fieldClass}
         >
           {MEMBER_ROLES.map((role) => (
             <option key={role} value={role}>
@@ -37,16 +35,14 @@ export function InviteForm({ slug }: { slug: string }) {
             </option>
           ))}
         </select>
-        <button
-          type="submit"
-          disabled={pending}
-          className={buttonClasses.primary}
-        >
+        <Button type="submit" disabled={pending}>
           {pending ? "Sending…" : "Send invite"}
-        </button>
+        </Button>
       </div>
       {errors.email && (
-        <span className="text-xs text-red-600">{errors.email}</span>
+        <span className="text-xs text-destructive-foreground">
+          {errors.email}
+        </span>
       )}
       <FormMessage
         state={{ ...state, error: state.fieldErrors ? undefined : state.error }}
@@ -81,7 +77,7 @@ export function RoleSelect({
         disabled={pending}
         aria-label="Role"
         onChange={() => form.current?.requestSubmit()}
-        className={inputClass}
+        className={fieldClass}
       >
         {MEMBER_ROLES.map((r) => (
           <option key={r} value={r}>
@@ -90,7 +86,9 @@ export function RoleSelect({
         ))}
       </select>
       {state.error && (
-        <span className="max-w-56 text-xs text-red-600">{state.error}</span>
+        <span className="max-w-56 text-xs text-destructive-foreground">
+          {state.error}
+        </span>
       )}
     </form>
   );

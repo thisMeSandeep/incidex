@@ -10,7 +10,9 @@ type Token = Awaited<ReturnType<typeof listAgentTokens>>[number];
 
 export default function AgentsPage({ params }: PageProps<"/w/[slug]/agents">) {
   return (
-    <Suspense fallback={<p className="text-sm text-zinc-500">Loading…</p>}>
+    <Suspense
+      fallback={<p className="text-sm text-muted-foreground">Loading…</p>}
+    >
       <Agents params={params} />
     </Suspense>
   );
@@ -24,7 +26,7 @@ async function Agents({ params }: { params: Promise<{ slug: string }> }) {
     return (
       <main className="flex flex-col gap-3">
         <h1 className="text-2xl font-semibold">Agents</h1>
-        <p className="text-sm text-zinc-500">
+        <p className="text-sm text-muted-foreground">
           Only admins of this workspace manage its agents. Ask one of them for a
           token.
         </p>
@@ -40,7 +42,7 @@ async function Agents({ params }: { params: Promise<{ slug: string }> }) {
     <main className="flex flex-col gap-8">
       <section className="flex flex-col gap-3">
         <h1 className="text-2xl font-semibold">Agents</h1>
-        <p className="text-sm text-zinc-600 dark:text-zinc-400">
+        <p className="text-sm text-muted-foreground">
           Agents connect to <Code>{mcpUrl()}</Code> (MCP over HTTP) with the
           header <Code>Authorization: Bearer &lt;token&gt;</Code>. A token works
           only in {workspace.name}. What an agent may do depends on its token,
@@ -56,11 +58,11 @@ async function Agents({ params }: { params: Promise<{ slug: string }> }) {
         return (
           <section
             key={agent.id}
-            className="flex flex-col gap-3 rounded-md border border-zinc-200 p-4 dark:border-zinc-800"
+            className="flex flex-col gap-3 rounded-lg border bg-card p-4"
           >
             <h2 className="font-medium">{agent.name}</h2>
             {active.length === 0 && (
-              <p className="text-sm text-zinc-500">
+              <p className="text-sm text-muted-foreground">
                 No token, so it can't connect.
               </p>
             )}
@@ -83,7 +85,7 @@ async function Agents({ params }: { params: Promise<{ slug: string }> }) {
             </ul>
             <CreateTokenForm slug={slug} agentId={agent.id} />
             {revoked.length > 0 && (
-              <details className="text-sm text-zinc-500">
+              <details className="text-sm text-muted-foreground">
                 <summary>Revoked tokens ({revoked.length})</summary>
                 <ul className="mt-2 flex flex-col gap-1">
                   {revoked.map((token) => (
@@ -110,7 +112,7 @@ function TokenLine({ token }: { token: Token }) {
   return (
     <span className="min-w-48 flex-1">
       {SCOPES[token.scope].label}
-      <span className="block text-zinc-500">
+      <span className="block text-muted-foreground">
         Created <LocalTime value={token.createdAt} />,{" "}
         {token.lastUsedAt ? (
           <>
@@ -131,7 +133,7 @@ function TokenLine({ token }: { token: Token }) {
 
 function Code({ children }: { children: React.ReactNode }) {
   return (
-    <code className="rounded bg-zinc-100 px-1 py-0.5 break-all dark:bg-zinc-900">
+    <code className="rounded bg-secondary px-1 py-0.5 break-all">
       {children}
     </code>
   );

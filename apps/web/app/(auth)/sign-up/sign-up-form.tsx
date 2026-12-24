@@ -57,14 +57,12 @@ export function SignUpForm() {
     return (
       <>
         <h1 className="text-2xl font-semibold">Check your inbox</h1>
-        <p className="text-zinc-600 dark:text-zinc-400">
+        <p className="text-muted-foreground">
           We sent a confirmation link to <strong>{sentTo}</strong>. Open it to
           finish creating your account. It expires in 24 hours.
         </p>
-        <div className="flex flex-col gap-2 text-sm text-zinc-600 dark:text-zinc-400">
-          <p className="font-medium text-zinc-900 dark:text-zinc-100">
-            No email?
-          </p>
+        <div className="flex flex-col gap-2 text-sm text-muted-foreground">
+          <p className="font-medium text-foreground">No email?</p>
           <p>
             It can take a minute or two. Check your spam folder, then send it
             again.
@@ -116,7 +114,7 @@ export function SignUpForm() {
         </SubmitButton>
       </form>
       <GithubButton next={next} />
-      <p className="text-sm text-zinc-600 dark:text-zinc-400">
+      <p className="text-sm text-muted-foreground">
         Already have an account?{" "}
         <Link
           href={`/sign-in?next=${encodeURIComponent(next)}`}

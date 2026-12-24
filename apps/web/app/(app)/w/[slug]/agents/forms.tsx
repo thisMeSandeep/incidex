@@ -11,11 +11,10 @@ import {
   createAgentTokenAction,
   revokeAgentTokenAction,
 } from "@/actions/agents";
-import {
-  buttonClasses,
-  FormMessage,
-  inputClass,
-} from "@/components/action-form";
+import { FormMessage } from "@/components/action-form";
+import { type Question, useConfirm } from "@/components/confirm";
+import { Button } from "@/components/ui/button";
+import { fieldClass } from "@/components/ui/input";
 import { SCOPES } from "@/lib/agent-scopes";
 
 export function CreateAgentForm({ slug }: { slug: string }) {
@@ -33,17 +32,15 @@ export function CreateAgentForm({ slug }: { slug: string }) {
           maxLength={AGENT_NAME_MAX}
           autoComplete="off"
           defaultValue={state.values?.name}
-          className={`${inputClass} min-w-56 flex-1`}
+          className={`${fieldClass} min-w-56 flex-1`}
         />
-        <button
-          type="submit"
-          disabled={pending}
-          className={buttonClasses.primary}
-        >
+        <Button type="submit" disabled={pending}>
           {pending ? "Adding…" : "Add agent"}
-        </button>
+        </Button>
       </div>
-      {error && <span className="text-xs text-red-600">{error}</span>}
+      {error && (
+        <span className="text-xs text-destructive-foreground">{error}</span>
+      )}
       <FormMessage
         state={{ ...state, error: state.fieldErrors ? undefined : state.error }}
       />
@@ -91,21 +88,20 @@ export function CreateTokenForm({
             <input type="radio" name="scope" value={scope} required />
             <span>
               {SCOPES[scope].label}
-              <span className="text-zinc-500"> · {SCOPES[scope].means}</span>
+              <span className="text-muted-foreground">
+                {" "}
+                · {SCOPES[scope].means}
+              </span>
             </span>
           </label>
         ))}
       </fieldset>
       {state.fieldErrors?.scope && (
-        <span className="text-xs text-red-600">Choose one.</span>
+        <span className="text-xs text-destructive-foreground">Choose one.</span>
       )}
-      <button
-        type="submit"
-        disabled={pending}
-        className={buttonClasses.secondary}
-      >
+      <Button type="submit" disabled={pending} variant="outline" size="sm">
         {pending ? "Creating…" : "Create token"}
-      </button>
+      </Button>
       <FormMessage
         state={{ ...state, error: state.fieldErrors ? undefined : state.error }}
       />
@@ -143,7 +139,7 @@ function NewToken({
   return (
     <div
       role="status"
-      className="flex flex-col gap-2 rounded-md border border-amber-300 bg-amber-50 p-3 text-sm dark:border-amber-800 dark:bg-amber-950"
+      className="flex flex-col gap-2 rounded-md border border-warning/40 bg-warning-tint p-3 text-sm"
     >
       <p className="font-medium">
         {SCOPES[scope].label}: {SCOPES[scope].means}
@@ -153,23 +149,19 @@ function NewToken({
         can't be shown again. If you lose it, create another and revoke this
         one.
       </p>
-      <code className="rounded bg-white px-2 py-1 break-all select-all dark:bg-black">
+      <code className="rounded bg-card px-2 py-1 break-all select-all">
         {token}
       </code>
       <div className="flex flex-wrap items-center gap-2">
-        <button type="button" onClick={copy} className={buttonClasses.primary}>
+        <Button type="button" onClick={copy}>
           Copy
-        </button>
-        <button
-          type="button"
-          onClick={onDone}
-          className={buttonClasses.secondary}
-        >
+        </Button>
+        <Button type="button" onClick={onDone} variant="outline" size="sm">
           I have saved it
-        </button>
+        </Button>
         {copied === "yes" && <span>Copied.</span>}
         {copied === "failed" && (
-          <span className="text-red-600">
+          <span className="text-destructive-foreground">
             Couldn't copy. Click the token to select it, then copy it.
           </span>
         )}
@@ -192,27 +184,40 @@ export function RevokeToken({
   lastUsedAt?: string;
 }) {
   const [state, action, pending] = useActionState(revokeAgentTokenAction, {});
+  const { dialog, askBeforeSubmit } = useConfirm();
   // Built on the click, in the browser: only it knows the person's time zone.
-  const question = () => {
+  const question = (): Question => {
     const at = (iso: string) => new Date(iso).toLocaleString();
-    return `Revoke this token of ${agentName}? It was created ${at(createdAt)} and ${
-      lastUsedAt ? `last used ${at(lastUsedAt)}` : "never used"
-    }. Whatever uses it stops working at once. This can't be undone.`;
+    return {
+      title: `Revoke this token of ${agentName}?`,
+      description: `It was created ${at(createdAt)} and ${
+        lastUsedAt ? `last used ${at(lastUsedAt)}` : "never used"
+      }. Whatever uses it stops working at once. This can't be undone.`,
+      action: "Revoke",
+    };
   };
   return (
-    <form
-      action={action}
-      className="flex flex-col gap-1"
-      onSubmit={(event) => {
-        if (!window.confirm(question())) event.preventDefault();
-      }}
-    >
-      <input type="hidden" name="slug" value={slug} />
-      <input type="hidden" name="tokenId" value={tokenId} />
-      <button type="submit" disabled={pending} className={buttonClasses.danger}>
-        {pending ? "Revoking…" : "Revoke"}
-      </button>
-      <FormMessage state={state} />
-    </form>
+    <>
+      <form
+        action={action}
+        className="flex flex-col gap-1"
+        onSubmit={(event) => {
+          askBeforeSubmit(event, question());
+        }}
+      >
+        <input type="hidden" name="slug" value={slug} />
+        <input type="hidden" name="tokenId" value={tokenId} />
+        <Button
+          type="submit"
+          disabled={pending}
+          variant="destructive"
+          size="sm"
+        >
+          {pending ? "Revoking…" : "Revoke"}
+        </Button>
+        <FormMessage state={state} />
+      </form>
+      {dialog}
+    </>
   );
 }

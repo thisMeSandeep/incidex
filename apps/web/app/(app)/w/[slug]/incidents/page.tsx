@@ -3,8 +3,9 @@ import { INCIDENT_STATUSES, SEVERITIES } from "@incidex/shared";
 import Form from "next/form";
 import Link from "next/link";
 import { Suspense } from "react";
-import { buttonClasses, inputClass } from "@/components/action-form";
 import { LocalTime } from "@/components/local-time";
+import { Button, buttonVariants } from "@/components/ui/button";
+import { fieldClass } from "@/components/ui/input";
 import { requireWorkspace } from "@/lib/session";
 
 export default function IncidentsPage({
@@ -12,7 +13,9 @@ export default function IncidentsPage({
   searchParams,
 }: PageProps<"/w/[slug]/incidents">) {
   return (
-    <Suspense fallback={<p className="text-sm text-zinc-500">Loading…</p>}>
+    <Suspense
+      fallback={<p className="text-sm text-muted-foreground">Loading…</p>}
+    >
       <Incidents params={params} searchParams={searchParams} />
     </Suspense>
   );
@@ -76,7 +79,7 @@ async function Incidents({
       <div className="flex items-center justify-between">
         <h1 className="text-2xl font-semibold">Incidents</h1>
         {can(actor, "incidents.write") && (
-          <Link href={`${base}/new`} className={buttonClasses.primary}>
+          <Link href={`${base}/new`} className={buttonVariants()}>
             New incident
           </Link>
         )}
@@ -90,13 +93,13 @@ async function Incidents({
           placeholder="Search title and description"
           defaultValue={first(query.q)}
           aria-label="Search"
-          className={`${inputClass} min-w-56 flex-1`}
+          className={`${fieldClass} min-w-56 flex-1`}
         />
         <select
           name="status"
           defaultValue={first(query.status) ?? ""}
           aria-label="Status"
-          className={inputClass}
+          className={fieldClass}
         >
           <option value="">Any status</option>
           {INCIDENT_STATUSES.map((s) => (
@@ -109,7 +112,7 @@ async function Incidents({
           name="severity"
           defaultValue={first(query.severity) ?? ""}
           aria-label="Severity"
-          className={inputClass}
+          className={fieldClass}
         >
           <option value="">Any severity</option>
           {SEVERITIES.map((s) => (
@@ -118,9 +121,9 @@ async function Incidents({
             </option>
           ))}
         </select>
-        <button type="submit" className={buttonClasses.secondary}>
+        <Button type="submit" variant="outline">
           Apply
-        </button>
+        </Button>
         {filtered && (
           <Link href={base} className="text-sm underline">
             Clear
@@ -129,30 +132,30 @@ async function Incidents({
       </Form>
 
       {error ? (
-        <p role="alert" className="text-sm text-red-600">
+        <p role="alert" className="text-sm text-destructive-foreground">
           {error}{" "}
           <Link href={base} className="underline">
             Start over
           </Link>
         </p>
       ) : result && result.items.length === 0 ? (
-        <p className="text-sm text-zinc-500">
+        <p className="text-sm text-muted-foreground">
           {filtered || query.cursor
             ? "No incidents match these filters."
             : "No incidents yet."}
         </p>
       ) : (
-        <ul className="divide-y divide-zinc-200 rounded-md border border-zinc-200 dark:divide-zinc-800 dark:border-zinc-800">
+        <ul className="divide-y divide-border rounded-lg border bg-card">
           {result?.items.map((incident) => (
             <li key={incident.id}>
               <Link
                 href={`${base}/${incident.id}`}
-                className="flex flex-col gap-1 p-3 hover:bg-zinc-50 dark:hover:bg-zinc-900"
+                className="flex flex-col gap-1 p-3 hover:bg-background"
               >
                 <span className="font-medium break-words">
                   {incident.title}
                 </span>
-                <span className="text-sm text-zinc-500">
+                <span className="text-sm text-muted-foreground">
                   {incident.severity} · {incident.status} · started{" "}
                   <LocalTime value={incident.startedAt} />
                   {incident.commanderName &&

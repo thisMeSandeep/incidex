@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { inputClass } from "@/components/action-form";
+import { fieldClass } from "@/components/ui/input";
 
 /** "2026-11-19T10:30" in the browser's time zone, as a datetime-local input expects. */
 function toLocalInput(iso: string): string {
@@ -63,7 +63,7 @@ export function LocalDateTimeInput({
           const d = new Date(e.target.value);
           setIso(Number.isNaN(d.getTime()) ? "" : d.toISOString());
         }}
-        className={inputClass}
+        className={fieldClass}
       />
       <input type="hidden" name={name} value={iso} />
     </>
