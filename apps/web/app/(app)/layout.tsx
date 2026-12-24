@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { type ReactNode, Suspense } from "react";
+import { Logo } from "@/components/logo";
 import { ThemeMenu } from "@/components/theme";
 import { requireUser } from "@/lib/session";
 import { SignOutButton } from "./sign-out-button";
@@ -12,8 +13,8 @@ export default function AppLayout({ children }: { children: ReactNode }) {
   return (
     <>
       <header className="flex items-center justify-between gap-3 border-b px-4 py-3">
-        <Link href="/home" className="font-semibold">
-          Incidex
+        <Link href="/home" className="shrink-0">
+          <Logo />
         </Link>
         <Suspense fallback={null}>
           <UserMenu />

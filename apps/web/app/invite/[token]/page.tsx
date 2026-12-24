@@ -5,12 +5,16 @@ import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { acceptInvitationAction } from "@/actions/invitations";
 import { ActionForm } from "@/components/action-form";
+import { Logo } from "@/components/logo";
 import { buttonVariants } from "@/components/ui/button";
 
 // Public: the person may not have an account yet. The token in the URL is the only key.
 export default function InvitePage({ params }: PageProps<"/invite/[token]">) {
   return (
     <main className="mx-auto flex w-full max-w-md flex-1 flex-col justify-center gap-4 px-4 py-16">
+      <Link href="/" className="mb-2 self-start">
+        <Logo className="h-6" />
+      </Link>
       <Suspense
         fallback={<p className="text-sm text-muted-foreground">Loading…</p>}
       >
