@@ -74,7 +74,12 @@ export function SignInForm() {
       <AuthHeading title="Log in to Incidex" />
       <GithubButton next={next} />
       <OrDivider />
-      <form onSubmit={onSubmit} noValidate className="flex flex-col gap-4">
+      <form
+        method="dialog"
+        onSubmit={onSubmit}
+        noValidate
+        className="flex flex-col gap-4"
+      >
         <Field
           label="Email"
           name="email"

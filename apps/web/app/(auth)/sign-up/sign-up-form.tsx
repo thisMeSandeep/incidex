@@ -107,7 +107,12 @@ export function SignUpForm() {
       </AuthHeading>
       <GithubButton next={next} />
       <OrDivider />
-      <form onSubmit={onSubmit} noValidate className="flex flex-col gap-4">
+      <form
+        method="dialog"
+        onSubmit={onSubmit}
+        noValidate
+        className="flex flex-col gap-4"
+      >
         <Field
           label="Name"
           name="name"

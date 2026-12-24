@@ -6,6 +6,7 @@ import { useId, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { authClient } from "@/lib/auth-client";
+import { useHydrated } from "@/lib/use-hydrated";
 
 export function Field({
   label,
@@ -86,6 +87,11 @@ export function focusFirstError(
   }
 }
 
+/**
+ * Waits for our JavaScript, which these forms need: disabled, it holds back the Enter key too.
+ * The forms also have method="dialog": outside a <dialog>, a submit that skips our onSubmit (as
+ * some password managers do) then does nothing. The default would put the password in the address.
+ */
 export function SubmitButton({
   pending,
   children,
@@ -93,8 +99,9 @@ export function SubmitButton({
   pending: boolean;
   children: string;
 }) {
+  const hydrated = useHydrated();
   return (
-    <Button type="submit" disabled={pending} className="w-full">
+    <Button type="submit" disabled={pending || !hydrated} className="w-full">
       {children}
     </Button>
   );
@@ -113,6 +120,7 @@ export function FormError({ message }: { message?: string }) {
 export function GithubButton({ next }: { next: string }) {
   const [error, setError] = useState<string>();
   const [pending, setPending] = useState(false);
+  const hydrated = useHydrated();
 
   async function signInWithGithub() {
     setPending(true);
@@ -137,7 +145,7 @@ export function GithubButton({ next }: { next: string }) {
       <Button
         type="button"
         onClick={signInWithGithub}
-        disabled={pending}
+        disabled={pending || !hydrated}
         variant="outline"
         className="w-full"
       >

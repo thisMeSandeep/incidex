@@ -91,3 +91,48 @@ test.describe("logged in as someone else", () => {
     await expect(page).toHaveURL(`/sign-in?next=${encodeURIComponent(invite)}`);
   });
 });
+
+test("a form pressed before the page is ready waits, and keeps what was typed", async ({
+  page,
+}) => {
+  // The one auth form that is in the server's HTML; sign-in and sign-up are drawn by JavaScript.
+  const url = "/verify-email?error=TOKEN_EXPIRED";
+  await page.route("**/_next/static/**/*.js", (route) => route.abort());
+  await page.goto(url);
+  const email = page.getByLabel("Email");
+  const send = page.getByRole("button", { name: "Send a new link" });
+  await email.fill("early@test.local");
+  await expect(send).toBeDisabled();
+  await send.click({ force: true });
+  await email.press("Enter");
+  await page.waitForTimeout(300);
+  await expect(page).toHaveURL(url);
+  await expect(email).toHaveValue("early@test.local");
+
+  await page.unroute("**/_next/static/**/*.js");
+  await page.reload();
+  await expect(send).toBeEnabled();
+});
+
+test("a submit that skips our code sends nothing and keeps what was typed", async ({
+  page,
+}) => {
+  for (const url of [
+    "/sign-in",
+    "/sign-up",
+    "/verify-email?error=TOKEN_EXPIRED",
+  ]) {
+    await page.goto(url);
+    await expect(page.locator("form [type=submit]")).toBeEnabled();
+    for (const field of await page.locator("form input").all()) {
+      await field.fill("typed");
+    }
+    // As some password managers do: submit() skips the button and our onSubmit.
+    await page
+      .locator("form")
+      .evaluate((form: HTMLFormElement) => form.submit());
+    await page.waitForTimeout(500);
+    await expect(page).toHaveURL(url);
+    await expect(page.locator("form input").last()).toHaveValue("typed");
+  }
+});

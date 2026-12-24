@@ -5,6 +5,7 @@ import { type SubmitEvent, useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { authClient } from "@/lib/auth-client";
 import { verifyEmailCallbackURL } from "@/lib/auth-urls";
+import { useHydrated } from "@/lib/use-hydrated";
 import { Field, FormError } from "./form-ui";
 
 // Better Auth allows 3 sends per minute per IP on this endpoint; one per minute in the UI
@@ -33,6 +34,7 @@ export function ResendVerification({
   const [sentTo, setSentTo] = useState<string>();
   const [error, setError] = useState<string>();
   const [fieldError, setFieldError] = useState<string>();
+  const hydrated = useHydrated();
 
   useEffect(() => {
     if (cooldown <= 0) return;
@@ -79,7 +81,12 @@ export function ResendVerification({
         : "Send a new link";
 
   return (
-    <form onSubmit={onSubmit} noValidate className="flex flex-col gap-3">
+    <form
+      method="dialog"
+      onSubmit={onSubmit}
+      noValidate
+      className="flex flex-col gap-3"
+    >
       {!email && (
         <Field
           label="Email"
@@ -91,7 +98,7 @@ export function ResendVerification({
       )}
       <Button
         type="submit"
-        disabled={pending || cooldown > 0}
+        disabled={pending || cooldown > 0 || !hydrated}
         // On its own page this is the main action; under other text it is a second try.
         variant={email ? "outline" : "default"}
         size={email ? "sm" : "default"}
