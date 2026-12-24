@@ -5,6 +5,15 @@
    choice can differ from their computer's setting. */
 @custom-variant dark (&:is(.dark *));
 
+/* rail: the sidebar when it is collapsed to its icons (lib/use-sidebar.ts). Only the one beside
+   the page, marked data-rail; the phone's drawer is always the whole menu. */
+@custom-variant rail (
+  &:is(
+    [data-sidebar="collapsed"] [data-rail],
+    [data-sidebar="collapsed"] [data-rail] *
+  )
+);
+
 @layer base {
   * {
     border-color: var(--border);

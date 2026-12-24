@@ -216,7 +216,7 @@ test.describe("a busy workspace", () => {
     page,
   }) => {
     await page.goto(overview());
-    const quick = page.getByLabel("Search incidents");
+    const quick = page.getByRole("searchbox", { name: "Search incidents" });
     await quick.fill("replica");
     await quick.press("Enter");
     await expect(page).toHaveURL(/\/incidents\?q=replica$/);

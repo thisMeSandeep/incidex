@@ -140,8 +140,11 @@ export function SidebarSkeleton() {
       <div className="flex h-14 items-center border-b px-4 md:hidden">
         <Logo />
       </div>
-      <div className="hidden h-dvh w-58 shrink-0 flex-col gap-3 p-3 md:flex">
-        <div className="px-2 pt-1.5 pb-3">
+      <div
+        data-rail
+        className="sticky top-0 hidden h-dvh w-58 shrink-0 flex-col gap-5 border-r p-3 rail:w-15.25 md:flex"
+      >
+        <div className="flex h-9 items-center px-2 rail:overflow-hidden">
           <Logo />
         </div>
         {rows(5).map((row) => (

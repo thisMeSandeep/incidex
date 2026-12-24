@@ -23,6 +23,94 @@ test.describe("a member", () => {
     await expect(page.getByRole("button", { name: /Switch/ })).toHaveCount(0);
   });
 
+  test("collapsed to icons: names, search and focus still work, and a reload keeps it", async ({
+    page,
+  }) => {
+    await page.goto(seeded().members);
+    await loaded(page);
+    const aside = page.locator("aside");
+    const isWide = (px: number) => expect(aside).toHaveCSS("width", `${px}px`);
+    await isWide(232);
+    await page.getByRole("button", { name: "Collapse sidebar" }).click();
+    await isWide(61);
+    const expand = page.getByRole("button", { name: "Expand sidebar" });
+    await expect(expand).toBeFocused();
+    // Icons only, but each has its name: for screen readers, and in a tooltip.
+    const solutions = sidebar(page).getByRole("link", { name: "Solutions" });
+    await solutions.hover();
+    await expect(page.getByText("Solutions", { exact: true })).toHaveCount(2);
+    await solutions.click();
+    await expect(page).toHaveURL(/\/solutions$/);
+    await isWide(61);
+
+    // Before any of our JavaScript has run: no flash of the wide one.
+    await page.route("**/_next/static/**/*.js", (route) => route.abort());
+    await page.reload();
+    await expect(aside).toBeVisible();
+    await isWide(61);
+    await page.unroute("**/_next/static/**/*.js");
+    await page.reload();
+
+    // The drawer is the whole menu all the same.
+    await page.setViewportSize(PHONE);
+    await page.getByRole("button", { name: "Menu", exact: true }).click();
+    const drawer = page.getByRole("dialog", { name: "Menu" });
+    await expect(drawer.getByRole("searchbox")).toBeVisible();
+    expect(
+      (await drawer.getByText("Members", { exact: true }).boundingBox())?.width,
+    ).toBeGreaterThan(40);
+    await page.keyboard.press("Escape");
+    await page.setViewportSize({ width: 1280, height: 720 });
+
+    await aside.getByRole("button", { name: "Search incidents" }).click();
+    await isWide(232);
+    await expect(
+      aside.getByRole("searchbox", { name: "Search incidents" }),
+    ).toBeFocused();
+    await page.reload();
+    await isWide(232);
+  });
+
+  test("with storage blocked, the sidebar still collapses", async ({
+    page,
+  }) => {
+    await page.addInitScript(() => {
+      Storage.prototype.getItem = Storage.prototype.setItem = () => {
+        throw new Error("blocked");
+      };
+    });
+    await page.goto(seeded().members);
+    await page.getByRole("button", { name: "Collapse sidebar" }).click();
+    await expect(
+      page.getByRole("button", { name: "Expand sidebar" }),
+    ).toBeVisible();
+  });
+
+  test("the sidebar stays while the page scrolls, and does not scroll the page", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1024, height: 320 });
+    await page.goto(seeded().incident);
+    await loaded(page);
+    const aside = page.locator("aside");
+    const scrolled = () => page.evaluate(() => window.scrollY);
+    await page.mouse.move(700, 160);
+    await page.mouse.wheel(0, 200);
+    await expect.poll(scrolled).toBeGreaterThan(100);
+    expect(await aside.boundingBox()).toMatchObject({ y: 0, height: 320 });
+
+    // Lower than its content, it scrolls by itself, and stops there.
+    const before = await scrolled();
+    await page.mouse.move(100, 160);
+    await page.mouse.wheel(0, 2000);
+    await expect(
+      page.getByRole("button", { name: "Account" }),
+    ).toBeInViewport();
+    await page.mouse.wheel(0, 2000);
+    await page.waitForTimeout(300);
+    expect(await scrolled()).toBe(before);
+  });
+
   test("the first Tab offers to skip the menu", async ({ page }) => {
     await page.goto(seeded().members);
     await loaded(page);

@@ -9,13 +9,14 @@ import {
   LightbulbIcon,
   LogOutIcon,
   MenuIcon,
+  PanelLeftIcon,
   SearchIcon,
   UsersIcon,
 } from "lucide-react";
 import Form from "next/form";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Logo } from "@/components/logo";
 import { useSignOut } from "@/components/sign-out-button";
 import { ThemeChoices } from "@/components/theme";
@@ -32,7 +33,9 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
 import { Sheet, SheetContent, SheetTrigger } from "@/components/ui/sheet";
+import { Tooltip, TooltipProvider } from "@/components/ui/tooltip";
 import { type OpenCount, useOpenCount } from "@/lib/use-open-count";
+import { setSidebarCollapsed, useSidebarCollapsed } from "@/lib/use-sidebar";
 
 interface Workspace {
   slug: string;
@@ -88,8 +91,13 @@ export function WorkspaceSidebar({ openIncidents, ...props }: SidebarProps) {
           </SheetContent>
         </Sheet>
       </header>
-      <aside className="sticky top-0 hidden h-dvh w-58 shrink-0 overflow-y-auto md:flex">
-        <SidebarContent {...props} openCount={openCount} />
+      {/* Stays while the page scrolls. In a low window it scrolls by itself, and never passes that
+          on to the page (overscroll-contain). */}
+      <aside
+        data-rail
+        className="sticky top-0 hidden h-dvh w-58 shrink-0 overflow-y-auto overscroll-contain border-r rail:w-15.25 md:flex"
+      >
+        <SidebarContent {...props} openCount={openCount} collapsible />
       </aside>
     </>
   );
@@ -103,7 +111,12 @@ function HomeLink({
   onNavigate?: () => void;
 }) {
   return (
-    <Link href={`/w/${slug}`} onClick={onNavigate} className="w-fit">
+    <Link
+      href={`/w/${slug}`}
+      onClick={onNavigate}
+      // Narrow, it is cut down to the symbol, which is as wide as it is high.
+      className="block w-fit rail:w-5 rail:overflow-hidden"
+    >
       <Logo />
     </Link>
   );
@@ -115,112 +128,188 @@ function SidebarContent({
   user,
   showAgents,
   openCount,
+  collapsible = false,
   onNavigate,
 }: Omit<SidebarProps, "openIncidents"> & {
   openCount: number;
+  /** The one beside the page. The drawer is closed instead. */
+  collapsible?: boolean;
   onNavigate?: () => void;
 }) {
+  const search = useRef<HTMLInputElement>(null);
   const base = `/w/${current.slug}`;
   return (
-    <div className="flex min-w-0 flex-1 flex-col p-3">
-      <div className="px-2 pt-1.5 pb-5">
-        <HomeLink slug={current.slug} onNavigate={onNavigate} />
-      </div>
-      <WorkspaceSwitcher
-        current={current}
-        workspaces={workspaces}
-        onNavigate={onNavigate}
-      />
-      <Form
-        action={`${base}/incidents`}
-        role="search"
-        className="relative mt-2"
-        onSubmit={(event) => {
-          onNavigate?.();
-          // The list has its own search field, which now holds these words.
-          const form = event.currentTarget;
-          setTimeout(() => form.reset());
-        }}
-      >
-        <SearchIcon
-          aria-hidden="true"
-          className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground"
+    <TooltipProvider delay={300}>
+      <div className="flex min-w-0 flex-1 flex-col p-3">
+        <div className="mb-4 flex min-h-9 items-center justify-between pl-2 rail:flex-col rail:gap-3 rail:pt-2 rail:pl-0">
+          <HomeLink slug={current.slug} onNavigate={onNavigate} />
+          {collapsible && <CollapseButton />}
+        </div>
+        <WorkspaceSwitcher
+          current={current}
+          workspaces={workspaces}
+          onNavigate={onNavigate}
         />
-        <Input
-          name="q"
-          type="search"
-          placeholder="Search incidents"
-          aria-label="Search incidents"
-          maxLength={200}
-          className="w-full pl-8.5"
-        />
-      </Form>
-      <nav aria-label="Workspace" className="mt-3 flex flex-col gap-0.5">
-        <NavLink href={base} exact onNavigate={onNavigate}>
-          <LayoutDashboardIcon aria-hidden="true" />
-          Overview
-        </NavLink>
-        <NavLink href={`${base}/incidents`} onNavigate={onNavigate}>
-          <ActivityIcon aria-hidden="true" />
-          Incidents
-          {openCount > 0 && (
-            <span className="ml-auto text-xs tabular-nums">
-              {openCount}
-              <span className="sr-only"> open</span>
-            </span>
-          )}
-        </NavLink>
-        <NavLink href={`${base}/solutions`} onNavigate={onNavigate}>
-          <LightbulbIcon aria-hidden="true" />
-          Solutions
-        </NavLink>
-        <NavLink href={`${base}/members`} onNavigate={onNavigate}>
-          <UsersIcon aria-hidden="true" />
-          Members
-        </NavLink>
-        {showAgents && (
-          <NavLink href={`${base}/agents`} onNavigate={onNavigate}>
-            <BotIcon aria-hidden="true" />
-            Agents
-          </NavLink>
+        {collapsible && (
+          <Tooltip label="Search incidents">
+            <Button
+              variant="ghost"
+              size="icon"
+              aria-label="Search incidents"
+              className="mt-3 hidden rounded-md rail:flex"
+              onClick={() => {
+                setSidebarCollapsed(false);
+                search.current?.focus();
+              }}
+            >
+              <SearchIcon aria-hidden="true" />
+            </Button>
+          </Tooltip>
         )}
-      </nav>
-      <div className="mt-auto pt-6">
-        <AccountMenu user={user} />
+        <Form
+          action={`${base}/incidents`}
+          role="search"
+          className="relative mt-3 rail:hidden"
+          onSubmit={(event) => {
+            onNavigate?.();
+            // The list has its own search field, which now holds these words.
+            const form = event.currentTarget;
+            setTimeout(() => form.reset());
+          }}
+        >
+          <SearchIcon
+            aria-hidden="true"
+            className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground"
+          />
+          <Input
+            ref={search}
+            name="q"
+            type="search"
+            placeholder="Search incidents"
+            aria-label="Search incidents"
+            maxLength={200}
+            className="w-full pl-8.5"
+          />
+        </Form>
+        <nav
+          aria-label="Workspace"
+          className="mt-5 flex flex-col gap-1.5 rail:mt-3"
+        >
+          <NavLink
+            href={base}
+            exact
+            icon={<LayoutDashboardIcon aria-hidden="true" />}
+            label="Overview"
+            onNavigate={onNavigate}
+          />
+          <NavLink
+            href={`${base}/incidents`}
+            icon={<ActivityIcon aria-hidden="true" />}
+            label="Incidents"
+            open={openCount}
+            onNavigate={onNavigate}
+          />
+          <NavLink
+            href={`${base}/solutions`}
+            icon={<LightbulbIcon aria-hidden="true" />}
+            label="Solutions"
+            onNavigate={onNavigate}
+          />
+          <NavLink
+            href={`${base}/members`}
+            icon={<UsersIcon aria-hidden="true" />}
+            label="Members"
+            onNavigate={onNavigate}
+          />
+          {showAgents && (
+            <NavLink
+              href={`${base}/agents`}
+              icon={<BotIcon aria-hidden="true" />}
+              label="Agents"
+              onNavigate={onNavigate}
+            />
+          )}
+        </nav>
+        <div className="mt-auto pt-6">
+          <AccountMenu user={user} />
+        </div>
       </div>
-    </div>
+    </TooltipProvider>
+  );
+}
+
+/** The same button both ways, so it keeps the keyboard focus. */
+function CollapseButton() {
+  const collapsed = useSidebarCollapsed();
+  const label = collapsed ? "Expand sidebar" : "Collapse sidebar";
+  return (
+    <Tooltip label={label}>
+      <Button
+        variant="ghost"
+        size="icon"
+        aria-label={label}
+        className="rounded-md"
+        onClick={() => setSidebarCollapsed(!collapsed)}
+      >
+        <PanelLeftIcon aria-hidden="true" />
+      </Button>
+    </Tooltip>
   );
 }
 
 function NavLink({
   href,
   exact = false,
+  icon,
+  label,
+  open = 0,
   onNavigate,
-  children,
 }: {
   href: string;
   /** Only this page. Otherwise the pages under it count too, like one incident. */
   exact?: boolean;
+  icon: React.ReactNode;
+  label: string;
+  /** How many are open: a number, or a dot when there is only room for the icon. */
+  open?: number;
   onNavigate?: () => void;
-  children: React.ReactNode;
 }) {
+  const collapsed = useSidebarCollapsed();
   const pathname = usePathname();
   const here = pathname === href;
   const active = here || (!exact && pathname.startsWith(`${href}/`));
   return (
-    <Link
-      href={href}
-      onClick={onNavigate}
-      aria-current={here ? "page" : active ? "true" : undefined}
-      className="flex h-8 items-center gap-2.5 rounded-md px-2 text-sm text-muted-foreground transition-colors duration-150 ease-quiet hover:bg-secondary hover:text-foreground aria-[current]:bg-secondary-hover aria-[current]:font-medium aria-[current]:text-foreground pointer-coarse:h-11 [&_svg]:size-4 [&_svg]:shrink-0"
+    <Tooltip
+      label={open > 0 ? `${label}, ${open} open` : label}
+      disabled={!collapsed}
     >
-      {children}
-    </Link>
+      <Link
+        href={href}
+        onClick={onNavigate}
+        aria-current={here ? "page" : active ? "true" : undefined}
+        className="relative flex h-9 items-center gap-2.5 rounded-md px-2 text-sm text-muted-foreground transition-colors duration-150 ease-quiet hover:bg-secondary hover:text-foreground aria-[current]:bg-secondary-hover aria-[current]:font-medium aria-[current]:text-foreground pointer-coarse:h-11 rail:justify-center rail:px-0 [&_svg]:size-4 [&_svg]:shrink-0"
+      >
+        {icon}
+        <span className="rail:sr-only">{label}</span>
+        {open > 0 && (
+          <>
+            <span className="ml-auto text-xs tabular-nums rail:sr-only">
+              {open}
+              <span className="sr-only"> open</span>
+            </span>
+            <span
+              aria-hidden="true"
+              className="absolute top-1.5 right-1.5 hidden size-1.5 rounded-full bg-foreground rail:block"
+            />
+          </>
+        )}
+      </Link>
+    </Tooltip>
   );
 }
 
 const rowClass =
-  "flex w-full min-w-0 items-center gap-2.5 rounded-md px-2 py-1.5 text-left text-sm";
+  "flex w-full min-w-0 items-center gap-2.5 rounded-md px-2 py-1.5 text-left text-sm rail:justify-center rail:px-0";
 const rowButtonClass = `${rowClass} cursor-pointer transition-colors duration-150 ease-quiet select-none hover:bg-secondary aria-expanded:bg-secondary pointer-coarse:min-h-11`;
 
 /** With one workspace (all that is allowed today) there is nothing to switch: only its name. */
@@ -236,22 +325,26 @@ function WorkspaceSwitcher({
   const name = (
     <>
       <Initial text={current.name} className="rounded-md" />
-      <span className="truncate font-medium" title={current.name}>
-        {current.name}
-      </span>
+      <span className="truncate font-medium rail:sr-only">{current.name}</span>
     </>
   );
-  if (workspaces.length < 2) return <div className={rowClass}>{name}</div>;
+  if (workspaces.length < 2)
+    return (
+      <div title={current.name} className={rowClass}>
+        {name}
+      </div>
+    );
   return (
     <DropdownMenu>
       <DropdownMenuTrigger
         aria-label={`Workspace: ${current.name}. Switch`}
+        title={current.name}
         className={rowButtonClass}
       >
         {name}
         <ChevronsUpDownIcon
           aria-hidden="true"
-          className="ml-auto size-4 shrink-0 text-muted-foreground"
+          className="ml-auto size-4 shrink-0 text-muted-foreground rail:hidden"
         />
       </DropdownMenuTrigger>
       <DropdownMenuContent align="start">
@@ -283,10 +376,11 @@ function AccountMenu({ user }: { user: SidebarProps["user"] }) {
     <DropdownMenu>
       <DropdownMenuTrigger
         aria-label={`Account: ${user.name}`}
+        title={user.name}
         className={rowButtonClass}
       >
         <Initial text={user.name} className="rounded-full" />
-        <span className="flex min-w-0 flex-col leading-tight">
+        <span className="flex min-w-0 flex-col leading-tight rail:hidden">
           <span className="truncate font-medium">{user.name}</span>
           <span className="truncate text-xs text-muted-foreground">
             {user.email}
