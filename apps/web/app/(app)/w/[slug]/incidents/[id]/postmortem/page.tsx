@@ -12,6 +12,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { QueryProvider } from "@/components/query-provider";
+import { DetailSkeleton } from "@/components/skeleton";
 import { realtimeUrl } from "@/lib/realtime-url";
 import { requireWorkspace } from "@/lib/session";
 import { LiveConnection } from "../live-connection";
@@ -26,9 +27,7 @@ export default function PostmortemPage({
   params,
 }: PageProps<"/w/[slug]/incidents/[id]/postmortem">) {
   return (
-    <Suspense
-      fallback={<p className="text-sm text-muted-foreground">Loading…</p>}
-    >
+    <Suspense fallback={<DetailSkeleton title="Postmortem" />}>
       <Postmortem params={params} />
     </Suspense>
   );

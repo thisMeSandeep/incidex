@@ -14,6 +14,7 @@ import { type Editor, getMarkRange } from "@tiptap/core";
 import { useEditorState } from "@tiptap/react";
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { LocalTime } from "@/components/local-time";
+import { Skeleton } from "@/components/skeleton";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { fieldClass } from "@/components/ui/input";
@@ -272,8 +273,9 @@ function Section({
             onEditor={setEditor}
           />
         ) : (
-          <div className="min-h-18 rounded border border-input p-3 text-sm text-muted-foreground">
-            Loading…
+          <div className="flex min-h-18 flex-col gap-2 rounded-md border border-input p-3">
+            <Skeleton className="h-3.5 w-3/4" />
+            <Skeleton className="h-3.5 w-1/2" />
           </div>
         )}
       </div>

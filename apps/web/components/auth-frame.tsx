@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { type ReactNode, useId } from "react";
 import { Logo } from "@/components/logo";
+import { Loading, Skeleton } from "@/components/skeleton";
 
 /**
  * The frame of every page seen before the app: sign-in, sign-up, verify email and invite. The
@@ -113,20 +114,18 @@ export function AuthSkeleton({
   rows: number;
 }) {
   return (
-    <>
-      {title && <AuthHeading title={title} />}
-      <div
-        aria-hidden="true"
-        className="flex animate-pulse flex-col gap-4 motion-reduce:animate-none"
-      >
+    <Loading>
+      {title ? (
+        <AuthHeading title={title} />
+      ) : (
+        <Skeleton className="h-8 w-2/3" />
+      )}
+      <div className="flex flex-col gap-4">
         {Array.from({ length: rows }, (_, row) => (
-          // biome-ignore lint/suspicious/noArrayIndexKey: fixed, identical rows
-          <div key={row} className="h-9 rounded-md bg-secondary" />
+          // biome-ignore lint/suspicious/noArrayIndexKey: identical rows that never move
+          <Skeleton key={row} className="h-9" />
         ))}
       </div>
-      <p role="status" className="sr-only">
-        Loading…
-      </p>
-    </>
+    </Loading>
   );
 }

@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { seeded, sessionFile } from "./seeded";
+import { loaded, seeded, sessionFile } from "./seeded";
 
 test("a field shows focus with its border, without a ring", async ({
   page,
@@ -65,6 +65,7 @@ test.describe("signed in", () => {
     ]) {
       await page.goto(path);
       await expect(page.getByRole("heading").first()).toBeVisible();
+      await loaded(page);
       const extra = await page.evaluate(
         () => document.documentElement.scrollWidth - window.innerWidth,
       );

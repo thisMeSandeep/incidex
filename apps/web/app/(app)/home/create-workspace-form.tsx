@@ -5,6 +5,7 @@ import { createWorkspaceAction } from "@/actions/workspaces";
 import { FormMessage } from "@/components/action-form";
 import { Button } from "@/components/ui/button";
 import { fieldClass } from "@/components/ui/input";
+import { reachable } from "@/lib/reachable";
 
 /** Suggests a slug from the name until the user edits the slug themselves. */
 function toSlug(name: string) {
@@ -15,15 +16,19 @@ function toSlug(name: string) {
     .slice(0, 40);
 }
 
-export function CreateWorkspaceForm() {
-  const [state, action, pending] = useActionState(createWorkspaceAction, {});
+/** `second`: beside an invite, where joining is the main action. */
+export function CreateWorkspaceForm({ second = false }: { second?: boolean }) {
+  const [state, action, pending] = useActionState(
+    reachable(createWorkspaceAction),
+    {},
+  );
   const [name, setName] = useState("");
   const [slug, setSlug] = useState("");
   const [slugEdited, setSlugEdited] = useState(false);
   const errors = state.fieldErrors ?? {};
 
   return (
-    <form action={action} className="flex flex-col gap-3">
+    <form action={action} className="flex flex-col gap-4">
       <label className="flex flex-col gap-1 text-sm font-medium">
         Workspace name
         <input
@@ -64,11 +69,18 @@ export function CreateWorkspaceForm() {
         )}
       </label>
       <label className="flex flex-col gap-1 text-sm font-medium">
-        Description{" "}
-        <span className="font-normal text-muted-foreground">(optional)</span>
+        <span>
+          Description{" "}
+          <span className="font-normal text-muted-foreground">(optional)</span>
+        </span>
         <textarea name="description" rows={2} className={fieldClass} />
       </label>
-      <Button type="submit" disabled={pending}>
+      <Button
+        type="submit"
+        disabled={pending}
+        variant={second ? "outline" : "default"}
+        className="mt-1 w-full"
+      >
         {pending ? "Creating…" : "Create workspace"}
       </Button>
       <FormMessage

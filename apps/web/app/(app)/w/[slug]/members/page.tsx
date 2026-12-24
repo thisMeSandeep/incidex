@@ -6,6 +6,7 @@ import {
 } from "@/actions/invitations";
 import { leaveWorkspaceAction, removeMemberAction } from "@/actions/members";
 import { ActionForm } from "@/components/action-form";
+import { ListSkeleton } from "@/components/skeleton";
 import { Badge } from "@/components/ui/badge";
 import { requireWorkspace } from "@/lib/session";
 import { InviteForm, RoleSelect } from "./client-forms";
@@ -14,9 +15,7 @@ export default function MembersPage({
   params,
 }: PageProps<"/w/[slug]/members">) {
   return (
-    <Suspense
-      fallback={<p className="text-sm text-muted-foreground">Loading…</p>}
-    >
+    <Suspense fallback={<ListSkeleton title="Members" />}>
       <Members params={params} />
     </Suspense>
   );

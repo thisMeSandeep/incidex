@@ -20,6 +20,7 @@ export {
   deleteAgent,
   endSession,
   givePassword,
+  joinWorkspace,
   makeAgent,
   makeUser,
   makeWorkspace,

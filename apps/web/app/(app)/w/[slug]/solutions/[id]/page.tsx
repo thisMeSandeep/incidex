@@ -5,6 +5,7 @@ import { Suspense } from "react";
 import { deleteSolutionAction } from "@/actions/solutions";
 import { ActionForm } from "@/components/action-form";
 import { LocalTime } from "@/components/local-time";
+import { DetailSkeleton } from "@/components/skeleton";
 import { Writers } from "@/components/writers";
 import { incidentChoices } from "@/lib/incident-choices";
 import { requireWorkspace } from "@/lib/session";
@@ -14,9 +15,7 @@ export default function SolutionPage({
   params,
 }: PageProps<"/w/[slug]/solutions/[id]">) {
   return (
-    <Suspense
-      fallback={<p className="text-sm text-muted-foreground">Loading…</p>}
-    >
+    <Suspense fallback={<DetailSkeleton />}>
       <SolutionView params={params} />
     </Suspense>
   );

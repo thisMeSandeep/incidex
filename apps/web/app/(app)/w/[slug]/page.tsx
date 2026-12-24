@@ -1,12 +1,11 @@
 import Link from "next/link";
 import { Suspense } from "react";
+import { DetailSkeleton } from "@/components/skeleton";
 import { requireWorkspace } from "@/lib/session";
 
 export default function WorkspacePage({ params }: PageProps<"/w/[slug]">) {
   return (
-    <Suspense
-      fallback={<p className="text-sm text-muted-foreground">Loading…</p>}
-    >
+    <Suspense fallback={<DetailSkeleton />}>
       <Overview params={params} />
     </Suspense>
   );

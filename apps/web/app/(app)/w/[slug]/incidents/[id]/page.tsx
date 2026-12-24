@@ -23,6 +23,7 @@ import { deleteFindingAction } from "@/actions/findings";
 import { ActionForm } from "@/components/action-form";
 import { LocalTime } from "@/components/local-time";
 import { QueryProvider } from "@/components/query-provider";
+import { DetailSkeleton } from "@/components/skeleton";
 import { Writers } from "@/components/writers";
 import { realtimeUrl } from "@/lib/realtime-url";
 import { requireWorkspace } from "@/lib/session";
@@ -40,9 +41,7 @@ export default function IncidentPage({
   params,
 }: PageProps<"/w/[slug]/incidents/[id]">) {
   return (
-    <Suspense
-      fallback={<p className="text-sm text-muted-foreground">Loading…</p>}
-    >
+    <Suspense fallback={<DetailSkeleton />}>
       <Incident params={params} />
     </Suspense>
   );

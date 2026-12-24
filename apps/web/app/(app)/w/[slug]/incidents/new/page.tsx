@@ -1,6 +1,7 @@
 import { can } from "@incidex/core";
 import Link from "next/link";
 import { Suspense } from "react";
+import { FormSkeleton } from "@/components/skeleton";
 import { requireWorkspace } from "@/lib/session";
 import { CreateIncidentForm } from "./create-incident-form";
 
@@ -8,9 +9,7 @@ export default function NewIncidentPage({
   params,
 }: PageProps<"/w/[slug]/incidents/new">) {
   return (
-    <Suspense
-      fallback={<p className="text-sm text-muted-foreground">Loading…</p>}
-    >
+    <Suspense fallback={<FormSkeleton title="New incident" />}>
       <NewIncident params={params} />
     </Suspense>
   );

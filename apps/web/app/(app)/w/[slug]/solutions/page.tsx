@@ -12,6 +12,7 @@ import Form from "next/form";
 import Link from "next/link";
 import { Suspense } from "react";
 import { LocalTime } from "@/components/local-time";
+import { ListSkeleton } from "@/components/skeleton";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { fieldClass } from "@/components/ui/input";
 import { requireWorkspace } from "@/lib/session";
@@ -21,9 +22,7 @@ export default function SolutionsPage({
   searchParams,
 }: PageProps<"/w/[slug]/solutions">) {
   return (
-    <Suspense
-      fallback={<p className="text-sm text-muted-foreground">Loading…</p>}
-    >
+    <Suspense fallback={<ListSkeleton title="Solutions" search />}>
       <Solutions params={params} searchParams={searchParams} />
     </Suspense>
   );

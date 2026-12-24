@@ -1,6 +1,7 @@
 import { can, listAgents, listAgentTokens } from "@incidex/core";
 import { Suspense } from "react";
 import { LocalTime } from "@/components/local-time";
+import { ListSkeleton } from "@/components/skeleton";
 import { SCOPES } from "@/lib/agent-scopes";
 import { mcpUrl } from "@/lib/mcp-url";
 import { requireWorkspace } from "@/lib/session";
@@ -10,9 +11,7 @@ type Token = Awaited<ReturnType<typeof listAgentTokens>>[number];
 
 export default function AgentsPage({ params }: PageProps<"/w/[slug]/agents">) {
   return (
-    <Suspense
-      fallback={<p className="text-sm text-muted-foreground">Loading…</p>}
-    >
+    <Suspense fallback={<ListSkeleton title="Agents" />}>
       <Agents params={params} />
     </Suspense>
   );

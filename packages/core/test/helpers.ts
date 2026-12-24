@@ -77,11 +77,20 @@ export async function addMember(
   role: MemberRole,
 ) {
   const user = await makeUser(name);
+  await joinWorkspace(workspace, user, role);
+  const { actor } = await getWorkspaceContext(user, workspace.slug);
+  return { user, actor };
+}
+
+/** Adds an existing user, also one who already has a workspace (accepting an invite refuses). */
+export async function joinWorkspace(
+  workspace: { id: string },
+  user: { id: string },
+  role: MemberRole,
+) {
   await getDb()
     .insert(members)
     .values({ workspaceId: workspace.id, userId: user.id, role });
-  const { actor } = await getWorkspaceContext(user, workspace.slug);
-  return { user, actor };
 }
 
 /**

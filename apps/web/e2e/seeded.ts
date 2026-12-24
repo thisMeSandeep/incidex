@@ -1,4 +1,5 @@
 import { readFileSync } from "node:fs";
+import { expect, type Page } from "@playwright/test";
 
 /** What e2e/seed.ts made. */
 export interface Seed {
@@ -7,13 +8,19 @@ export interface Seed {
   password: string;
   ana: string;
   bo: string;
+  /** In two workspaces: admin of the first, viewer of the second. */
+  dee: string;
+  deesWorkspaces: { slug: string; name: string }[];
+  /** In no workspace, with an invite to the main one. */
+  cleo: string;
   /** An open invite: the address, and the path of its link. */
   invited: string;
   invite: string;
 }
 
 export const SEED_FILE = "test-results/seed.json";
-export const sessionFile = (who: "ana" | "bo") =>
+export const PEOPLE = ["ana", "bo", "dee", "cleo"] as const;
+export const sessionFile = (who: (typeof PEOPLE)[number]) =>
   `test-results/session-${who}.json`;
 
 export function seeded() {
@@ -25,3 +32,7 @@ export function seeded() {
     incident: `${workspace}/incidents/${seed.incidentId}`,
   };
 }
+
+/** Past the skeleton: a page is only itself once its data is there. */
+export const loaded = (page: Page) =>
+  expect(page.getByText("Loading…")).toHaveCount(0);

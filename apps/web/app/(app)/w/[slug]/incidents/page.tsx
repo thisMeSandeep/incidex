@@ -4,6 +4,7 @@ import Form from "next/form";
 import Link from "next/link";
 import { Suspense } from "react";
 import { LocalTime } from "@/components/local-time";
+import { ListSkeleton } from "@/components/skeleton";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { fieldClass } from "@/components/ui/input";
 import { requireWorkspace } from "@/lib/session";
@@ -13,9 +14,7 @@ export default function IncidentsPage({
   searchParams,
 }: PageProps<"/w/[slug]/incidents">) {
   return (
-    <Suspense
-      fallback={<p className="text-sm text-muted-foreground">Loading…</p>}
-    >
+    <Suspense fallback={<ListSkeleton title="Incidents" search />}>
       <Incidents params={params} searchParams={searchParams} />
     </Suspense>
   );

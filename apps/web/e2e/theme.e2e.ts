@@ -8,7 +8,7 @@ const expectTheme = (page: Page, theme: keyof typeof CANVAS) =>
   expect(page.locator("body")).toHaveCSS("background-color", CANVAS[theme]);
 
 async function choose(page: Page, name: "System" | "Light" | "Dark") {
-  await page.getByRole("button", { name: "Theme" }).click();
+  await page.getByRole("button", { name: "Account" }).click();
   await page.getByRole("menuitemradio", { name }).click();
 }
 
@@ -48,7 +48,7 @@ test("a saved dark theme is there before anything is drawn, without hydration er
     }).observe(document, { childList: true, subtree: true });
   });
   await page.goto(seeded().members);
-  await expect(page.getByRole("button", { name: "Theme" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Account" })).toBeVisible();
   expect(
     await page.evaluate(() => (window as { firstClass?: string }).firstClass),
   ).toMatch(/\bdark\b/);

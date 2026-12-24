@@ -3,13 +3,10 @@
 import { MonitorIcon, MoonIcon, SunIcon } from "lucide-react";
 import { ThemeProvider as NextThemesProvider, useTheme } from "next-themes";
 import type { ReactNode } from "react";
-import { Button } from "@/components/ui/button";
 import {
-  DropdownMenu,
-  DropdownMenuContent,
+  DropdownMenuLabel,
   DropdownMenuRadioGroup,
   DropdownMenuRadioItem,
-  DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 
 /**
@@ -37,27 +34,18 @@ const THEMES = [
   { value: "dark", label: "Dark", Icon: MoonIcon },
 ];
 
-export function ThemeMenu() {
+/** The three choices, for inside a menu. */
+export function ThemeChoices() {
   const { theme, setTheme } = useTheme();
   return (
-    <DropdownMenu>
-      <DropdownMenuTrigger
-        render={<Button variant="ghost" size="icon" aria-label="Theme" />}
-      >
-        {/* Chosen by CSS: the server does not know the theme, so it cannot pick one. */}
-        <SunIcon aria-hidden="true" className="dark:hidden" />
-        <MoonIcon aria-hidden="true" className="hidden dark:block" />
-      </DropdownMenuTrigger>
-      <DropdownMenuContent>
-        <DropdownMenuRadioGroup value={theme} onValueChange={setTheme}>
-          {THEMES.map(({ value, label, Icon }) => (
-            <DropdownMenuRadioItem key={value} value={value} closeOnClick>
-              <Icon aria-hidden="true" />
-              {label}
-            </DropdownMenuRadioItem>
-          ))}
-        </DropdownMenuRadioGroup>
-      </DropdownMenuContent>
-    </DropdownMenu>
+    <DropdownMenuRadioGroup value={theme} onValueChange={setTheme}>
+      <DropdownMenuLabel>Theme</DropdownMenuLabel>
+      {THEMES.map(({ value, label, Icon }) => (
+        <DropdownMenuRadioItem key={value} value={value} closeOnClick>
+          <Icon aria-hidden="true" />
+          {label}
+        </DropdownMenuRadioItem>
+      ))}
+    </DropdownMenuRadioGroup>
   );
 }

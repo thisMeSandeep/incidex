@@ -1,6 +1,7 @@
 import { can } from "@incidex/core";
 import Link from "next/link";
 import { Suspense } from "react";
+import { FormSkeleton } from "@/components/skeleton";
 import { incidentChoices } from "@/lib/incident-choices";
 import { requireWorkspace } from "@/lib/session";
 import { SolutionForm } from "../solution-form";
@@ -10,9 +11,7 @@ export default function NewSolutionPage({
   searchParams,
 }: PageProps<"/w/[slug]/solutions/new">) {
   return (
-    <Suspense
-      fallback={<p className="text-sm text-muted-foreground">Loading…</p>}
-    >
+    <Suspense fallback={<FormSkeleton title="Record a solution" />}>
       <NewSolution params={params} searchParams={searchParams} />
     </Suspense>
   );

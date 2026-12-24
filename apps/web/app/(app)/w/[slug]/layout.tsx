@@ -1,46 +1,51 @@
-import { can } from "@incidex/core";
-import Link from "next/link";
+import { can, listMyWorkspaces } from "@incidex/core";
 import { Suspense } from "react";
+import { SidebarSkeleton } from "@/components/skeleton";
+import { WorkspaceSidebar } from "@/components/workspace-sidebar";
 import { requireWorkspace } from "@/lib/session";
 
-// Not async: params is awaited inside the boundary, so the frame renders without waiting.
+// Not async: params is awaited inside the boundary, so the frame renders without waiting. Every
+// page also checks the session and the workspace itself (see lib/session.ts for why).
 export default function WorkspaceLayout({
   children,
   params,
 }: LayoutProps<"/w/[slug]">) {
   return (
-    <div className="mx-auto flex w-full max-w-3xl flex-col gap-6 px-4 py-8">
-      <Suspense fallback={<nav className="h-6" />}>
-        <WorkspaceNav params={params} />
+    <div className="flex flex-1 flex-col md:flex-row">
+      <a
+        href="#content"
+        className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 focus:rounded-full focus:bg-primary focus:px-4 focus:py-2 focus:text-sm focus:text-primary-foreground"
+      >
+        Skip to content
+      </a>
+      <Suspense fallback={<SidebarSkeleton />}>
+        <Sidebar params={params} />
       </Suspense>
-      {children}
+      {/* The target of the skip link, so it can take the focus; it is not a control. */}
+      <div
+        id="content"
+        tabIndex={-1}
+        className="min-w-0 flex-1 scroll-mt-14 outline-hidden"
+      >
+        <div className="mx-auto flex w-full max-w-3xl flex-col gap-6 px-4 py-6 md:px-8 md:py-10">
+          {children}
+        </div>
+      </div>
     </div>
   );
 }
 
-async function WorkspaceNav({ params }: { params: Promise<{ slug: string }> }) {
+async function Sidebar({ params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params;
-  const { workspace, actor } = await requireWorkspace(slug);
+  const { user, workspace, actor } = await requireWorkspace(slug);
+  const workspaces = await listMyWorkspaces(user);
+  // Only what is shown: these props are sent to the browser.
   return (
-    <nav className="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm">
-      <span className="font-semibold">{workspace.name}</span>
-      <Link href={`/w/${slug}`} className="hover:underline">
-        Overview
-      </Link>
-      <Link href={`/w/${slug}/incidents`} className="hover:underline">
-        Incidents
-      </Link>
-      <Link href={`/w/${slug}/solutions`} className="hover:underline">
-        Solutions
-      </Link>
-      <Link href={`/w/${slug}/members`} className="hover:underline">
-        Members
-      </Link>
-      {can(actor, "agents.manage") && (
-        <Link href={`/w/${slug}/agents`} className="hover:underline">
-          Agents
-        </Link>
-      )}
-    </nav>
+    <WorkspaceSidebar
+      current={{ slug: workspace.slug, name: workspace.name }}
+      workspaces={workspaces.map((w) => ({ slug: w.slug, name: w.name }))}
+      user={{ name: user.name, email: user.email }}
+      showAgents={can(actor, "agents.manage")}
+    />
   );
 }

@@ -1,5 +1,5 @@
 import { expect, type Page, test } from "@playwright/test";
-import { seeded, sessionFile } from "./seeded";
+import { loaded, seeded, sessionFile } from "./seeded";
 
 const password = (page: Page) => page.getByLabel("Password", { exact: true });
 
@@ -60,6 +60,7 @@ test("on phones nothing scrolls sideways, and the ring stays off the logo", asyn
     ]) {
       await page.goto(path);
       await expect(page.getByRole("heading").first()).toBeVisible();
+      await loaded(page);
       const extra = await page.evaluate(
         () => document.documentElement.scrollWidth - window.innerWidth,
       );
