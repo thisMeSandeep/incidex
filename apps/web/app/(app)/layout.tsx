@@ -1,9 +1,9 @@
 import Link from "next/link";
 import { type ReactNode, Suspense } from "react";
 import { Logo } from "@/components/logo";
+import { SignOutButton } from "@/components/sign-out-button";
 import { ThemeMenu } from "@/components/theme";
 import { requireUser } from "@/lib/session";
-import { SignOutButton } from "./sign-out-button";
 
 /**
  * The app area's frame. The header is static; only the part that needs the session streams

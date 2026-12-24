@@ -45,6 +45,7 @@ test.describe("logged in", () => {
     expect(box?.width).toBeCloseTo((20 * 134) / 26, 0);
     await expect(theme).toBeInViewport({ ratio: 1 });
     await logo.click();
-    await expect(page).toHaveURL("/home");
+    // /home sends members on to their workspace.
+    await expect(page).toHaveURL(`/w/${seeded().slug}`);
   });
 });

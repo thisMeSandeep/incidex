@@ -18,7 +18,7 @@ export default async function globalSetup(config: FullConfig) {
     });
     await page.goto("/sign-in");
     await page.getByLabel("Email").fill(seed[who]);
-    await page.getByLabel("Password").fill(seed.password);
+    await page.getByLabel("Password", { exact: true }).fill(seed.password);
     await page.getByRole("button", { name: "Log in" }).click();
     await page.waitForURL("**/home");
     await page.context().storageState({ path: sessionFile(who) });

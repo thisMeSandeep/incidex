@@ -7,6 +7,9 @@ export interface Seed {
   password: string;
   ana: string;
   bo: string;
+  /** An open invite: the address, and the path of its link. */
+  invited: string;
+  invite: string;
 }
 
 export const SEED_FILE = "test-results/seed.json";

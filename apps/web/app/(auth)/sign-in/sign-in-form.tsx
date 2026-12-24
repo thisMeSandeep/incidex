@@ -4,10 +4,18 @@ import { firstFieldErrors, signInSchema } from "@incidex/shared";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { type SubmitEvent, useState } from "react";
+import { AuthHeading } from "@/components/auth-frame";
 import { authClient } from "@/lib/auth-client";
 import { verifyEmailCallbackURL } from "@/lib/auth-urls";
 import { safeNext } from "@/lib/safe-next";
-import { Field, FormError, GithubButton, SubmitButton } from "../form-ui";
+import {
+  Field,
+  FormError,
+  focusFirstError,
+  GithubButton,
+  OrDivider,
+  SubmitButton,
+} from "../form-ui";
 import { ResendVerification } from "../resend-verification";
 
 export function SignInForm() {
@@ -29,7 +37,9 @@ export function SignInForm() {
       Object.fromEntries(new FormData(event.currentTarget)),
     );
     if (!parsed.success) {
-      setFieldErrors(firstFieldErrors(parsed.error));
+      const errors = firstFieldErrors(parsed.error);
+      setFieldErrors(errors);
+      focusFirstError(event.currentTarget, errors);
       return;
     }
     setFieldErrors({});
@@ -61,7 +71,9 @@ export function SignInForm() {
 
   return (
     <>
-      <h1 className="text-2xl font-semibold">Log in to Incidex</h1>
+      <AuthHeading title="Log in to Incidex" />
+      <GithubButton next={next} />
+      <OrDivider />
       <form onSubmit={onSubmit} noValidate className="flex flex-col gap-4">
         <Field
           label="Email"
@@ -94,12 +106,11 @@ export function SignInForm() {
           <ResendVerification email={unverifiedEmail} next={next} justSent />
         </div>
       )}
-      <GithubButton next={next} />
-      <p className="text-sm text-muted-foreground">
+      <p className="text-center text-sm text-muted-foreground">
         New to Incidex?{" "}
         <Link
           href={`/sign-up?next=${encodeURIComponent(next)}`}
-          className="font-medium underline"
+          className="font-medium text-foreground underline underline-offset-4"
         >
           Create an account
         </Link>

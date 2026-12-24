@@ -1,6 +1,8 @@
+import { LinkIcon } from "lucide-react";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { Suspense } from "react";
+import { AuthHeading, AuthSkeleton } from "@/components/auth-frame";
 import { safeNext } from "@/lib/safe-next";
 import { ResendVerification } from "../resend-verification";
 
@@ -14,9 +16,7 @@ export default function VerifyEmailPage({
   searchParams,
 }: PageProps<"/verify-email">) {
   return (
-    <Suspense
-      fallback={<p className="text-sm text-muted-foreground">Loading…</p>}
-    >
+    <Suspense fallback={<AuthSkeleton rows={3} />}>
       <VerifyEmail searchParams={searchParams} />
     </Suspense>
   );
@@ -51,14 +51,15 @@ async function VerifyEmail({
   const { title, body } = MESSAGES[error] ?? FALLBACK;
   return (
     <>
-      <h1 className="text-2xl font-semibold">{title}</h1>
-      <p className="text-muted-foreground">{body}</p>
+      <AuthHeading icon={<LinkIcon />} title={title}>
+        {body}
+      </AuthHeading>
       <ResendVerification next={next} />
-      <p className="text-sm text-muted-foreground">
+      <p className="text-center text-sm text-muted-foreground">
         Already confirmed?{" "}
         <Link
           href={`/sign-in?next=${encodeURIComponent(next)}`}
-          className="font-medium underline"
+          className="font-medium text-foreground underline underline-offset-4"
         >
           Log in
         </Link>

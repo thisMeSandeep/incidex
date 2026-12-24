@@ -1,6 +1,7 @@
 "use client";
 
 // Small building blocks shared by the sign-in and sign-up forms.
+import { EyeIcon, EyeOffIcon } from "lucide-react";
 import { useId, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -12,6 +13,7 @@ export function Field({
   type = "text",
   autoComplete,
   defaultValue,
+  hint,
   error,
 }: {
   label: string;
@@ -19,34 +21,69 @@ export function Field({
   type?: string;
   autoComplete?: string;
   defaultValue?: string;
+  /** A rule worth knowing before typing. An error takes its place. */
+  hint?: string;
   error?: string;
 }) {
   // Not the name: Next.js keeps the page you came from in the document, hidden, and sign-in
   // and sign-up share field names.
   const id = useId();
-  const errorId = `${id}-error`;
+  const noteId = `${id}-note`;
+  const note = error ?? hint;
+  const [shown, setShown] = useState(false);
+  const isPassword = type === "password";
   return (
-    <label htmlFor={id} className="flex flex-col gap-1 text-sm font-medium">
-      {label}
-      <Input
-        id={id}
-        name={name}
-        type={type}
-        autoComplete={autoComplete}
-        defaultValue={defaultValue}
-        aria-invalid={Boolean(error)}
-        aria-describedby={error ? errorId : undefined}
-      />
-      {error && (
+    <div className="flex flex-col gap-1.5 text-sm">
+      <label htmlFor={id} className="font-medium">
+        {label}
+      </label>
+      <div className="relative">
+        <Input
+          id={id}
+          name={name}
+          type={isPassword && shown ? "text" : type}
+          autoComplete={autoComplete}
+          defaultValue={defaultValue}
+          aria-invalid={Boolean(error)}
+          aria-describedby={note ? noteId : undefined}
+          className={
+            isPassword ? "w-full pr-10 pointer-coarse:pr-12" : "w-full"
+          }
+        />
+        {isPassword && (
+          <button
+            type="button"
+            aria-label={shown ? "Hide password" : "Show password"}
+            onClick={() => setShown(!shown)}
+            className="absolute inset-y-0 right-0 flex w-10 cursor-pointer items-center justify-center rounded-md text-muted-foreground transition-colors duration-150 ease-quiet hover:text-foreground focus-visible:-outline-offset-4 pointer-coarse:w-12 [&_svg]:size-4"
+          >
+            {shown ? <EyeOffIcon /> : <EyeIcon />}
+          </button>
+        )}
+      </div>
+      {note && (
         <span
-          id={errorId}
-          className="text-xs font-normal text-destructive-foreground"
+          id={noteId}
+          className={`text-xs ${error ? "text-destructive-foreground" : "text-muted-foreground"}`}
         >
-          {error}
+          {note}
         </span>
       )}
-    </label>
+    </div>
   );
+}
+
+/** After a refused submit: to the first field that needs changing, in the order shown. */
+export function focusFirstError(
+  form: HTMLFormElement,
+  errors: Record<string, string>,
+) {
+  for (const field of form.elements) {
+    if (field instanceof HTMLInputElement && errors[field.name]) {
+      field.focus();
+      return;
+    }
+  }
 }
 
 export function SubmitButton({
@@ -104,9 +141,25 @@ export function GithubButton({ next }: { next: string }) {
         variant="outline"
         className="w-full"
       >
+        {/* A mask, not an image: the file is black, and this follows the text colour. */}
+        <span
+          aria-hidden="true"
+          className="size-4 bg-current mask-[url(/github.svg)] mask-contain mask-no-repeat"
+        />
         Continue with GitHub
       </Button>
       <FormError message={error} />
+    </div>
+  );
+}
+
+/** Between the GitHub button and the email form. */
+export function OrDivider() {
+  return (
+    <div className="flex items-center gap-3 text-xs text-muted-foreground">
+      <span className="h-px flex-1 bg-border" />
+      or with email
+      <span className="h-px flex-1 bg-border" />
     </div>
   );
 }

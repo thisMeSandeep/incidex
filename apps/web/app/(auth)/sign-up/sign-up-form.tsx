@@ -1,13 +1,26 @@
 "use client";
 
-import { firstFieldErrors, signUpSchema } from "@incidex/shared";
+import {
+  firstFieldErrors,
+  PASSWORD_MIN_LENGTH,
+  signUpSchema,
+} from "@incidex/shared";
+import { MailIcon } from "lucide-react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { type SubmitEvent, useState } from "react";
+import { AuthHeading } from "@/components/auth-frame";
 import { authClient } from "@/lib/auth-client";
 import { verifyEmailCallbackURL } from "@/lib/auth-urls";
 import { safeNext } from "@/lib/safe-next";
-import { Field, FormError, GithubButton, SubmitButton } from "../form-ui";
+import {
+  Field,
+  FormError,
+  focusFirstError,
+  GithubButton,
+  OrDivider,
+  SubmitButton,
+} from "../form-ui";
 import { ResendVerification } from "../resend-verification";
 
 export function SignUpForm() {
@@ -29,7 +42,9 @@ export function SignUpForm() {
       Object.fromEntries(new FormData(event.currentTarget)),
     );
     if (!parsed.success) {
-      setFieldErrors(firstFieldErrors(parsed.error));
+      const errors = firstFieldErrors(parsed.error);
+      setFieldErrors(errors);
+      focusFirstError(event.currentTarget, errors);
       return;
     }
     setFieldErrors({});
@@ -56,12 +71,12 @@ export function SignUpForm() {
   if (sentTo) {
     return (
       <>
-        <h1 className="text-2xl font-semibold">Check your inbox</h1>
-        <p className="text-muted-foreground">
-          We sent a confirmation link to <strong>{sentTo}</strong>. Open it to
-          finish creating your account. It expires in 24 hours.
-        </p>
-        <div className="flex flex-col gap-2 text-sm text-muted-foreground">
+        <AuthHeading icon={<MailIcon />} title="Check your inbox">
+          We sent a confirmation link to{" "}
+          <strong className="font-medium text-foreground">{sentTo}</strong>.
+          Open it to finish creating your account. It expires in 24 hours.
+        </AuthHeading>
+        <div className="flex flex-col gap-3 border-t pt-6 text-sm text-muted-foreground">
           <p className="font-medium text-foreground">No email?</p>
           <p>
             It can take a minute or two. Check your spam folder, then send it
@@ -73,7 +88,7 @@ export function SignUpForm() {
             <button
               type="button"
               onClick={() => setSentTo(undefined)}
-              className="font-medium underline"
+              className="cursor-pointer font-medium text-foreground underline underline-offset-4"
             >
               Sign up again
             </button>
@@ -85,7 +100,13 @@ export function SignUpForm() {
 
   return (
     <>
-      <h1 className="text-2xl font-semibold">Create your account</h1>
+      <AuthHeading title="Create your account">
+        {invitedEmail
+          ? `Your invite is for ${invitedEmail}, so sign up with that address.`
+          : "One live page per incident, for your team and its AI agents."}
+      </AuthHeading>
+      <GithubButton next={next} />
+      <OrDivider />
       <form onSubmit={onSubmit} noValidate className="flex flex-col gap-4">
         <Field
           label="Name"
@@ -106,6 +127,7 @@ export function SignUpForm() {
           name="password"
           type="password"
           autoComplete="new-password"
+          hint={`At least ${PASSWORD_MIN_LENGTH} characters.`}
           error={fieldErrors.password}
         />
         <FormError message={formError} />
@@ -113,12 +135,11 @@ export function SignUpForm() {
           {pending ? "Creating account…" : "Sign up"}
         </SubmitButton>
       </form>
-      <GithubButton next={next} />
-      <p className="text-sm text-muted-foreground">
+      <p className="text-center text-sm text-muted-foreground">
         Already have an account?{" "}
         <Link
           href={`/sign-in?next=${encodeURIComponent(next)}`}
-          className="font-medium underline"
+          className="font-medium text-foreground underline underline-offset-4"
         >
           Log in
         </Link>

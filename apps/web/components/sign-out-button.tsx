@@ -5,7 +5,8 @@ import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { authClient } from "@/lib/auth-client";
 
-export function SignOutButton() {
+/** `next`: where to land after logging in again, e.g. as someone else. */
+export function SignOutButton({ next }: { next?: string }) {
   const router = useRouter();
   const [pending, setPending] = useState(false);
 
@@ -13,7 +14,9 @@ export function SignOutButton() {
     setPending(true);
     // Deletes the session row on the server and clears the cookie.
     await authClient.signOut();
-    router.replace("/sign-in");
+    router.replace(
+      next ? `/sign-in?next=${encodeURIComponent(next)}` : "/sign-in",
+    );
     router.refresh();
   }
 

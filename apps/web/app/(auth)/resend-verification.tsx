@@ -92,8 +92,10 @@ export function ResendVerification({
       <Button
         type="submit"
         disabled={pending || cooldown > 0}
-        variant="outline"
-        size="sm"
+        // On its own page this is the main action; under other text it is a second try.
+        variant={email ? "outline" : "default"}
+        size={email ? "sm" : "default"}
+        className={email ? undefined : "w-full"}
       >
         {label}
       </Button>

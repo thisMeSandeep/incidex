@@ -25,7 +25,7 @@ test("a button shows an outline for the keyboard, not for the mouse", async ({
 }) => {
   await page.goto("/sign-in");
   const button = page.getByRole("button", { name: "Log in" });
-  await page.getByLabel("Password").focus();
+  await page.getByRole("button", { name: "Show password" }).focus();
   await page.keyboard.press("Tab");
   await expect(button).toBeFocused();
   await expect(button).toHaveCSS("outline-style", "solid");

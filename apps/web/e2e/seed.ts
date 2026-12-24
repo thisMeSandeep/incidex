@@ -1,8 +1,9 @@
 // Fills the *_test database for the browser tests and prints what they need to know. Run with
 // Bun by global-setup.ts: Playwright's own loader does not read our packages' TypeScript.
-import { addTimelineEvent, createIncident } from "@incidex/core";
+import { addTimelineEvent, createIncident, inviteMember } from "@incidex/core";
 import {
   addMember,
+  devOutbox,
   emptyTestDatabase,
   givePassword,
   makeUser,
@@ -33,6 +34,12 @@ for (const body of ["Rolled back to v2.13.", "Restarted the pods."]) {
   });
 }
 
+// The token exists only in the email: the database has its hash.
+const invited = "cleo@example.test";
+await inviteMember(actor, { email: invited, role: "responder" });
+const invite = devOutbox.at(-1)?.text.match(/\/invite\/[\w-]+/)?.[0];
+if (!invite) throw new Error("No invite link in the email.");
+
 console.log(
   JSON.stringify({
     slug: workspace.slug,
@@ -40,6 +47,8 @@ console.log(
     password,
     ana: ana.email,
     bo: bo.email,
+    invited,
+    invite,
   }),
 );
 process.exit(0); // Open database and Redis connections would keep it running.

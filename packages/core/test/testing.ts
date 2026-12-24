@@ -10,6 +10,7 @@ import { emptyEmbeddingQueue } from "../src/embeddings/service";
 import { emptyPostmortemQueue } from "../src/postmortem/service";
 
 export { migrateTestDb, testDatabaseUrl } from "@incidex/db/testing";
+export { devOutbox } from "../src/email/mailer";
 export { setQueryEmbedderForTests } from "../src/embeddings/query";
 export { embedRow } from "../src/embeddings/service";
 export { setTimelineExtractorForTests } from "../src/extraction/service";
