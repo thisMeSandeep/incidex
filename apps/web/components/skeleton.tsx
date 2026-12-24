@@ -55,11 +55,23 @@ export function ListSkeleton({
   );
 }
 
-/** A card of rows, for a list whose title is already there. */
+/** The incident table, whose title and filters are already there. */
 export function RowsSkeleton() {
   return (
     <Loading>
-      <CardOfRows />
+      <div className="divide-y divide-border rounded-xl border bg-card">
+        <div className="hidden h-10 @3xl:block" />
+        {rows(6).map((row) => (
+          <div
+            key={row}
+            className="flex h-17 items-center gap-8 px-4 @3xl:h-12"
+          >
+            <Skeleton className="h-4 flex-1" />
+            <Skeleton className="hidden h-4 w-1/3 @3xl:block" />
+            <Skeleton className="h-3 w-14" />
+          </div>
+        ))}
+      </div>
     </Loading>
   );
 }
@@ -88,6 +100,36 @@ export function OverviewSkeleton() {
           <div className="flex flex-col gap-3">
             <Skeleton className="h-56 rounded-xl" />
             <Skeleton className="h-36 rounded-xl" />
+          </div>
+        </div>
+      </Loading>
+    </div>
+  );
+}
+
+/** One incident: its title, the bar with its status, and two columns of cards. */
+export function IncidentSkeleton() {
+  return (
+    <div data-wide className="@container">
+      <Loading>
+        <Skeleton className="h-4 w-20" />
+        <div className="flex flex-col gap-2.5">
+          <Skeleton className="h-8 w-2/3" />
+          <Skeleton className="h-4 w-1/2" />
+        </div>
+        <div className="flex gap-2">
+          <Skeleton className="h-7.5 w-32 rounded-full" />
+          <Skeleton className="h-7.5 w-16 rounded-full" />
+          <Skeleton className="h-7.5 w-24 rounded-full" />
+        </div>
+        <div className="grid items-start gap-3 @3xl:grid-cols-[1.65fr_1fr]">
+          <div className="flex flex-col gap-3">
+            <Skeleton className="h-40 rounded-xl" />
+            <Skeleton className="h-72 rounded-xl" />
+          </div>
+          <div className="hidden flex-col gap-3 @3xl:flex">
+            <Skeleton className="h-40 rounded-xl" />
+            <Skeleton className="h-48 rounded-xl" />
           </div>
         </div>
       </Loading>

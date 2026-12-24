@@ -1392,6 +1392,25 @@ export function applyRowEvent<T extends CachedRow>(
   return next.sort(order);
 }
 
+/** The rows of `cached`, each in its newer version. Adds and removes none. */
+export function newestRows<T extends CachedRow>(
+  cached: T[],
+  rendered: T[],
+): T[] {
+  if (cached === rendered) return cached;
+  const byId = new Map(rendered.map((row) => [row.id, row]));
+  let changed = false;
+  const rows = cached.map((row) => {
+    const other = byId.get(row.id);
+    if (!other || Date.parse(other.updatedAt) <= Date.parse(row.updatedAt)) {
+      return row;
+    }
+    changed = true;
+    return other;
+  });
+  return changed ? rows : cached;
+}
+
 /** Timeline order: when it happened, then id (as the server sorts it). */
 export function byOccurredAt(
   a: { occurredAt: string; id: string },

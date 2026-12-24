@@ -45,7 +45,12 @@ const { user: gus, actor: gusActor } = await addMember(
   "Gus",
   "responder",
 );
-for (const user of [ana, bo, dee, cleo, fay, gus])
+// Hana, Ivo and Jo (a viewer) are on one incident together (step U.5).
+const hana = await makeUser("Hana");
+const { workspace: shared, actor: hanaActor } = await makeWorkspace(hana);
+const { user: ivo } = await addMember(shared, "Ivo", "responder");
+const { user: jo } = await addMember(shared, "Jo", "viewer");
+for (const user of [ana, bo, dee, cleo, fay, gus, hana, ivo, jo])
   await givePassword(user.id, password);
 
 const incident = await createIncident(actor, {
@@ -156,6 +161,46 @@ await addTimelineEvent(agent, {
   body: "The WAL archive command has exited 1 since 09:12.",
 });
 
+const together = async (title: string, description = "") =>
+  (await createIncident(hanaActor, { title, severity: "SEV2", description }))
+    .id;
+const worked = await together(
+  "Payments time out at checkout",
+  `Since 09:40 one in five card payments times out.\n${"The provider says all is well on their side. ".repeat(12)}`,
+);
+const { actor: helper } = await makeAgent(shared, hana.id, "Claude Code");
+await addFinding(helper, {
+  incidentId: worked,
+  kind: "hypothesis",
+  statement: "The connection pool runs out while refunds are processed.",
+  confidence: "medium",
+  evidence: Array.from(
+    { length: 200 },
+    (_, i) =>
+      `09:4${i % 10} pool exhausted, waiting=${i} ${"x".repeat(i % 90)}`,
+  ).join("\n"),
+});
+for (let i = 1; i <= 25; i++) {
+  await addTimelineEvent(hanaActor, {
+    incidentId: worked,
+    eventType: "detection",
+    body: `Alert ${i} fired.`,
+  });
+}
+for (const [title, dueDate] of [
+  ["Raise the pool limit", "2026-01-05"],
+  ["Tell the provider", "2099-12-28"],
+] as const) {
+  await createActionItem(hanaActor, {
+    incidentId: worked,
+    title,
+    dueDate,
+    ownerId: ivo.id,
+  });
+}
+// Nothing on it yet, and a title without a place to break.
+const fresh = await together(`Error_in_${"checkout".repeat(20)}`);
+
 // The token exists only in the email: the database has its hash.
 const invited = "someone@example.test";
 await inviteMember(actor, { email: invited, role: "responder" });
@@ -175,6 +220,12 @@ console.log(
     fay: fay.email,
     gus: gus.email,
     busy: busy.slug,
+    hana: hana.email,
+    ivo: ivo.email,
+    jo: jo.email,
+    shared: shared.slug,
+    worked,
+    fresh,
     deesWorkspaces: [own, other].map(({ slug, name }) => ({ slug, name })),
     invited,
     invite,

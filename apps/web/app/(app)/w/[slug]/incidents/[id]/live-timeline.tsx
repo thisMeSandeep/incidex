@@ -5,17 +5,24 @@
 // through an outbox (4.7), so they are shown at once and sent when the connection allows.
 import { byOccurredAt, type RowEvent } from "@incidex/shared";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { deleteTimelineEventAction } from "@/actions/timeline-events";
+import {
+  deleteTimelineEventAction,
+  updateTimelineEventAction,
+} from "@/actions/timeline-events";
 import { ActionForm } from "@/components/action-form";
 import { useConfirm } from "@/components/confirm";
 import { LocalTime } from "@/components/local-time";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Writers } from "@/components/writers";
+import { useArrivals } from "@/lib/use-arrivals";
+import { EditForm, useEditing } from "./edit-form";
 import { ExtractEvents } from "./extract-events";
+import { ListProblem } from "./live-incident";
 import { type Pending, sendEvent, TimelineOutbox } from "./outbox";
-import { AddTimelineEventForm, EditTimelineEventForm } from "./timeline-forms";
-import { refetchProblem, useLiveRows } from "./use-live-rows";
+import { useTabMark } from "./panels";
+import { AddTimelineEventForm, Fields } from "./timeline-forms";
+import { useLiveRows } from "./use-live-rows";
 
 /** A timeline row as JSON carries it: dates as ISO strings. */
 export interface TimelineRow {
@@ -103,7 +110,17 @@ export function LiveTimeline({
   }, [listening, outbox]);
 
   const saved = live.rows;
-  const problem = refetchProblem(live.error, "the timeline");
+  // On a phone the timeline can be behind another tab.
+  useTabMark(
+    "timeline",
+    pending.some((item) => item.state === "failed")
+      ? ", an event was not saved"
+      : pending.some((item) => item.state === "waiting")
+        ? ", an event is not sent yet"
+        : undefined,
+  );
+  const list = useRef<HTMLOListElement>(null);
+  useArrivals(list, saved);
   // The list as shown: saved rows, and this page's unsent ones not among them yet.
   const savedIds = new Set(saved.map((row) => row.id));
   const events: Shown[] = [
@@ -112,7 +129,7 @@ export function LiveTimeline({
   ].sort(byOccurredAt);
 
   return (
-    <div className="flex flex-col gap-3">
+    <div className="flex flex-col gap-3 px-4 pb-4">
       {!listening && !live.refused && (
         <p className="text-sm text-muted-foreground">
           Offline: others' new events appear when the connection is back. Events
@@ -120,26 +137,11 @@ export function LiveTimeline({
           connection.
         </p>
       )}
-      {problem && (
-        <p
-          role="alert"
-          className="flex items-center gap-3 text-sm text-destructive-foreground"
-        >
-          {problem}
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            onClick={live.refetch}
-          >
-            Try again
-          </Button>
-        </p>
-      )}
+      <ListProblem live={live} what="the timeline" />
       {events.length === 0 ? (
         <p className="text-sm text-muted-foreground">No events yet.</p>
       ) : (
-        <ol className="divide-y divide-border rounded-lg border bg-card">
+        <ol ref={list} className="-mx-4 divide-y divide-border border-y">
           {events.map((event) =>
             "state" in event ? (
               <PendingEvent
@@ -149,43 +151,12 @@ export function LiveTimeline({
                 onDiscard={() => outbox.discard(event.id)}
               />
             ) : (
-              <li key={event.id} className="flex flex-col gap-1 p-3 text-sm">
-                <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-                  <span className="font-medium">
-                    <LocalTime value={event.occurredAt} />
-                  </span>
-                  <Badge>{event.eventType}</Badge>
-                  <Writers row={event} />
-                  {canEdit && (
-                    <ActionForm
-                      action={deleteTimelineEventAction}
-                      hidden={{ slug, timelineEventId: event.id }}
-                      label="Delete"
-                      variant="danger"
-                      confirm={{
-                        title: "Delete this event?",
-                        description: "This cannot be undone.",
-                      }}
-                      className="ml-auto flex flex-col gap-2"
-                    />
-                  )}
-                </div>
-                {/* Plain text: whatever a person or agent wrote is shown, never run as HTML. */}
-                <p className="whitespace-pre-wrap break-words">{event.body}</p>
-                {canEdit && (
-                  <details>
-                    <summary className="cursor-pointer text-muted-foreground">
-                      Edit
-                    </summary>
-                    {/* Remounts when the event changes, so the form shows the saved values. */}
-                    <EditTimelineEventForm
-                      key={event.updatedAt}
-                      slug={slug}
-                      event={event}
-                    />
-                  </details>
-                )}
-              </li>
+              <SavedEvent
+                key={event.id}
+                slug={slug}
+                event={event}
+                canEdit={canEdit}
+              />
             ),
           )}
         </ol>
@@ -209,6 +180,81 @@ export function LiveTimeline({
 
 type Shown = TimelineRow | Pending;
 
+function SavedEvent({
+  slug,
+  event,
+  canEdit,
+}: {
+  slug: string;
+  event: TimelineRow;
+  canEdit: boolean;
+}) {
+  const { editing, button, open, close } = useEditing();
+  return (
+    <li
+      data-row={event.id}
+      className="flex flex-col items-start gap-1 px-4 py-3 text-sm"
+    >
+      <div className="flex w-full flex-wrap items-center gap-x-3 gap-y-1">
+        <span className="font-medium">
+          <LocalTime value={event.occurredAt} />
+        </span>
+        <Badge>{event.eventType}</Badge>
+        <Writers row={event} />
+        {canEdit && (
+          <ActionForm
+            action={deleteTimelineEventAction}
+            hidden={{ slug, timelineEventId: event.id }}
+            label="Delete"
+            variant="danger"
+            confirm={{
+              title: "Delete this event?",
+              description: "This cannot be undone.",
+            }}
+            className="ml-auto flex flex-col gap-2"
+          />
+        )}
+      </div>
+      {/* Plain text: whatever a person or agent wrote is shown, never run as HTML. */}
+      <p className="whitespace-pre-wrap wrap-anywhere">{event.body}</p>
+      {editing ? (
+        <div className="w-full pt-2">
+          <EditForm
+            action={updateTimelineEventAction}
+            hidden={{ slug, timelineEventId: event.id }}
+            values={{
+              occurredAt: event.occurredAt,
+              eventType: event.eventType,
+              body: event.body,
+            }}
+            names={{
+              occurredAt: "the time",
+              eventType: "the type",
+              body: "the text",
+            }}
+            changedBy={event.updatedByName}
+            onClose={close}
+          >
+            {(state, loaded) => <Fields state={state} defaults={loaded} />}
+          </EditForm>
+        </div>
+      ) : (
+        canEdit && (
+          <Button
+            ref={button}
+            variant="ghost"
+            size="sm"
+            className="-ml-3"
+            onClick={open}
+          >
+            Edit
+          </Button>
+        )
+      )}
+    </li>
+  );
+}
+
 /** An event this page added that the server has not confirmed yet. */
 function PendingEvent({
   event,
@@ -221,7 +267,7 @@ function PendingEvent({
 }) {
   const { dialog, ask } = useConfirm();
   return (
-    <li className="flex flex-col gap-1 bg-secondary p-3 text-sm">
+    <li className="flex flex-col gap-1 bg-secondary px-4 py-3 text-sm">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
         <span className="font-medium">
           <LocalTime value={event.occurredAt} />

@@ -6,18 +6,13 @@ import {
   TIMELINE_EVENT_TYPES,
   uuidv7,
 } from "@incidex/shared";
-import { useActionState, useState } from "react";
-import { updateTimelineEventAction } from "@/actions/timeline-events";
+import { useState } from "react";
 import { FormMessage } from "@/components/action-form";
 import { LocalDateTimeInput } from "@/components/local-datetime-input";
 import { Button } from "@/components/ui/button";
 import { fieldClass } from "@/components/ui/input";
 import type { ActionState } from "@/lib/action-state";
-import { reachable } from "@/lib/reachable";
-import { savedToast } from "@/lib/saved-toast";
 import type { NewEvent } from "./outbox";
-
-type Defaults = { occurredAt: string; eventType: string; body: string };
 
 /**
  * Checks a form made of `Fields` with the schema the server uses. Returns the event, or what
@@ -60,12 +55,13 @@ export function Fields({
   defaults,
 }: {
   state: ActionState;
-  defaults: Defaults;
+  defaults: Record<string, string>;
 }) {
   const errors = state.fieldErrors ?? {};
   // After a failed save, show what was typed (React resets the form after an action).
-  const value = (name: keyof Defaults) =>
-    state.values?.[name] ?? defaults[name];
+  // A select gets this as its key too: React's reset would put back the option it was first
+  // rendered with, not the new default.
+  const value = (name: string) => state.values?.[name] ?? defaults[name];
   return (
     <div className="flex flex-col gap-2">
       <div className="flex flex-wrap items-start gap-2">
@@ -80,6 +76,7 @@ export function Fields({
         </div>
         <div className="flex flex-col gap-1">
           <select
+            key={value("eventType")}
             name="eventType"
             aria-label="Type"
             defaultValue={value("eventType")}
@@ -155,52 +152,6 @@ export function AddTimelineEventForm({
       />
       <div className="flex items-center gap-3">
         <Button type="submit">Add event</Button>
-        <FormMessage
-          state={{
-            ...state,
-            error: state.fieldErrors ? undefined : state.error,
-          }}
-        />
-      </div>
-    </form>
-  );
-}
-
-/** Edits one event; sends only what changed (hidden original_* fields). */
-export function EditTimelineEventForm({
-  slug,
-  event,
-}: {
-  slug: string;
-  /** Dates as ISO strings, as the live timeline holds them (step 4.5). */
-  event: { id: string; occurredAt: string; eventType: string; body: string };
-}) {
-  const [state, action, pending] = useActionState(
-    reachable(savedToast(updateTimelineEventAction)),
-    {},
-  );
-  const loaded = {
-    occurredAt: event.occurredAt,
-    eventType: event.eventType,
-    body: event.body,
-  };
-  return (
-    <form action={action} className="flex flex-col gap-2 pt-2">
-      <input type="hidden" name="slug" value={slug} />
-      <input type="hidden" name="timelineEventId" value={event.id} />
-      {Object.entries(loaded).map(([name, value]) => (
-        <input
-          key={name}
-          type="hidden"
-          name={`original_${name}`}
-          value={value}
-        />
-      ))}
-      <Fields state={state} defaults={loaded} />
-      <div className="flex items-center gap-3">
-        <Button type="submit" disabled={pending} variant="outline" size="sm">
-          {pending ? "Saving…" : "Save"}
-        </Button>
         <FormMessage
           state={{
             ...state,

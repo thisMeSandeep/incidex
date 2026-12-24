@@ -4,15 +4,8 @@ import { useRef, useTransition } from "react";
 import { toast } from "sonner";
 import { setActionItemDoneAction } from "@/actions/action-items";
 import { takeCommandAction } from "@/actions/incidents";
-import type { FormAction } from "@/components/action-form";
 import { Button } from "@/components/ui/button";
-import { reachable } from "@/lib/reachable";
-
-const send = (action: FormAction, fields: Record<string, string>) => {
-  const data = new FormData();
-  for (const [name, value] of Object.entries(fields)) data.set(name, value);
-  return reachable(action)({}, data);
-};
+import { sendAction } from "@/lib/send-action";
 
 /**
  * One press, then the button is gone: the answer is a toast, and the keyboard's
@@ -72,7 +65,7 @@ export function TakeCommand({
       about={title}
       focusId={focusId}
       run={async () => {
-        const { ok, error } = await send(takeCommandAction, {
+        const { ok, error } = await sendAction(takeCommandAction, {
           slug,
           incidentId,
         });
@@ -96,7 +89,7 @@ export function MarkDone({
   focusId: string;
 }) {
   const setDone = async (done: boolean) => {
-    const { error } = await send(setActionItemDoneAction, {
+    const { error } = await sendAction(setActionItemDoneAction, {
       slug,
       actionItemId,
       done: String(done),

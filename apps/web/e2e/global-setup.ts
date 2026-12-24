@@ -1,6 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
-import { chromium, type FullConfig } from "@playwright/test";
+import { type FullConfig, request } from "@playwright/test";
 import { PEOPLE, SEED_FILE, type Seed, sessionFile } from "./seeded";
 
 /** Seeds the database, then logs everyone in once, for the tests to share. */
@@ -11,22 +11,24 @@ export default async function globalSetup(config: FullConfig) {
   mkdirSync("test-results", { recursive: true });
   writeFileSync(SEED_FILE, json);
 
-  const browser = await chromium.launch();
-  await Promise.all(
-    PEOPLE.map(async (who, i) => {
-      const page = await browser.newPage({
-        baseURL: config.projects[0]?.use.baseURL,
+  // Asked of the server, without a browser: only the session matters here, and nine pages at once
+  // are slow. auth-pages.e2e.ts logs in through the form.
+  const baseURL = config.projects[0]?.use.baseURL ?? "";
+  for (const [i, who] of PEOPLE.entries()) {
+    const client = await request.newContext({
+      baseURL,
+      extraHTTPHeaders: {
+        origin: baseURL,
         // As from different computers: log-in allows three tries in ten seconds from one address.
-        extraHTTPHeaders: { "x-forwarded-for": `203.0.113.${i + 1}` },
-      });
-      await page.goto("/sign-in");
-      await page.getByLabel("Email").fill(seed[who]);
-      await page.getByLabel("Password", { exact: true }).fill(seed.password);
-      await page.getByRole("button", { name: "Log in" }).click();
-      await page.waitForURL(who === "cleo" ? "**/home" : "**/w/*");
-      await page.context().storageState({ path: sessionFile(who) });
-      await page.close();
-    }),
-  );
-  await browser.close();
+        "x-forwarded-for": `203.0.113.${i + 1}`,
+      },
+    });
+    const answer = await client.post("/api/auth/sign-in/email", {
+      data: { email: seed[who], password: seed.password },
+    });
+    if (!answer.ok())
+      throw new Error(`${who} cannot log in: ${answer.status()}`);
+    await client.storageState({ path: sessionFile(who) });
+    await client.dispose();
+  }
 }

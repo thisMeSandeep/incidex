@@ -12,6 +12,14 @@ import {
 import { KeepFresh } from "@/components/keep-fresh";
 import { RowsSkeleton } from "@/components/skeleton";
 import { buttonVariants } from "@/components/ui/button";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
 import { ago, duration } from "@/lib/duration";
 import { filtersHref, readFilters } from "@/lib/incident-filters";
 import { requireWorkspace } from "@/lib/session";
@@ -106,55 +114,30 @@ async function Incidents({
         </p>
       ) : (
         <>
-          <ul className="divide-y divide-border overflow-hidden rounded-xl border bg-card">
-            {items.map((incident) => (
-              <li
-                key={incident.id}
-                className="relative flex items-start gap-3 px-4 py-3 transition-colors duration-150 ease-quiet hover:bg-secondary sm:items-center"
-              >
-                <span className="mt-1 sm:mt-0">
-                  <StatusGlyph status={incident.status} />
-                </span>
-                <div className="flex min-w-0 flex-1 flex-col gap-1">
-                  <Link
+          <div className="overflow-hidden rounded-xl border bg-card">
+            <Table aria-label="Incidents">
+              <TableHeader className="hidden @3xl:table-header-group">
+                <TableRow>
+                  <TableHead>Incident</TableHead>
+                  <TableHead>Severity</TableHead>
+                  <TableHead>Status</TableHead>
+                  <TableHead>Commander</TableHead>
+                  <TableHead>Started</TableHead>
+                  <TableHead>Duration</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {items.map((incident) => (
+                  <IncidentRow
+                    key={incident.id}
                     href={`${base}/${incident.id}`}
-                    className="line-clamp-2 text-sm font-medium wrap-anywhere after:absolute after:inset-0 focus-visible:outline-none focus-visible:after:outline focus-visible:after:-outline-offset-2 focus-visible:after:outline-ring"
-                  >
-                    {incident.title}
-                  </Link>
-                  <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[13px] text-muted-foreground">
-                    <SeverityBadge severity={incident.severity} />
-                    {STATUS_LABELS[incident.status]}
-                    {incident.resolvedAt && (
-                      <span>
-                        in{" "}
-                        {duration(
-                          incident.resolvedAt.getTime() -
-                            incident.startedAt.getTime(),
-                        )}
-                      </span>
-                    )}
-                  </div>
-                </div>
-                <span className="sr-only">
-                  {incident.commanderName
-                    ? `Commander ${incident.commanderName}`
-                    : "No commander"}
-                </span>
-                <span
-                  title={incident.commanderName ?? "No commander"}
-                  className="relative hidden sm:block"
-                >
-                  <Avatar name={incident.commanderName} />
-                </span>
-                <Age
-                  value={incident.startedAt}
-                  text={ago(incident.startedAt, now)}
-                  className="mt-0.5 text-right text-xs text-muted-foreground sm:mt-0 sm:w-20"
-                />
-              </li>
-            ))}
-          </ul>
+                    incident={incident}
+                    now={now}
+                  />
+                ))}
+              </TableBody>
+            </Table>
+          </div>
           {/* Heard after a filter changes what is listed. */}
           <p role="status" className="sr-only">
             {items.length} {items.length === 1 ? "incident" : "incidents"} on
@@ -183,5 +166,77 @@ async function Incidents({
         </nav>
       )}
     </div>
+  );
+}
+
+type Incident = Awaited<ReturnType<typeof listIncidents>>["items"][number];
+
+/**
+ * One line of six cells. On a narrow page only the title and the start keep their cells, and the
+ * other facts are a line under the title.
+ */
+function IncidentRow({
+  href,
+  incident,
+  now,
+}: {
+  href: string;
+  incident: Incident;
+  now: number;
+}) {
+  const { startedAt, resolvedAt, commanderName, severity, status } = incident;
+  const lasted =
+    resolvedAt && duration(resolvedAt.getTime() - startedAt.getTime());
+  const wide = "hidden @3xl:table-cell";
+  return (
+    // The link covers the row, so a click anywhere opens it.
+    <TableRow className="relative transition-colors duration-150 ease-quiet hover:bg-secondary">
+      <TableCell className="w-full whitespace-normal @max-3xl:pr-0">
+        <Link
+          href={href}
+          className="line-clamp-2 font-medium wrap-anywhere after:absolute after:inset-0 focus-visible:outline-none focus-visible:after:outline focus-visible:after:-outline-offset-2 focus-visible:after:outline-ring"
+        >
+          {incident.title}
+        </Link>
+        <div className="mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-[13px] text-muted-foreground @3xl:hidden">
+          <SeverityBadge severity={severity} />
+          <span className="flex items-center gap-1.5">
+            <StatusGlyph status={status} />
+            {STATUS_LABELS[status]}
+            {lasted && ` in ${lasted}`}
+          </span>
+          <span className="min-w-0 wrap-anywhere">
+            {commanderName ?? "No commander"}
+          </span>
+        </div>
+      </TableCell>
+      <TableCell className={wide}>
+        <SeverityBadge severity={severity} />
+      </TableCell>
+      <TableCell className={wide}>
+        <span className="flex items-center gap-2">
+          <StatusGlyph status={status} />
+          {STATUS_LABELS[status]}
+        </span>
+      </TableCell>
+      <TableCell className={wide}>
+        <span className="flex items-center gap-2">
+          <Avatar name={commanderName} />
+          <span
+            className={`max-w-40 truncate ${commanderName ? "" : "text-muted-foreground"}`}
+          >
+            {commanderName ?? "Nobody"}
+          </span>
+        </span>
+      </TableCell>
+      <TableCell className="text-[13px] text-muted-foreground @max-3xl:align-top">
+        <Age value={startedAt} text={ago(startedAt, now)} />
+      </TableCell>
+      <TableCell
+        className={`text-[13px] text-muted-foreground tabular-nums ${wide}`}
+      >
+        {lasted ?? "Still open"}
+      </TableCell>
+    </TableRow>
   );
 }

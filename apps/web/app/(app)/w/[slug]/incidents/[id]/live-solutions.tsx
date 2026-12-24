@@ -5,9 +5,10 @@
 // solution pages; this list only shows them.
 import { byCreatedAt } from "@incidex/shared";
 import Link from "next/link";
-import { Button, buttonVariants } from "@/components/ui/button";
+import { buttonVariants } from "@/components/ui/button";
 import { Writers } from "@/components/writers";
-import { refetchProblem, useLiveRows } from "./use-live-rows";
+import { ListProblem } from "./live-incident";
+import { useLiveRows } from "./use-live-rows";
 
 /** A solution as JSON carries it: dates as ISO strings. */
 export interface SolutionRow {
@@ -48,34 +49,21 @@ export function LiveSolutions({
     initial,
     order: byCreatedAt,
   });
-  const problem = refetchProblem(live.error, "the solutions");
 
   return (
-    <div className="flex flex-col gap-3">
-      {problem && (
-        <p
-          role="alert"
-          className="flex items-center gap-3 text-sm text-destructive-foreground"
-        >
-          {problem}
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            onClick={live.refetch}
-          >
-            Try again
-          </Button>
-        </p>
-      )}
+    <div className="flex flex-col gap-3 px-4 pb-4">
+      <ListProblem live={live} what="the solutions" />
       {live.rows.length === 0 ? (
         <p className="text-sm text-muted-foreground">
           No solutions recorded yet.
         </p>
       ) : (
-        <ul className="divide-y divide-border rounded-lg border bg-card">
+        <ul className="-mx-4 divide-y divide-border border-y">
           {live.rows.map((solution) => (
-            <li key={solution.id} className="flex flex-col gap-1 p-3 text-sm">
+            <li
+              key={solution.id}
+              className="flex flex-col gap-1 px-4 py-3 text-sm"
+            >
               <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
                 <Link
                   href={`/w/${slug}/solutions/${solution.id}`}

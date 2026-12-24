@@ -14,7 +14,7 @@ export default function IncidentListLayout({
   params,
 }: LayoutProps<"/w/[slug]/incidents">) {
   return (
-    <main className="flex flex-col gap-5">
+    <main data-wide className="@container flex flex-col gap-5">
       <header className="flex min-h-9 items-center justify-between gap-4">
         <h1 className="text-2xl font-semibold">Incidents</h1>
         <Suspense>

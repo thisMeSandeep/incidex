@@ -17,13 +17,31 @@ export interface Seed {
   fay: string;
   gus: string;
   busy: string;
+  /** Admin, responder and viewer in the workspace `shared`. */
+  hana: string;
+  ivo: string;
+  jo: string;
+  shared: string;
+  /** Its incidents: one with everything on it, one with nothing. */
+  worked: string;
+  fresh: string;
   /** An open invite: the address, and the path of its link. */
   invited: string;
   invite: string;
 }
 
 export const SEED_FILE = "test-results/seed.json";
-export const PEOPLE = ["ana", "bo", "dee", "cleo", "fay", "gus"] as const;
+export const PEOPLE = [
+  "ana",
+  "bo",
+  "dee",
+  "cleo",
+  "fay",
+  "gus",
+  "hana",
+  "ivo",
+  "jo",
+] as const;
 export const sessionFile = (who: (typeof PEOPLE)[number]) =>
   `test-results/session-${who}.json`;
 

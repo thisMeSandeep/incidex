@@ -11,6 +11,7 @@
 import {
   applyRowEvent,
   type CachedRow,
+  newestRows,
   parseLiveMessage,
   RESYNC,
   type RowEntity,
@@ -148,8 +149,15 @@ export function useLiveRows<T extends CachedRow>({
     }
   }, [initial, queryClient, queryKey]);
 
+  // This person's own save renders the page again, which can be ahead of the message and the
+  // refetch: without this, a changed value would show its old self for a moment.
+  const rows = useMemo(
+    () => newestRows(query.data, initial),
+    [query.data, initial],
+  );
+
   return {
-    rows: query.data,
+    rows,
     apply,
     /** Takes out a row this page deleted or decided, without waiting for the message. */
     remove: (id: string) =>

@@ -19,7 +19,8 @@ import { FormMessage } from "@/components/action-form";
 import { Button } from "@/components/ui/button";
 import { reachable } from "@/lib/reachable";
 import { useLive } from "./live-connection";
-import { RefetchFailed, refetchProblem } from "./use-live-rows";
+import { ListProblem } from "./live-incident";
+import { RefetchFailed } from "./use-live-rows";
 
 /** As JSON carries it: dates are strings, which this component only shows as text. */
 export type SuggestionsWire = IncidentSuggestions;
@@ -86,26 +87,24 @@ export function SimilarIncidents({
   }, [listening, queryClient, queryKey]);
 
   const { status, used, fixes, incidents } = query.data;
-  const problem = refetchProblem(query.error, "the similar incidents");
   const marked = () => void queryClient.invalidateQueries({ queryKey });
   const ids = { slug, incidentId };
 
   return (
-    <div className="flex flex-col gap-4">
-      {problem && (
-        <p role="alert" className="text-sm text-destructive-foreground">
-          {problem}
-        </p>
-      )}
+    <div className="flex flex-col gap-4 px-4 pb-4 text-sm">
+      <ListProblem
+        live={{ error: query.error, refetch: () => void query.refetch() }}
+        what="the similar incidents"
+      />
 
       {used.length > 0 && (
         <div className="flex flex-col gap-2">
           <h3 className="text-sm font-medium text-muted-foreground">
             Used here
           </h3>
-          <ul className="divide-y divide-border rounded-lg border bg-card">
+          <ul className="-mx-4 divide-y divide-border border-y">
             {used.map((fix) => (
-              <li key={fix.id} className="flex flex-col gap-1 p-3">
+              <li key={fix.id} className="flex flex-col gap-1 px-4 py-3">
                 <Link
                   href={`/w/${slug}/solutions/${fix.id}`}
                   className="font-medium underline"
@@ -154,9 +153,9 @@ export function SimilarIncidents({
               <h3 className="text-sm font-medium text-muted-foreground">
                 Fixes to try
               </h3>
-              <ul className="divide-y divide-border rounded-lg border bg-card">
+              <ul className="-mx-4 divide-y divide-border border-y">
                 {fixes.map((fix) => (
-                  <li key={fix.id} className="flex flex-col gap-1 p-3">
+                  <li key={fix.id} className="flex flex-col gap-1 px-4 py-3">
                     <div className="flex flex-wrap items-baseline gap-2">
                       <Link
                         href={`/w/${slug}/solutions/${fix.id}`}

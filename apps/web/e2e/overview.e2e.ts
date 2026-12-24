@@ -6,7 +6,9 @@ const overview = () => `/w/${seeded().busy}`;
 const part = (page: Page, name: string) => page.getByRole("region", { name });
 const LEAD = "Checkout API returns 502";
 const card = (page: Page, title: string) =>
-  page.locator("li").filter({ has: page.getByRole("link", { name: title }) });
+  page
+    .getByRole("row")
+    .filter({ has: page.getByRole("link", { name: title }) });
 const waiting = (page: Page) =>
   page.getByRole("region", { name: "Waiting for you" });
 const noSidewaysScroll = async (page: Page) =>
@@ -210,6 +212,42 @@ test.describe("a busy workspace", () => {
     await chip("Clear").click();
     await expect(page).toHaveURL(/\/incidents$/);
     await expect(card(page, "Disk full on db-replica-2")).toBeVisible();
+  });
+
+  test("the list is a table, and a click anywhere in a row opens that incident", async ({
+    page,
+  }) => {
+    await page.goto(`${overview()}/incidents`);
+    const table = page.getByRole("table", { name: "Incidents" });
+    await expect(table.getByRole("columnheader")).toHaveText([
+      "Incident",
+      "Severity",
+      "Status",
+      "Commander",
+      "Started",
+      "Duration",
+    ]);
+    const cells = card(page, LEAD).getByRole("cell");
+    await expect(cells).toHaveCount(6);
+    await expect(cells.nth(1)).toHaveText("SEV1");
+    await expect(cells.nth(2)).toHaveText("Identified");
+    await expect(cells.nth(3)).toContainText("Gus");
+    await expect(cells.nth(5)).toHaveText("Still open");
+    await expect(
+      card(page, "Login emails delayed").getByRole("cell").nth(3),
+    ).toContainText("Nobody");
+
+    // Narrow, the same facts are under the title, once.
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expect(cells).toHaveCount(2);
+    await expect(cells.first()).toContainText("SEV1");
+    await expect(cells.first()).toContainText("Gus");
+    await page.setViewportSize({ width: 1280, height: 720 });
+
+    // The link of one row must not lie over the others.
+    const box = await cells.nth(5).boundingBox();
+    await page.mouse.click((box?.x ?? 0) + 5, (box?.y ?? 0) + 5);
+    await expect(page.getByRole("heading", { name: LEAD })).toBeVisible();
   });
 
   test("search from the sidebar, no match, and a wrong address", async ({

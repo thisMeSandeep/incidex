@@ -1,5 +1,6 @@
 import { CoreError, ValidationFailed } from "@incidex/core";
 import type { AgentTokenScope } from "@incidex/shared";
+import { sameText } from "@/lib/same-text";
 
 /** What a server action returns to its form (via useActionState). */
 export interface ActionState {
@@ -53,16 +54,6 @@ export function toActionState(error: unknown): ActionState {
   }
   if (error instanceof CoreError) return { error: error.message };
   throw error;
-}
-
-/** Equal once line breaks are normalized (browsers may send \r\n for what was stored as \n). */
-export function sameText(
-  a: FormDataEntryValue,
-  b: FormDataEntryValue,
-): boolean {
-  const norm = (v: FormDataEntryValue) =>
-    typeof v === "string" ? v.replace(/\r\n?/g, "\n") : v;
-  return norm(a) === norm(b);
 }
 
 /**

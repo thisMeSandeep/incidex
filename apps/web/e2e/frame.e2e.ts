@@ -95,8 +95,9 @@ test.describe("a member", () => {
     const aside = page.locator("aside");
     const scrolled = () => page.evaluate(() => window.scrollY);
     await page.mouse.move(700, 160);
-    await page.mouse.wheel(0, 200);
-    await expect.poll(scrolled).toBeGreaterThan(100);
+    // Not to the page's end, where half a pixel of its height would show.
+    await page.mouse.wheel(0, 120);
+    await expect.poll(scrolled).toBe(120);
     expect(await aside.boundingBox()).toMatchObject({ y: 0, height: 320 });
 
     // Lower than its content, it scrolls by itself, and stops there.

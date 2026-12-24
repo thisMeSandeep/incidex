@@ -29,6 +29,16 @@
     outline: 1px solid var(--ring);
     outline-offset: 2px;
   }
+  /* A bar that sticks (the incident's status) must not cover what the keyboard moves to: on a
+     phone, the app's bar and the incident's with its tabs. */
+  html:has([data-bar]) {
+    scroll-padding-block: 11rem 1rem;
+  }
+  @media (width >= 48rem) {
+    html:has([data-bar]) {
+      scroll-padding-block-start: 7rem;
+    }
+  }
 }
 
 /* Shared notes editor (step 4.3). Tailwind's reset removes list markers and heading sizes. */

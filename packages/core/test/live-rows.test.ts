@@ -2,6 +2,7 @@
 import {
   applyRowEvent,
   byOccurredAt,
+  newestRows,
   parseLiveMessage,
   RESYNC,
   type RowEvent,
@@ -115,6 +116,26 @@ describe("applyRowEvent", () => {
   test("deleting a row the page never had changes nothing", () => {
     const rows = [row(1, "a", T1)];
     expect(applyRowEvent(rows, remove(2), new Set(), byOccurredAt)).toBe(rows);
+  });
+});
+
+describe("newestRows", () => {
+  test("takes the newer version of each row, and neither adds nor removes any", () => {
+    const cached = [row(1, "old", T1), row(2, "newer here", T3)];
+    const rendered = [
+      row(1, "saved", T2),
+      row(2, "older", T2),
+      row(3, "deleted meanwhile", T1),
+    ];
+    expect(newestRows(cached, rendered).map((r) => r.body)).toEqual([
+      "saved",
+      "newer here",
+    ]);
+  });
+
+  test("the same array when nothing is newer, so the page does not render again", () => {
+    const cached = [row(1, "a", T1)];
+    expect(newestRows(cached, [row(1, "a", T1)])).toBe(cached);
   });
 });
 

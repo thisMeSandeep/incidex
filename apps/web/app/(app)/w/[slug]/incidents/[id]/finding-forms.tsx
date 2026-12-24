@@ -2,42 +2,36 @@
 
 import { FINDING_CONFIDENCES, FINDING_KINDS } from "@incidex/shared";
 import { useActionState } from "react";
-import { addFindingAction, updateFindingAction } from "@/actions/findings";
+import { addFindingAction } from "@/actions/findings";
 import { FormMessage } from "@/components/action-form";
 import { Button } from "@/components/ui/button";
 import { fieldClass } from "@/components/ui/input";
 import type { ActionState } from "@/lib/action-state";
-import { savedToast } from "@/lib/saved-toast";
+import { reachable } from "@/lib/reachable";
 
-type Defaults = {
-  kind: string;
-  statement: string;
-  confidence: string;
-  evidence: string;
-};
-
-// Not exported: a "use client" module gives server components references, not values.
-const KIND_LABELS: Record<string, string> = {
+export const KIND_LABELS: Record<string, string> = {
   hypothesis: "Hypothesis",
   root_cause: "Root cause",
 };
 
 /** Kind, confidence, statement and evidence, shared by the add and edit forms. */
-function Fields({
+export function FindingFields({
   state,
   defaults,
 }: {
   state: ActionState;
-  defaults: Defaults;
+  defaults: Record<string, string>;
 }) {
   const errors = state.fieldErrors ?? {};
-  const value = (name: keyof Defaults) =>
-    state.values?.[name] ?? defaults[name];
+  // A select gets this as its key too: React's reset would put back the option it was first
+  // rendered with, not the new default.
+  const value = (name: string) => state.values?.[name] ?? defaults[name];
   return (
     <div className="flex flex-col gap-2">
       <div className="flex flex-wrap items-start gap-2">
         <div className="flex flex-col gap-1">
           <select
+            key={value("kind")}
             name="kind"
             aria-label="Kind"
             defaultValue={value("kind")}
@@ -54,6 +48,7 @@ function Fields({
         </div>
         <div className="flex flex-col gap-1">
           <select
+            key={value("confidence")}
             name="confidence"
             aria-label="Confidence"
             defaultValue={value("confidence")}
@@ -96,16 +91,21 @@ function Fields({
 export function AddFindingForm({
   slug,
   incidentId,
+  onClose,
 }: {
   slug: string;
   incidentId: string;
+  onClose: () => void;
 }) {
-  const [state, action, pending] = useActionState(addFindingAction, {});
+  const [state, action, pending] = useActionState(
+    reachable(addFindingAction),
+    {},
+  );
   return (
     <form action={action} className="flex flex-col gap-2">
       <input type="hidden" name="slug" value={slug} />
       <input type="hidden" name="incidentId" value={incidentId} />
-      <Fields
+      <FindingFields
         state={state}
         defaults={{
           kind: "hypothesis",
@@ -114,55 +114,12 @@ export function AddFindingForm({
           evidence: "",
         }}
       />
-      <div className="flex items-center gap-3">
-        <Button type="submit" disabled={pending}>
+      <div className="flex flex-wrap items-center gap-2">
+        <Button type="submit" size="sm" disabled={pending}>
           {pending ? "Adding…" : "Add finding"}
         </Button>
-        <FormMessage
-          state={{
-            ...state,
-            error: state.fieldErrors ? undefined : state.error,
-          }}
-        />
-      </div>
-    </form>
-  );
-}
-
-/** Edits one finding; sends only what changed (hidden original_* fields). */
-export function EditFindingForm({
-  slug,
-  finding,
-}: {
-  slug: string;
-  finding: { id: string } & Defaults;
-}) {
-  const [state, action, pending] = useActionState(
-    savedToast(updateFindingAction),
-    {},
-  );
-  const loaded: Defaults = {
-    kind: finding.kind,
-    statement: finding.statement,
-    confidence: finding.confidence,
-    evidence: finding.evidence,
-  };
-  return (
-    <form action={action} className="flex flex-col gap-2 pt-2">
-      <input type="hidden" name="slug" value={slug} />
-      <input type="hidden" name="findingId" value={finding.id} />
-      {Object.entries(loaded).map(([name, value]) => (
-        <input
-          key={name}
-          type="hidden"
-          name={`original_${name}`}
-          value={value}
-        />
-      ))}
-      <Fields state={state} defaults={loaded} />
-      <div className="flex items-center gap-3">
-        <Button type="submit" disabled={pending} variant="outline" size="sm">
-          {pending ? "Saving…" : "Save"}
+        <Button type="button" variant="outline" size="sm" onClick={onClose}>
+          Close
         </Button>
         <FormMessage
           state={{
