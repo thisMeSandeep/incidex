@@ -119,10 +119,11 @@ test.describe("a member", () => {
     context,
     page,
   }) => {
-    await page.goto(`/w/${seeded().slug}/incidents/new`);
-    await page.getByLabel("Title").fill("Lost connection");
+    // A form that is not wrapped in reachable() yet (UIUX.md); U.8 will need another way.
+    await page.goto(`/w/${seeded().slug}/agents`);
+    await page.getByLabel("Name", { exact: true }).fill("Codex");
     await context.setOffline(true);
-    await page.getByRole("button", { name: /incident/i }).click();
+    await page.getByRole("button", { name: "Add agent" }).click();
     await expect(
       page.getByRole("heading", { name: "You are offline" }),
     ).toBeVisible();
@@ -136,7 +137,7 @@ test.describe("a member", () => {
     ).toBeVisible();
     await retry.click();
     await expect(
-      page.getByRole("heading", { name: "New incident" }),
+      page.getByRole("heading", { name: "Agents", exact: true }),
     ).toBeVisible();
   });
 

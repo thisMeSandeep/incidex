@@ -13,7 +13,7 @@ import * as embeddingsData from "../embeddings/data";
 import { embedQuery, type QueryVector, queryModel } from "../embeddings/query";
 import { hybridSearch, inHitOrder } from "../embeddings/search";
 import { incidentText, queueEmbedding } from "../embeddings/service";
-import { NotFound, ValidationFailed } from "../errors";
+import { Conflict, Forbidden, NotFound, ValidationFailed } from "../errors";
 import { publishRowEvent } from "../events/service";
 import { type Idempotency, once } from "../idempotency/service";
 import { lockAssignee } from "../members/service";
@@ -199,6 +199,41 @@ export async function updateIncident(
       });
     }
   }
+  return incident;
+}
+
+/**
+ * "Take command" on the overview page (step U.4): only when nobody has it. Unlike choosing a commander on
+ * the incident page, it never replaces someone who took it since the page was loaded.
+ */
+export async function takeCommand(actor: Actor, input: unknown) {
+  const { incidentId } = parse(incidentIdSchema, input);
+  assertCan(actor, "incidents.command");
+  if (actor.type === "agent") {
+    throw new Forbidden("Agents can't be the commander. Ask a person.");
+  }
+  const incident = await getDb().transaction(async (tx) => {
+    // The member row first, then the incident, as in updateIncident.
+    await lockAssignee(tx, actor.workspaceId, actor.id, "commanderId");
+    const taken = await incidentsData.takeEmptyCommand(
+      tx,
+      actor.workspaceId,
+      incidentId,
+      actor.id,
+    );
+    const current = await mustFind(tx, actor, incidentId);
+    if (!taken) {
+      throw new Conflict(
+        "commander_taken",
+        `${current.commanderName ?? "Someone else"} is already the commander.`,
+      );
+    }
+    return current;
+  });
+  await publishRowEvent(actor.workspaceId, incidentId, "incident", {
+    op: "upsert",
+    row: incident,
+  });
   return incident;
 }
 

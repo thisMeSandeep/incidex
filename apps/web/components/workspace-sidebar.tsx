@@ -9,8 +9,10 @@ import {
   LightbulbIcon,
   LogOutIcon,
   MenuIcon,
+  SearchIcon,
   UsersIcon,
 } from "lucide-react";
+import Form from "next/form";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
@@ -28,7 +30,9 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { Input } from "@/components/ui/input";
 import { Sheet, SheetContent, SheetTrigger } from "@/components/ui/sheet";
+import { type OpenCount, useOpenCount } from "@/lib/use-open-count";
 
 interface Workspace {
   slug: string;
@@ -42,14 +46,17 @@ interface SidebarProps {
   user: { name: string; email: string };
   /** The page itself checks too; this only hides a link that would lead to a refusal. */
   showAgents: boolean;
+  openIncidents: OpenCount;
 }
 
 /** From this width the sidebar is always there (Tailwind's md). Below, it is a drawer. */
 const WIDE = "(min-width: 48rem)";
 
 /** The frame around every workspace page: a sidebar, or on phones a bar with a drawer. */
-export function WorkspaceSidebar(props: SidebarProps) {
+export function WorkspaceSidebar({ openIncidents, ...props }: SidebarProps) {
   const [open, setOpen] = useState(false);
+  // Here and not in the content, which is there twice while the drawer is open.
+  const openCount = useOpenCount(props.current.slug, openIncidents);
 
   // Turning a tablet can hide the drawer's button while the drawer is open: without this, the
   // page behind it would stay locked.
@@ -73,12 +80,16 @@ export function WorkspaceSidebar(props: SidebarProps) {
             <MenuIcon aria-hidden="true" />
           </SheetTrigger>
           <SheetContent title="Menu">
-            <SidebarContent {...props} onNavigate={() => setOpen(false)} />
+            <SidebarContent
+              {...props}
+              openCount={openCount}
+              onNavigate={() => setOpen(false)}
+            />
           </SheetContent>
         </Sheet>
       </header>
       <aside className="sticky top-0 hidden h-dvh w-58 shrink-0 overflow-y-auto md:flex">
-        <SidebarContent {...props} />
+        <SidebarContent {...props} openCount={openCount} />
       </aside>
     </>
   );
@@ -103,8 +114,12 @@ function SidebarContent({
   workspaces,
   user,
   showAgents,
+  openCount,
   onNavigate,
-}: SidebarProps & { onNavigate?: () => void }) {
+}: Omit<SidebarProps, "openIncidents"> & {
+  openCount: number;
+  onNavigate?: () => void;
+}) {
   const base = `/w/${current.slug}`;
   return (
     <div className="flex min-w-0 flex-1 flex-col p-3">
@@ -116,7 +131,31 @@ function SidebarContent({
         workspaces={workspaces}
         onNavigate={onNavigate}
       />
-      <nav aria-label="Workspace" className="mt-2 flex flex-col gap-0.5">
+      <Form
+        action={`${base}/incidents`}
+        role="search"
+        className="relative mt-2"
+        onSubmit={(event) => {
+          onNavigate?.();
+          // The list has its own search field, which now holds these words.
+          const form = event.currentTarget;
+          setTimeout(() => form.reset());
+        }}
+      >
+        <SearchIcon
+          aria-hidden="true"
+          className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground"
+        />
+        <Input
+          name="q"
+          type="search"
+          placeholder="Search incidents"
+          aria-label="Search incidents"
+          maxLength={200}
+          className="w-full pl-8.5"
+        />
+      </Form>
+      <nav aria-label="Workspace" className="mt-3 flex flex-col gap-0.5">
         <NavLink href={base} exact onNavigate={onNavigate}>
           <LayoutDashboardIcon aria-hidden="true" />
           Overview
@@ -124,6 +163,12 @@ function SidebarContent({
         <NavLink href={`${base}/incidents`} onNavigate={onNavigate}>
           <ActivityIcon aria-hidden="true" />
           Incidents
+          {openCount > 0 && (
+            <span className="ml-auto text-xs tabular-nums">
+              {openCount}
+              <span className="sr-only"> open</span>
+            </span>
+          )}
         </NavLink>
         <NavLink href={`${base}/solutions`} onNavigate={onNavigate}>
           <LightbulbIcon aria-hidden="true" />

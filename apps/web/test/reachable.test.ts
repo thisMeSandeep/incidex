@@ -1,6 +1,10 @@
 // Server actions while offline (step 4.7): a message and the typed values, not the error page.
 import { afterEach, describe, expect, test, vi } from "vitest";
-import { OFFLINE_MESSAGE, reachable } from "../lib/reachable";
+import {
+  NO_ANSWER_MESSAGE,
+  OFFLINE_MESSAGE,
+  reachable,
+} from "../lib/reachable";
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -22,12 +26,12 @@ describe("reachable", () => {
     expect(action).not.toHaveBeenCalled();
   });
 
-  test("the request fails on the way (fetch's TypeError): the same message", async () => {
+  test("the request fails on the way (fetch's TypeError): it may have been saved, so it does not say otherwise", async () => {
     vi.stubGlobal("navigator", { onLine: true });
     const action = async () => {
       throw new TypeError("Failed to fetch");
     };
-    expect((await reachable(action)({}, form())).error).toBe(OFFLINE_MESSAGE);
+    expect((await reachable(action)({}, form())).error).toBe(NO_ANSWER_MESSAGE);
   });
 
   test("any other error is not hidden", async () => {

@@ -1,6 +1,12 @@
 "use server";
 
-import { Conflict, createIncident, updateIncident } from "@incidex/core";
+import {
+  Conflict,
+  createIncident,
+  NotFound,
+  takeCommand,
+  updateIncident,
+} from "@incidex/core";
 import { refresh } from "next/cache";
 import { redirect } from "next/navigation";
 import {
@@ -67,4 +73,21 @@ export async function updateIncidentAction(
   }
   refresh();
   return { ok: "Saved." };
+}
+
+/** Makes the person who pressed it the commander, unless someone else already is. */
+export async function takeCommandAction(
+  _state: ActionState,
+  formData: FormData,
+): Promise<ActionState> {
+  const actor = await requireActorFromForm(formData);
+  try {
+    await takeCommand(actor, { incidentId: formData.get("incidentId") });
+  } catch (error) {
+    // Someone was faster, or it was deleted: the page shows how things are now.
+    if (error instanceof Conflict || error instanceof NotFound) refresh();
+    return toActionState(error);
+  }
+  refresh();
+  return { ok: "You are the commander." };
 }

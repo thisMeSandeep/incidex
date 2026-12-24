@@ -13,13 +13,17 @@ export interface Seed {
   deesWorkspaces: { slug: string; name: string }[];
   /** In no workspace, with an invite to the main one. */
   cleo: string;
+  /** Admin and responder in the busy workspace (`busy` is its slug). */
+  fay: string;
+  gus: string;
+  busy: string;
   /** An open invite: the address, and the path of its link. */
   invited: string;
   invite: string;
 }
 
 export const SEED_FILE = "test-results/seed.json";
-export const PEOPLE = ["ana", "bo", "dee", "cleo"] as const;
+export const PEOPLE = ["ana", "bo", "dee", "cleo", "fay", "gus"] as const;
 export const sessionFile = (who: (typeof PEOPLE)[number]) =>
   `test-results/session-${who}.json`;
 

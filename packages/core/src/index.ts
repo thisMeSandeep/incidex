@@ -70,6 +70,7 @@ export {
   getIncident,
   listIncidents,
   searchSimilarIncidents,
+  takeCommand,
   updateIncident,
 } from "./incidents/service";
 export {
@@ -88,6 +89,11 @@ export {
   listMembers,
   removeMember,
 } from "./members/service";
+export {
+  type Activity,
+  countOpenIncidents,
+  overview,
+} from "./overview/service";
 export { type Postmortem, readPostmortem } from "./postmortem/read";
 export {
   type DraftDocument,

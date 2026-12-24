@@ -3,6 +3,7 @@
 import {
   createActionItem,
   deleteActionItem,
+  NotFound,
   setActionItemDone,
   updateActionItem,
 } from "@incidex/core";
@@ -68,6 +69,8 @@ export async function setActionItemDoneAction(
       done: formData.get("done"),
     });
   } catch (error) {
+    // Deleted meanwhile: the row goes away with the message.
+    if (error instanceof NotFound) refresh();
     return toActionState(error);
   }
   refresh();

@@ -1,4 +1,4 @@
-import { can, listMyWorkspaces } from "@incidex/core";
+import { can, countOpenIncidents, listMyWorkspaces } from "@incidex/core";
 import { Suspense } from "react";
 import { SidebarSkeleton } from "@/components/skeleton";
 import { WorkspaceSidebar } from "@/components/workspace-sidebar";
@@ -27,7 +27,8 @@ export default function WorkspaceLayout({
         tabIndex={-1}
         className="min-w-0 flex-1 scroll-mt-14 outline-hidden"
       >
-        <div className="mx-auto flex w-full max-w-3xl flex-col gap-6 px-4 py-6 md:px-8 md:py-10">
+        {/* A reading column; a page that needs the room (the overview) puts data-wide on its root. */}
+        <div className="mx-auto flex w-full max-w-3xl flex-col gap-6 px-4 py-6 has-data-wide:max-w-326 md:px-8 md:py-10">
           {children}
         </div>
       </div>
@@ -38,7 +39,10 @@ export default function WorkspaceLayout({
 async function Sidebar({ params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params;
   const { user, workspace, actor } = await requireWorkspace(slug);
-  const workspaces = await listMyWorkspaces(user);
+  const [workspaces, count] = await Promise.all([
+    listMyWorkspaces(user),
+    countOpenIncidents(actor),
+  ]);
   // Only what is shown: these props are sent to the browser.
   return (
     <WorkspaceSidebar
@@ -46,6 +50,7 @@ async function Sidebar({ params }: { params: Promise<{ slug: string }> }) {
       workspaces={workspaces.map((w) => ({ slug: w.slug, name: w.name }))}
       user={{ name: user.name, email: user.email }}
       showAgents={can(actor, "agents.manage")}
+      openIncidents={{ count, at: Date.now() }}
     />
   );
 }

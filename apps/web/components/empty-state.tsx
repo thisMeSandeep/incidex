@@ -1,0 +1,78 @@
+import type { ReactNode } from "react";
+
+/** Nothing here yet: a small drawing of what belongs here, one line, and at most one action. */
+export function EmptyState({
+  drawing,
+  title,
+  children,
+  action,
+  className = "",
+}: {
+  drawing: ReactNode;
+  title: string;
+  children: ReactNode;
+  action?: ReactNode;
+  className?: string;
+}) {
+  return (
+    <div
+      className={`flex flex-col items-center justify-center gap-5 rounded-xl border bg-card px-6 py-12 text-center ${className}`}
+    >
+      {drawing}
+      <div className="flex max-w-sm flex-col gap-1.5">
+        <h2 className="font-medium">{title}</h2>
+        <p className="text-sm text-pretty text-muted-foreground">{children}</p>
+      </div>
+      {action}
+    </div>
+  );
+}
+
+const line = "fill-secondary-hover";
+
+/** An incident as this app keeps it: how bad, what, how far along. */
+export function IncidentDrawing() {
+  return (
+    <svg viewBox="0 0 200 104" aria-hidden="true" className="h-26 w-50">
+      {/* The next one, behind. */}
+      <rect
+        x="16.5"
+        y=".5"
+        width="167"
+        height="60"
+        rx="10"
+        strokeDasharray="4 4"
+        className="fill-none stroke-input"
+      />
+      <rect
+        x=".5"
+        y="12.5"
+        width="199"
+        height="91"
+        rx="12"
+        className="fill-card stroke-input"
+      />
+      <rect
+        x="16"
+        y="27"
+        width="30"
+        height="12"
+        rx="6"
+        className="fill-destructive"
+      />
+      <rect x="16" y="49" width="120" height="7" rx="3.5" className={line} />
+      <rect x="16" y="62" width="78" height="5" rx="2.5" className={line} />
+      {[0, 1, 2, 3].map((step) => (
+        <rect
+          key={step}
+          x={16 + step * 43}
+          y="83"
+          width="39"
+          height="4"
+          rx="2"
+          className={step === 0 ? "fill-foreground" : line}
+        />
+      ))}
+    </svg>
+  );
+}

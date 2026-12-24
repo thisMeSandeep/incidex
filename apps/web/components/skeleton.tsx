@@ -50,15 +50,48 @@ export function ListSkeleton({
     <Loading>
       <Title>{title}</Title>
       {search && <Skeleton className="h-9 w-full" />}
-      <div className="divide-y divide-border rounded-lg border bg-card">
-        {rows(5).map((row) => (
-          <div key={row} className="flex flex-col gap-2.5 p-3.5">
-            <Skeleton className="h-4 w-1/2" />
-            <Skeleton className="h-3 w-3/4" />
-          </div>
-        ))}
-      </div>
+      <CardOfRows />
     </Loading>
+  );
+}
+
+/** A card of rows, for a list whose title is already there. */
+export function RowsSkeleton() {
+  return (
+    <Loading>
+      <CardOfRows />
+    </Loading>
+  );
+}
+
+function CardOfRows() {
+  return (
+    <div className="divide-y divide-border rounded-xl border bg-card">
+      {rows(5).map((row) => (
+        <div key={row} className="flex flex-col gap-2.5 p-3.5">
+          <Skeleton className="h-4 w-1/2" />
+          <Skeleton className="h-3 w-3/4" />
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/** The overview: the lead incident, and two lists beside it. */
+export function OverviewSkeleton() {
+  return (
+    <div data-wide className="@container">
+      <Loading>
+        <Title>Overview</Title>
+        <div className="grid items-start gap-3 @3xl:grid-cols-[1.65fr_1fr]">
+          <Skeleton className="h-96 rounded-xl" />
+          <div className="flex flex-col gap-3">
+            <Skeleton className="h-56 rounded-xl" />
+            <Skeleton className="h-36 rounded-xl" />
+          </div>
+        </div>
+      </Loading>
+    </div>
   );
 }
 

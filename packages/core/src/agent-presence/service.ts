@@ -85,6 +85,46 @@ export async function recordAgentActivity(
   }
 }
 
+/**
+ * Who is working on each of these incidents, by name (the overview page, step U.4). Extra information:
+ * when Redis cannot be read the answer is "nobody", and the page still loads.
+ */
+export async function activeAgentNames(
+  workspaceId: string,
+  incidentIds: string[],
+): Promise<Map<string, string[]>> {
+  const names = new Map<string, string[]>();
+  if (incidentIds.length === 0) return names;
+  try {
+    const redis = await usableRedis();
+    if (!redis) return names;
+    // Sent together on one connection, so this is about one round trip.
+    const active = await Promise.all(
+      incidentIds.map(async (incidentId) => {
+        const flat = (await redis.eval(
+          LIST,
+          1,
+          presenceKey(workspaceId, incidentId),
+        )) as (string | number)[];
+        const ids = flat.filter((_, i) => i % 2 === 0).map(String);
+        return { incidentId, ids };
+      }),
+    );
+    const agents = await agentsData.findAgentNames(getDb(), workspaceId, [
+      ...new Set(active.flatMap(({ ids }) => ids)),
+    ]);
+    for (const { incidentId, ids } of active) {
+      const here = agents.filter(({ id }) => ids.includes(id));
+      if (here.length > 0) {
+        names.set(incidentId, here.map(({ name }) => name).sort());
+      }
+    }
+  } catch (error) {
+    console.error("Could not read agent presence:", error);
+  }
+  return names;
+}
+
 export interface ActiveAgent {
   id: string;
   name: string;

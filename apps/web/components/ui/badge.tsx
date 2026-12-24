@@ -10,6 +10,8 @@ const badgeVariants = cva(
       variant: {
         default: "bg-secondary text-muted-foreground",
         warning: "bg-warning-tint text-warning-foreground",
+        destructive: "bg-destructive-tint text-destructive-foreground",
+        outline: "border text-muted-foreground",
       },
     },
     defaultVariants: { variant: "default" },

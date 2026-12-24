@@ -182,6 +182,30 @@ export async function updateIncident(
 }
 
 /**
+ * Makes a user the commander if there is none (or they are already). Undefined otherwise: of two
+ * people at once, the second waits for the row, finds it taken and changes nothing.
+ */
+export async function takeEmptyCommand(
+  db: Executor,
+  workspaceId: string,
+  incidentId: string,
+  userId: string,
+) {
+  const [row] = await db
+    .update(incidents)
+    .set({ commanderId: userId, updatedAt: sql`now()` })
+    .where(
+      and(
+        eq(incidents.workspaceId, workspaceId),
+        eq(incidents.id, incidentId),
+        sql`coalesce(${incidents.commanderId}, ${userId}) = ${userId}`,
+      ),
+    )
+    .returning({ id: incidents.id });
+  return row?.id;
+}
+
+/**
  * Removes a user as commander of every incident in the workspace (when they become a
  * viewer, who may not command). Leaving the workspace does the same through the foreign key.
  */

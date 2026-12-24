@@ -16,7 +16,7 @@ export default async function globalSetup(config: FullConfig) {
     PEOPLE.map(async (who, i) => {
       const page = await browser.newPage({
         baseURL: config.projects[0]?.use.baseURL,
-        // As from four computers: log-in allows three tries in ten seconds from one address.
+        // As from different computers: log-in allows three tries in ten seconds from one address.
         extraHTTPHeaders: { "x-forwarded-for": `203.0.113.${i + 1}` },
       });
       await page.goto("/sign-in");
