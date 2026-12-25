@@ -2,8 +2,9 @@
 
 import { INCIDENT_STATUSES, NO_COMMANDER, SEVERITIES } from "@incidex/shared";
 import { ChevronDownIcon, SearchIcon, XIcon } from "lucide-react";
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Avatar } from "@/components/avatar";
+import { Chip, ChipGroup, chip, chosenChip } from "@/components/chip";
 import { SeverityDot, StatusGlyph } from "@/components/incident-look";
 import { Button } from "@/components/ui/button";
 import {
@@ -101,7 +102,7 @@ export function Filters({
         </form>
       </search>
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-        <Group label="Status">
+        <ChipGroup label="Status">
           {INCIDENT_STATUSES.map((status) => (
             <Chip
               key={status}
@@ -114,8 +115,8 @@ export function Filters({
               {STATUS_CONFIG[status].label}
             </Chip>
           ))}
-        </Group>
-        <Group label="Severity">
+        </ChipGroup>
+        <ChipGroup label="Severity">
           {SEVERITIES.map((severity) => (
             <Chip
               key={severity}
@@ -128,11 +129,11 @@ export function Filters({
               {severity}
             </Chip>
           ))}
-        </Group>
+        </ChipGroup>
         <DropdownMenu>
           <DropdownMenuTrigger
             aria-label={`Commander: ${commanderText ?? "anyone"}`}
-            className={`${chip} ${filters.commander ? chosen : ""}`}
+            className={`${chip} ${filters.commander ? chosenChip : ""}`}
           >
             <span className="max-w-40 truncate">
               {commanderText ?? "Commander"}
@@ -178,40 +179,5 @@ export function Filters({
         )}
       </div>
     </div>
-  );
-}
-
-const chip =
-  "flex h-7.5 cursor-pointer items-center gap-1.5 rounded-full border border-input bg-card px-3 text-[13px] text-muted-foreground transition-colors duration-150 ease-quiet select-none hover:bg-secondary aria-pressed:border-link aria-pressed:bg-link-tint aria-pressed:font-medium aria-pressed:text-link pointer-coarse:h-11";
-const chosen =
-  "border-link bg-link-tint font-medium text-link hover:bg-link-tint";
-
-function Group({ label, children }: { label: string; children: ReactNode }) {
-  return (
-    // biome-ignore lint/a11y/useSemanticElements: a fieldset is for form fields; these are buttons
-    <div role="group" aria-label={label} className="flex flex-wrap gap-1.5">
-      {children}
-    </div>
-  );
-}
-
-function Chip({
-  pressed,
-  onClick,
-  children,
-}: {
-  pressed: boolean;
-  onClick: () => void;
-  children: ReactNode;
-}) {
-  return (
-    <button
-      type="button"
-      aria-pressed={pressed}
-      onClick={onClick}
-      className={chip}
-    >
-      {children}
-    </button>
   );
 }

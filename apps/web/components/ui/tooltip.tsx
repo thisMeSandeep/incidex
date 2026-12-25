@@ -13,10 +13,12 @@ const TooltipProvider = TooltipPrimitive.Provider;
 function Tooltip({
   label,
   disabled,
+  side = "right",
   children,
 }: {
   label: ReactNode;
   disabled?: boolean;
+  side?: "right" | "top";
   /** The control itself, which must pass its props on to an element. */
   children: ReactElement;
 }) {
@@ -25,7 +27,7 @@ function Tooltip({
       <TooltipPrimitive.Trigger render={children} />
       <TooltipPrimitive.Portal>
         <TooltipPrimitive.Positioner
-          side="right"
+          side={side}
           sideOffset={8}
           className="z-50"
         >

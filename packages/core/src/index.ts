@@ -67,6 +67,7 @@ export { checkHealth, type Health } from "./health/service";
 export type { Idempotency } from "./idempotency/service";
 export {
   createIncident,
+  deleteIncident,
   getIncident,
   listIncidents,
   listIncidentsPage,

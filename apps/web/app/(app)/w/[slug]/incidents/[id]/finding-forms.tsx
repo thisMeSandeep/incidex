@@ -1,21 +1,20 @@
 "use client";
 
 import { FINDING_CONFIDENCES, FINDING_KINDS } from "@incidex/shared";
-import { useActionState } from "react";
+import { PlusIcon } from "lucide-react";
+import { useState } from "react";
 import { addFindingAction } from "@/actions/findings";
 import { FormMessage } from "@/components/action-form";
+import { Modal } from "@/components/modal";
 import { SelectField } from "@/components/select-field";
 import { Button } from "@/components/ui/button";
 import { fieldClass } from "@/components/ui/input";
 import type { ActionState } from "@/lib/action-state";
-import { reachable } from "@/lib/reachable";
+import { KIND_LABELS } from "@/lib/findings-view";
+import { Field } from "./field";
+import { useAddForm } from "./row-tools";
 
-export const KIND_LABELS: Record<string, string> = {
-  hypothesis: "Hypothesis",
-  root_cause: "Root cause",
-};
-
-/** Kind, confidence, statement and evidence, shared by the add and edit forms. */
+/** Statement, kind, confidence and evidence, shared by the add and edit forms. */
 export function FindingFields({
   state,
   defaults,
@@ -26,104 +25,115 @@ export function FindingFields({
   const errors = state.fieldErrors ?? {};
   const value = (name: string) => state.values?.[name] ?? defaults[name];
   return (
-    <div className="flex flex-col gap-2">
-      <div className="flex flex-wrap items-start gap-2">
-        <div className="flex flex-col gap-1">
-          <SelectField
-            name="kind"
-            label="Kind"
-            defaultValue={value("kind")}
-            invalid={Boolean(errors.kind)}
-            options={FINDING_KINDS.map((k) => ({
-              value: k,
-              label: KIND_LABELS[k] ?? k,
-            }))}
+    <div className="flex flex-col gap-3">
+      <Field label="Finding" error={errors.statement}>
+        {(id) => (
+          <textarea
+            id={id}
+            name="statement"
+            rows={2}
+            placeholder="What you think caused it"
+            defaultValue={value("statement")}
+            aria-invalid={Boolean(errors.statement)}
+            className={`${fieldClass} field-sizing-content max-h-60 min-h-16`}
           />
-          <FieldError message={errors.kind} />
-        </div>
-        <div className="flex flex-col gap-1">
-          <SelectField
-            name="confidence"
-            label="Confidence"
-            defaultValue={value("confidence")}
-            invalid={Boolean(errors.confidence)}
-            options={FINDING_CONFIDENCES.map((c) => ({
-              value: c,
-              label: `${c} confidence`,
-            }))}
-          />
-          <FieldError message={errors.confidence} />
-        </div>
+        )}
+      </Field>
+      <div className="flex flex-wrap items-start gap-3">
+        <Field label="Kind" error={errors.kind}>
+          {(id) => (
+            <SelectField
+              id={id}
+              name="kind"
+              defaultValue={value("kind")}
+              invalid={Boolean(errors.kind)}
+              options={FINDING_KINDS.map((kind) => ({
+                value: kind,
+                label: KIND_LABELS[kind],
+              }))}
+            />
+          )}
+        </Field>
+        <Field label="Confidence" error={errors.confidence}>
+          {(id) => (
+            <SelectField
+              id={id}
+              name="confidence"
+              defaultValue={value("confidence")}
+              invalid={Boolean(errors.confidence)}
+              options={FINDING_CONFIDENCES.map((confidence) => ({
+                value: confidence,
+                label: `${confidence} confidence`,
+              }))}
+            />
+          )}
+        </Field>
       </div>
-      <textarea
-        name="statement"
-        rows={2}
-        placeholder="What you think caused it"
-        aria-label="Finding"
-        defaultValue={value("statement")}
-        aria-invalid={Boolean(errors.statement)}
-        className={fieldClass}
-      />
-      <FieldError message={errors.statement} />
-      <textarea
-        name="evidence"
-        rows={3}
-        placeholder="Evidence: log lines, metrics, links (optional)"
-        aria-label="Evidence"
-        defaultValue={value("evidence")}
-        aria-invalid={Boolean(errors.evidence)}
-        className={`${fieldClass} font-mono`}
-      />
-      <FieldError message={errors.evidence} />
+      <Field label="Evidence" hint="optional" error={errors.evidence}>
+        {(id) => (
+          <textarea
+            id={id}
+            name="evidence"
+            rows={4}
+            placeholder="Log lines, metrics, links"
+            defaultValue={value("evidence")}
+            aria-invalid={Boolean(errors.evidence)}
+            className={`${fieldClass} field-sizing-content max-h-80 min-h-24 font-mono`}
+          />
+        )}
+      </Field>
     </div>
   );
 }
 
-export function AddFindingForm({
+export function AddFinding({
   slug,
   incidentId,
-  onClose,
+  onAdded,
 }: {
   slug: string;
   incidentId: string;
-  onClose: () => void;
+  onAdded: (id: string | undefined) => void;
 }) {
-  const [state, action, pending] = useActionState(
-    reachable(addFindingAction),
-    {},
-  );
+  const [open, setOpen] = useState(false);
+  const [state, action, pending] = useAddForm(addFindingAction, (id) => {
+    setOpen(false);
+    onAdded(id);
+  });
   return (
-    <form action={action} className="flex flex-col gap-2">
-      <input type="hidden" name="slug" value={slug} />
-      <input type="hidden" name="incidentId" value={incidentId} />
-      <FindingFields
-        state={state}
-        defaults={{
-          kind: "hypothesis",
-          statement: "",
-          confidence: "medium",
-          evidence: "",
-        }}
-      />
-      <div className="flex flex-wrap items-center gap-2">
-        <Button type="submit" size="sm" disabled={pending}>
-          {pending ? "Adding…" : "Add finding"}
+    <Modal
+      open={open}
+      onOpenChange={setOpen}
+      title="Add a finding"
+      description="What you think caused this, how sure you are, and why."
+      trigger={
+        <Button size="sm">
+          <PlusIcon aria-hidden="true" />
+          Add finding
         </Button>
-        <Button type="button" variant="outline" size="sm" onClick={onClose}>
-          Close
-        </Button>
-        <FormMessage
-          state={{
-            ...state,
-            error: state.fieldErrors ? undefined : state.error,
+      }
+    >
+      <form action={action} className="flex flex-col gap-4">
+        <input type="hidden" name="slug" value={slug} />
+        <input type="hidden" name="incidentId" value={incidentId} />
+        <FindingFields
+          state={state}
+          defaults={{
+            kind: "hypothesis",
+            statement: "",
+            confidence: "medium",
+            evidence: "",
           }}
         />
-      </div>
-    </form>
+        <div className="flex flex-wrap items-center justify-end gap-3">
+          <FormMessage
+            state={{ error: state.fieldErrors ? undefined : state.error }}
+          />
+          <Button type="submit" disabled={pending}>
+            {pending ? "Adding…" : "Add finding"}
+          </Button>
+        </div>
+      </form>
+    </Modal>
   );
-}
-
-function FieldError({ message }: { message?: string }) {
-  if (!message) return null;
-  return <span className="text-xs text-destructive-foreground">{message}</span>;
 }

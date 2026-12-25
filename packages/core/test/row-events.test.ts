@@ -33,7 +33,11 @@ import {
   deleteFinding,
   updateFinding,
 } from "../src/findings/service";
-import { createIncident, updateIncident } from "../src/incidents/service";
+import {
+  createIncident,
+  deleteIncident,
+  updateIncident,
+} from "../src/incidents/service";
 import { closeRedis } from "../src/redis";
 import {
   deleteSolution,
@@ -364,5 +368,20 @@ describe("when Redis is down", () => {
       await redis.closeRedis();
       vi.unstubAllEnvs();
     }
+  });
+});
+
+test("a deleted incident tells the pages that have it open", async () => {
+  const { id } = await createIncident(admin, {
+    title: "Opened twice",
+    severity: "SEV4",
+  });
+  await waitForEvents(id, 1);
+  await deleteIncident(admin, { incidentId: id });
+  await waitForEvents(id, 2);
+  expect(eventsFor(id)[1]?.event).toMatchObject({
+    entity: "incident",
+    op: "delete",
+    id,
   });
 });

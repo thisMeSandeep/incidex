@@ -3,33 +3,25 @@
 import type { listIncidentsPage } from "@incidex/core";
 import type { IncidentSort, SortOrder } from "@incidex/shared";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
-import { ArrowDownIcon, ArrowUpIcon, ChevronsUpDownIcon } from "lucide-react";
 import Link from "next/link";
 import { useRef } from "react";
 import { Age } from "@/components/age";
 import { Avatar } from "@/components/avatar";
 import { Highlight } from "@/components/highlight";
 import { SeverityBadge, StatusGlyph } from "@/components/incident-look";
+import { Pager } from "@/components/pager";
+import { SortHead, SortMenu } from "@/components/sorting";
 import { Button } from "@/components/ui/button";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuRadioGroup,
-  DropdownMenuRadioItem,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
 import {
   Table,
   TableBody,
   TableCell,
-  TableHead,
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
 import { ago, duration } from "@/lib/duration";
 import { STATUS_CONFIG } from "@/lib/incident-config";
 import { FIRST_ORDER, filtersHref } from "@/lib/incident-filters";
-import { Pager } from "./pager";
 import { useView } from "./use-view";
 
 type Page = Awaited<ReturnType<typeof listIncidentsPage>>;
@@ -43,40 +35,36 @@ export type IncidentsWire = Omit<Page, "items"> & {
   at: number;
 };
 
-/** The columns, and what each order means in words. */
-const COLUMNS: {
-  by: IncidentSort;
-  title: string;
-  asc: string;
-  desc: string;
-}[] = [
-  { by: "title", title: "Incident", asc: "A to Z", desc: "Z to A" },
-  {
-    by: "severity",
-    title: "Severity",
-    asc: "worst first",
-    desc: "mildest first",
-  },
-  {
-    by: "status",
-    title: "Status",
-    asc: "investigating first",
-    desc: "resolved first",
-  },
-  { by: "commander", title: "Commander", asc: "A to Z", desc: "Z to A" },
-  {
-    by: "started",
-    title: "Started",
-    asc: "oldest first",
-    desc: "newest first",
-  },
-  {
-    by: "duration",
-    title: "Duration",
-    asc: "shortest first",
-    desc: "longest first",
-  },
-];
+const COLUMNS = (
+  [
+    { by: "title", title: "Incident", asc: "A to Z", desc: "Z to A" },
+    {
+      by: "severity",
+      title: "Severity",
+      asc: "worst first",
+      desc: "mildest first",
+    },
+    {
+      by: "status",
+      title: "Status",
+      asc: "investigating first",
+      desc: "resolved first",
+    },
+    { by: "commander", title: "Commander", asc: "A to Z", desc: "Z to A" },
+    {
+      by: "started",
+      title: "Started",
+      asc: "oldest first",
+      desc: "newest first",
+    },
+    {
+      by: "duration",
+      title: "Duration",
+      asc: "shortest first",
+      desc: "longest first",
+    },
+  ] as const
+).map((column) => ({ ...column, first: FIRST_ORDER[column.by] }));
 
 class Refused extends Error {}
 
@@ -137,7 +125,9 @@ export function IncidentList({
             : "The list could not be updated, so this may be out of date. It tries again by itself."}
         </p>
       )}
-      <SortMenu sort={sort} onSort={sortBy} />
+      <div className="@3xl:hidden">
+        <SortMenu columns={COLUMNS} sort={sort} onSort={sortBy} />
+      </div>
       {total === 0 ? (
         <div className="flex flex-col items-center gap-3 rounded-xl border bg-card px-4 py-10 text-sm">
           <p role="status" className="text-muted-foreground">
@@ -166,41 +156,14 @@ export function IncidentList({
           <Table aria-label="Incidents">
             <TableHeader className="hidden @3xl:table-header-group">
               <TableRow>
-                {COLUMNS.map((column) => {
-                  const { by, title } = column;
-                  const order = sort.by === by ? sort.order : undefined;
-                  const next = !order
-                    ? FIRST_ORDER[by]
-                    : order === "asc"
-                      ? "desc"
-                      : "asc";
-                  const Arrow = !order
-                    ? ChevronsUpDownIcon
-                    : order === "asc"
-                      ? ArrowUpIcon
-                      : ArrowDownIcon;
-                  return (
-                    <TableHead
-                      key={by}
-                      aria-sort={
-                        order && (order === "asc" ? "ascending" : "descending")
-                      }
-                    >
-                      <button
-                        type="button"
-                        title={`Sort: ${column[next]}`}
-                        onClick={() => sortBy(by, next)}
-                        className={`-mx-2 flex h-8 cursor-pointer items-center gap-1 rounded-md px-2 transition-colors duration-150 ease-quiet hover:bg-secondary ${order ? "text-link" : ""}`}
-                      >
-                        {title}
-                        <Arrow
-                          aria-hidden="true"
-                          className={`size-3.5 ${order ? "" : "text-faint"}`}
-                        />
-                      </button>
-                    </TableHead>
-                  );
-                })}
+                {COLUMNS.map((column) => (
+                  <SortHead
+                    key={column.by}
+                    column={column}
+                    sort={sort}
+                    onSort={sortBy}
+                  />
+                ))}
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -220,6 +183,7 @@ export function IncidentList({
             pages={pages}
             limit={limit}
             total={total}
+            what="incidents"
             onPage={(to) => {
               goTo(to);
               top.current?.scrollIntoView({ block: "start" });
@@ -234,54 +198,6 @@ export function IncidentList({
           />
         </div>
       )}
-    </div>
-  );
-}
-
-/** On a narrow page there are no headers to press. */
-function SortMenu({
-  sort,
-  onSort,
-}: {
-  sort: { by: IncidentSort; order: SortOrder };
-  onSort: (by: IncidentSort, order: SortOrder) => void;
-}) {
-  const choices = COLUMNS.flatMap(({ by, title, ...words }) => {
-    const first = FIRST_ORDER[by];
-    const orders: SortOrder[] = [first, first === "asc" ? "desc" : "asc"];
-    return orders.map((order) => ({
-      value: `${by} ${order}`,
-      text: `${title}: ${words[order]}`,
-      choose: () => onSort(by, order),
-    }));
-  });
-  const value = `${sort.by} ${sort.order}`;
-  return (
-    <div className="@3xl:hidden">
-      <DropdownMenu>
-        <DropdownMenuTrigger render={<Button variant="outline" size="sm" />}>
-          <ChevronsUpDownIcon aria-hidden="true" />
-          {choices.find((choice) => choice.value === value)?.text}
-        </DropdownMenuTrigger>
-        <DropdownMenuContent align="start">
-          <DropdownMenuRadioGroup
-            value={value}
-            onValueChange={(chosen: string) =>
-              choices.find((choice) => choice.value === chosen)?.choose()
-            }
-          >
-            {choices.map((choice) => (
-              <DropdownMenuRadioItem
-                key={choice.value}
-                value={choice.value}
-                closeOnClick
-              >
-                {choice.text}
-              </DropdownMenuRadioItem>
-            ))}
-          </DropdownMenuRadioGroup>
-        </DropdownMenuContent>
-      </DropdownMenu>
     </div>
   );
 }

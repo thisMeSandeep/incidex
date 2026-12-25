@@ -5,6 +5,8 @@ import { sameText } from "@/lib/same-text";
 /** What a server action returns to its form (via useActionState). */
 export interface ActionState {
   ok?: string;
+  /** The row that was added, for a list to show it. */
+  id?: string;
   error?: string;
   fieldErrors?: Record<string, string>;
   /**

@@ -271,6 +271,26 @@ export async function takeCommand(actor: Actor, input: unknown) {
   return incident;
 }
 
+/**
+ * Deletes an incident with its timeline, findings, action items and documents (the foreign keys
+ * do it). Solutions recorded on it stay, linked to nothing. Admins only (06-data-model.md §7.1).
+ */
+export async function deleteIncident(actor: Actor, input: unknown) {
+  const { incidentId } = parse(incidentIdSchema, input);
+  assertCan(actor, "incidents.delete");
+  const deleted = await incidentsData.deleteIncident(
+    getDb(),
+    actor.workspaceId,
+    incidentId,
+  );
+  if (!deleted) throw new NotFound("Incident");
+  // Whoever has it open is told.
+  await publishRowEvent(actor.workspaceId, incidentId, "incident", {
+    op: "delete",
+    id: incidentId,
+  });
+}
+
 async function mustFind(db: Executor, actor: Actor, incidentId: string) {
   const incident = await incidentsData.findIncident(
     db,

@@ -1,18 +1,17 @@
 "use client";
 
-import { PencilIcon, PlusIcon, Trash2Icon } from "lucide-react";
+import { PencilIcon, Trash2Icon } from "lucide-react";
 import {
-  type ReactNode,
   type RefObject,
-  useEffect,
-  useRef,
-  useState,
+  startTransition,
+  useActionState,
   useTransition,
 } from "react";
 import { toast } from "sonner";
 import type { FormAction } from "@/components/action-form";
 import { useConfirm } from "@/components/confirm";
 import { Button } from "@/components/ui/button";
+import { reachable } from "@/lib/reachable";
 import { sendAction } from "@/lib/send-action";
 
 /** Edit and delete, at the end of a row. */
@@ -85,56 +84,25 @@ export function RowTools({
   );
 }
 
-/** The "Add" button of a card and whether its form is open. */
-export function useAdding() {
-  const [adding, setAdding] = useState(false);
-  const button = useRef<HTMLButtonElement>(null);
-  const form = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (!adding) return;
-    form.current
-      ?.querySelector<HTMLElement>(
-        // A dropdown has a hidden input of its own.
-        "textarea, input:not([type=hidden], [aria-hidden])",
-      )
-      ?.focus();
-  }, [adding]);
-  return {
-    form,
-    adding,
-    addButton: (what: string) => (
-      <Button
-        ref={button}
-        variant="ghost"
-        size="sm"
-        aria-expanded={adding}
-        onClick={() => setAdding(!adding)}
-      >
-        <PlusIcon aria-hidden="true" />
-        Add
-        <span className="sr-only"> {what}</span>
-      </Button>
-    ),
-    close: () => {
-      setAdding(false);
-      button.current?.focus();
-    },
-  };
-}
-
-/** Where the add form opens. Closed, it is only hidden: what was typed is still there. */
-export function AddArea({
-  form,
-  adding,
-  children,
-}: {
-  form: RefObject<HTMLDivElement | null>;
-  adding: boolean;
-  children: ReactNode;
-}) {
-  return (
-    <div ref={form} hidden={!adding} className="border-t p-4">
-      {children}
-    </div>
+/**
+ * The state of a form that adds a row and then closes its modal. A refused one stays open, with
+ * the reason and what was typed.
+ */
+export function useAddForm(
+  action: FormAction,
+  /** With the new row's id. */
+  onAdded: (id: string | undefined) => void,
+) {
+  return useActionState(
+    reachable(async (previous, data) => {
+      const { ok, id, ...rest } = await action(previous, data);
+      if (ok) {
+        // A toast, because the form is gone.
+        toast.success(ok);
+        startTransition(() => onAdded(id));
+      }
+      return rest;
+    }),
+    {},
   );
 }

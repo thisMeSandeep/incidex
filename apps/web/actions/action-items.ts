@@ -24,18 +24,19 @@ export async function createActionItemAction(
 ): Promise<ActionState> {
   const actor = await requireActorFromForm(formData);
   const field = (name: string) => formData.get(name) ?? undefined;
+  let id: string;
   try {
-    await createActionItem(actor, {
+    ({ id } = await createActionItem(actor, {
       incidentId: field("incidentId"),
       title: field("title"),
       ownerId: field("ownerId"),
       dueDate: field("dueDate"),
-    });
+    }));
   } catch (error) {
     return { ...toActionState(error), values: formValues(formData) };
   }
   refresh();
-  return { ok: "Added." };
+  return { ok: "Action item added.", id };
 }
 
 /** Saves the fields that changed (see changedFields). */

@@ -32,11 +32,11 @@
   /* A bar that sticks (the incident's status) must not cover what the keyboard moves to: on a
      phone, the app's bar and the incident's with its tabs. */
   html:has([data-bar]) {
-    scroll-padding-block: 11rem 1rem;
+    scroll-padding-block: calc(var(--bar-height, 7rem) + 4.5rem) 1rem;
   }
   @media (width >= 48rem) {
     html:has([data-bar]) {
-      scroll-padding-block-start: 7rem;
+      scroll-padding-block-start: calc(var(--bar-height, 7rem) + 1rem);
     }
   }
 }
@@ -55,6 +55,21 @@
 }
 .notes-editor:focus {
   border-color: var(--muted-foreground);
+}
+/* Inside a frame that already has the border (the incident's notes, under their toolbar). */
+.notes-framed {
+  border: 0;
+  background: none;
+  /* Room for the name on a caret in the first line. */
+  padding-top: 1.125rem;
+}
+/* While the whole text is one empty paragraph. */
+.notes-editor[data-placeholder]:has(> p:only-child > br:only-child)::before {
+  content: attr(data-placeholder);
+  float: left;
+  height: 0;
+  color: var(--muted-foreground);
+  pointer-events: none;
 }
 .notes-editor > * + * {
   margin-top: 0.5rem;
@@ -102,7 +117,9 @@
   padding: 0;
 }
 .notes-editor a {
+  color: var(--link);
   text-decoration: underline;
+  text-underline-offset: 0.15em;
 }
 
 /* The postmortem (step 6.3): seven smaller editors, and its two marks (postmortem-marks.ts). */

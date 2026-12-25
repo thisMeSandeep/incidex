@@ -36,7 +36,6 @@ import {
 import { Input } from "@/components/ui/input";
 import { Sheet, SheetContent, SheetTrigger } from "@/components/ui/sheet";
 import { Tooltip, TooltipProvider } from "@/components/ui/tooltip";
-import { type OpenCount, useOpenCount } from "@/lib/use-open-count";
 import { setSidebarCollapsed, useSidebarCollapsed } from "@/lib/use-sidebar";
 
 interface Workspace {
@@ -53,17 +52,14 @@ interface SidebarProps {
   role: MemberRole;
   /** The page itself checks too; this only hides a link that would lead to a refusal. */
   showAgents: boolean;
-  openIncidents: OpenCount;
 }
 
 /** From this width the sidebar is always there (Tailwind's md). Below, it is a drawer. */
 const WIDE = "(min-width: 48rem)";
 
 /** The frame around every workspace page: a sidebar, or on phones a bar with a drawer. */
-export function WorkspaceSidebar({ openIncidents, ...props }: SidebarProps) {
+export function WorkspaceSidebar(props: SidebarProps) {
   const [open, setOpen] = useState(false);
-  // Here and not in the content, which is there twice while the drawer is open.
-  const openCount = useOpenCount(props.current.slug, openIncidents);
 
   // Turning a tablet can hide the drawer's button while the drawer is open: without this, the
   // page behind it would stay locked.
@@ -87,11 +83,7 @@ export function WorkspaceSidebar({ openIncidents, ...props }: SidebarProps) {
             <MenuIcon aria-hidden="true" />
           </SheetTrigger>
           <SheetContent title="Menu">
-            <SidebarContent
-              {...props}
-              openCount={openCount}
-              onNavigate={() => setOpen(false)}
-            />
+            <SidebarContent {...props} onNavigate={() => setOpen(false)} />
           </SheetContent>
         </Sheet>
       </header>
@@ -101,7 +93,7 @@ export function WorkspaceSidebar({ openIncidents, ...props }: SidebarProps) {
         data-rail
         className="sticky top-0 hidden h-dvh w-58 shrink-0 overflow-y-auto overscroll-contain border-r rail:w-15.25 md:flex"
       >
-        <SidebarContent {...props} openCount={openCount} collapsible />
+        <SidebarContent {...props} collapsible />
       </aside>
     </>
   );
@@ -132,11 +124,9 @@ function SidebarContent({
   user,
   role,
   showAgents,
-  openCount,
   collapsible = false,
   onNavigate,
-}: Omit<SidebarProps, "openIncidents"> & {
-  openCount: number;
+}: SidebarProps & {
   /** The one beside the page. The drawer is closed instead. */
   collapsible?: boolean;
   onNavigate?: () => void;
@@ -211,7 +201,6 @@ function SidebarContent({
             href={`${base}/incidents`}
             icon={<ActivityIcon aria-hidden="true" />}
             label="Incidents"
-            open={openCount}
             onNavigate={onNavigate}
           />
           <NavLink
@@ -267,7 +256,6 @@ function NavLink({
   exact = false,
   icon,
   label,
-  open = 0,
   onNavigate,
 }: {
   href: string;
@@ -275,8 +263,6 @@ function NavLink({
   exact?: boolean;
   icon: React.ReactNode;
   label: string;
-  /** How many are open: a number, or a dot when there is only room for the icon. */
-  open?: number;
   onNavigate?: () => void;
 }) {
   const collapsed = useSidebarCollapsed();
@@ -284,30 +270,15 @@ function NavLink({
   const here = pathname === href;
   const active = here || (!exact && pathname.startsWith(`${href}/`));
   return (
-    <Tooltip
-      label={open > 0 ? `${label}, ${open} open` : label}
-      disabled={!collapsed}
-    >
+    <Tooltip label={label} disabled={!collapsed}>
       <Link
         href={href}
         onClick={onNavigate}
         aria-current={here ? "page" : active ? "true" : undefined}
-        className="relative flex h-9 items-center gap-2.5 rounded-md px-2 text-sm text-muted-foreground transition-colors duration-150 ease-quiet hover:bg-secondary hover:text-foreground aria-[current]:bg-secondary-hover aria-[current]:font-medium aria-[current]:text-foreground pointer-coarse:h-11 rail:justify-center rail:px-0 [&_svg]:size-4 [&_svg]:shrink-0"
+        className="flex h-9 items-center gap-2.5 rounded-md px-2 text-sm text-muted-foreground transition-colors duration-150 ease-quiet hover:bg-secondary hover:text-foreground aria-[current]:bg-secondary-hover aria-[current]:font-medium aria-[current]:text-foreground pointer-coarse:h-11 rail:justify-center rail:px-0 [&_svg]:size-4 [&_svg]:shrink-0"
       >
         {icon}
         <span className="rail:sr-only">{label}</span>
-        {open > 0 && (
-          <>
-            <span className="ml-auto text-xs tabular-nums rail:sr-only">
-              {open}
-              <span className="sr-only"> open</span>
-            </span>
-            <span
-              aria-hidden="true"
-              className="absolute top-1.5 right-1.5 hidden size-1.5 rounded-full bg-foreground rail:block"
-            />
-          </>
-        )}
       </Link>
     </Tooltip>
   );

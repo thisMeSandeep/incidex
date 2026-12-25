@@ -1,6 +1,6 @@
 // Dropdowns in forms (components/select-field.tsx) must do what a <select> did.
 import { expect, test } from "@playwright/test";
-import { loaded, pick, seeded, sessionFile } from "./seeded";
+import { loaded, modal, pick, seeded, sessionFile } from "./seeded";
 
 test.use({ storageState: sessionFile("hana") });
 
@@ -8,27 +8,30 @@ test("a refused form keeps the picked option, a saved one starts again", async (
   page,
 }) => {
   const { shared, worked } = seeded();
-  await page.goto(`/w/${shared}/incidents/${worked}`);
+  await page.goto(`/w/${shared}/incidents/${worked}?tab=findings`);
   await loaded(page);
   const findings = page.getByRole("region", { name: "Findings" });
-  await findings.getByRole("button", { name: "Add a finding" }).click();
-  const confidence = findings.getByLabel("Confidence");
+  await findings.getByRole("button", { name: "Add finding" }).click();
+  const form = modal(page, "Add a finding");
+  const confidence = form.getByLabel("Confidence");
   await expect(confidence).toHaveText("medium confidence");
   await pick(confidence, "high confidence");
-  await findings.getByRole("button", { name: "Add finding" }).click();
-  await expect(findings.getByLabel("Finding", { exact: true })).toHaveAttribute(
+  await form.getByRole("button", { name: "Add finding" }).click();
+  await expect(form.getByLabel("Finding", { exact: true })).toHaveAttribute(
     "aria-invalid",
     "true",
   );
   await expect(confidence).toHaveText("high confidence");
 
-  await findings
+  await form
     .getByLabel("Finding", { exact: true })
     .fill("Picked from a dropdown.");
-  await findings.getByRole("button", { name: "Add finding" }).click();
+  await form.getByRole("button", { name: "Add finding" }).click();
+  await expect(form).toBeHidden();
   await expect(
     findings.getByRole("listitem").filter({ hasText: "Picked from" }),
   ).toContainText("high");
+  await findings.getByRole("button", { name: "Add finding" }).click();
   await expect(confidence).toHaveText("medium confidence");
 });
 

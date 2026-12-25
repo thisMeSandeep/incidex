@@ -1,4 +1,4 @@
-import { can, countOpenIncidents, listMyWorkspaces } from "@incidex/core";
+import { can, listMyWorkspaces } from "@incidex/core";
 import { Suspense } from "react";
 import { SidebarSkeleton } from "@/components/skeleton";
 import { WorkspaceSidebar } from "@/components/workspace-sidebar";
@@ -39,10 +39,7 @@ export default function WorkspaceLayout({
 async function Sidebar({ params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params;
   const { user, workspace, actor } = await requireWorkspace(slug);
-  const [workspaces, count] = await Promise.all([
-    listMyWorkspaces(user),
-    countOpenIncidents(actor),
-  ]);
+  const workspaces = await listMyWorkspaces(user);
   // Only what is shown: these props are sent to the browser.
   return (
     <WorkspaceSidebar
@@ -51,7 +48,6 @@ async function Sidebar({ params }: { params: Promise<{ slug: string }> }) {
       user={{ id: user.id, name: user.name, email: user.email }}
       role={actor.role}
       showAgents={can(actor, "agents.manage")}
-      openIncidents={{ count, at: Date.now() }}
     />
   );
 }

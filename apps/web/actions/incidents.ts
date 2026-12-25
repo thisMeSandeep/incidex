@@ -3,6 +3,7 @@
 import {
   Conflict,
   createIncident,
+  deleteIncident,
   NotFound,
   takeCommand,
   updateIncident,
@@ -91,4 +92,18 @@ export async function takeCommandAction(
   }
   refresh();
   return { ok: "You are the commander." };
+}
+
+export async function deleteIncidentAction(
+  _state: ActionState,
+  formData: FormData,
+): Promise<ActionState> {
+  const actor = await requireActorFromForm(formData);
+  try {
+    await deleteIncident(actor, { incidentId: formData.get("incidentId") });
+  } catch (error) {
+    return toActionState(error);
+  }
+  refresh();
+  redirect(`/w/${formData.get("slug")}/incidents`);
 }

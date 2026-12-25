@@ -423,3 +423,18 @@ export function findIncidentSummaries(
       and(eq(incidents.workspaceId, workspaceId), inArray(incidents.id, ids)),
     );
 }
+
+/** Deletes the incident and what hangs on it; false if there was none. */
+export async function deleteIncident(
+  db: Executor,
+  workspaceId: string,
+  incidentId: string,
+) {
+  const rows = await db
+    .delete(incidents)
+    .where(
+      and(eq(incidents.workspaceId, workspaceId), eq(incidents.id, incidentId)),
+    )
+    .returning({ id: incidents.id });
+  return rows.length > 0;
+}

@@ -28,6 +28,10 @@ export interface Seed {
   /** Its incidents: one with everything on it, one with nothing. */
   worked: string;
   fresh: string;
+  /** One for a test to delete. */
+  doomed: string;
+  /** A solution in the same workspace, recorded on no incident. */
+  poolFix: string;
   /** An open invite: the address, and the path of its link. */
   invited: string;
   invite: string;
@@ -70,4 +74,23 @@ export async function pick(dropdown: Locator, option: string) {
     .page()
     .getByRole("option", { name: option, exact: true })
     .click();
+}
+
+/** A part of the incident page. Its name can go on: "Timeline 30, an event is not sent yet". */
+export const incidentTab = (page: Page, name: string) =>
+  page
+    .getByRole("navigation", { name: "Parts of the incident" })
+    .getByRole("link", { name: new RegExp(`^${name}`) });
+
+/** An open modal, by its title. */
+export const modal = (page: Page, title: string | RegExp) =>
+  page.getByRole("dialog", { name: title });
+
+/** Adds a timeline event through its modal. */
+export async function addEvent(page: Page, text: string) {
+  await page.getByRole("button", { name: "Add event" }).click();
+  const form = modal(page, "Add an event");
+  await form.getByLabel("What happened").fill(text);
+  await form.getByRole("button", { name: "Add event" }).click();
+  await expect(form).toBeHidden();
 }

@@ -6,6 +6,7 @@ import { getDb } from "../src/db";
 import { Forbidden, NotFound, ValidationFailed } from "../src/errors";
 import {
   createIncident,
+  deleteIncident,
   getIncident,
   listIncidents,
   listIncidentsPage,
@@ -13,6 +14,11 @@ import {
   updateIncident,
 } from "../src/incidents/service";
 import { changeMemberRole, removeMember } from "../src/members/service";
+import { getSolution, recordSolution } from "../src/solutions/service";
+import {
+  addTimelineEvent,
+  listTimelineEvents,
+} from "../src/timeline-events/service";
 import {
   addMember,
   holdDemotion,
@@ -676,5 +682,64 @@ describe("incident commander", () => {
     expect(
       (await getIncident(admin, { incidentId: id })).commanderId,
     ).toBeNull();
+  });
+});
+
+describe("deleteIncident", () => {
+  it("an admin deletes it with what is on it; its solution stays", async () => {
+    const { admin } = await team();
+    const { id } = await createIncident(admin, incident());
+    await addTimelineEvent(admin, {
+      incidentId: id,
+      eventType: "action",
+      body: "Rolled back.",
+    });
+    const solution = await recordSolution(admin, {
+      incidentId: id,
+      title: "Roll back",
+      symptoms: "500s",
+      fix: "Roll back to v2.13.",
+    });
+
+    await deleteIncident(admin, { incidentId: id });
+
+    await expect(getIncident(admin, { incidentId: id })).rejects.toThrow(
+      NotFound,
+    );
+    await expect(listTimelineEvents(admin, { incidentId: id })).rejects.toThrow(
+      NotFound,
+    );
+    expect(await getSolution(admin, { solutionId: solution.id })).toMatchObject(
+      { title: "Roll back", incidentId: null },
+    );
+  });
+
+  it("nobody else can: not a responder, a viewer or an agent", async () => {
+    const { workspace, admin, responder, responderUser, viewer } = await team();
+    const { actor: agent } = await makeAgent(workspace, responderUser.id);
+    const { id } = await createIncident(admin, incident());
+    for (const actor of [responder, viewer, agent]) {
+      await expect(deleteIncident(actor, { incidentId: id })).rejects.toThrow(
+        Forbidden,
+      );
+    }
+    await expect(getIncident(admin, { incidentId: id })).resolves.toBeDefined();
+  });
+
+  it("another workspace's incident is NotFound, and two admins delete it once", async () => {
+    const { admin } = await team();
+    const { admin: stranger } = await team();
+    const { id } = await createIncident(admin, incident());
+    await expect(deleteIncident(stranger, { incidentId: id })).rejects.toThrow(
+      NotFound,
+    );
+    const both = await Promise.allSettled([
+      deleteIncident(admin, { incidentId: id }),
+      deleteIncident(admin, { incidentId: id }),
+    ]);
+    expect(both.map((one) => one.status).sort()).toEqual([
+      "fulfilled",
+      "rejected",
+    ]);
   });
 });

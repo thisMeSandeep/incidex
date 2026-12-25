@@ -1,14 +1,17 @@
 import { type ReactNode, useId } from "react";
+import { Button } from "@/components/ui/button";
 
 /** One part of the incident. The heading can take the focus when a row that had it is gone. */
 export function Card({
   id,
+  icon,
   title,
   about,
   action,
   children,
 }: {
   id?: string;
+  icon?: ReactNode;
   title: string;
   /** Beside the title: how many, how far. */
   about?: ReactNode;
@@ -23,7 +26,8 @@ export function Card({
       className="min-w-0 rounded-xl border bg-card"
     >
       <div className="flex min-h-12 items-center justify-between gap-3 py-2 pr-2.5 pl-4">
-        <div className="flex min-w-0 flex-wrap items-baseline gap-x-2 text-sm">
+        <div className="flex min-w-0 flex-wrap items-center gap-x-2 text-sm [&_svg]:size-4">
+          {icon}
           <h2
             id={heading}
             tabIndex={-1}
@@ -48,5 +52,28 @@ export function Nothing({ children }: { children: ReactNode }) {
     <p className="border-t px-4 py-4 text-sm text-pretty text-muted-foreground">
       {children}
     </p>
+  );
+}
+
+/** A list whose search or filters leave nothing: says so, with the way out. */
+export function NoMatch({
+  what,
+  onClear,
+}: {
+  what: string;
+  onClear: () => void;
+}) {
+  return (
+    <div className="flex flex-wrap items-center gap-3 border-t p-4 text-sm text-muted-foreground">
+      <p role="status">No {what} match.</p>
+      <Button
+        variant="outline"
+        size="sm"
+        className="text-foreground"
+        onClick={onClear}
+      >
+        Clear filters
+      </Button>
+    </div>
   );
 }

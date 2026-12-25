@@ -62,7 +62,7 @@ export function WaitingForYou({
             </>
           )}
           <Link
-            href={`/w/${slug}/incidents/${item.incidentId}`}
+            href={`/w/${slug}/incidents/${item.incidentId}?tab=actions`}
             className="min-w-0 truncate underline decoration-input underline-offset-2 hover:text-foreground"
           >
             {item.incidentTitle}

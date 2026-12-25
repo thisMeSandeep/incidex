@@ -7,6 +7,7 @@ import {
   createIncident,
   inviteMember,
   recordAgentActivity,
+  recordSolution,
   suggestPostmortemSection,
   updateIncident,
 } from "@incidex/core";
@@ -197,6 +198,15 @@ for (let i = 1; i <= 25; i++) {
     body: `Alert ${i} fired.`,
   });
 }
+// An agent's long log, from two days before (step U.6).
+await addTimelineEvent(helper, {
+  incidentId: worked,
+  eventType: "finding",
+  occurredAt: new Date(Date.now() - 48 * HOUR).toISOString(),
+  body: Array.from({ length: 200 }, (_, i) =>
+    i === 149 ? "needle: pool size set to 10" : `pool line ${i + 1}`,
+  ).join("\n"),
+});
 for (const [title, dueDate] of [
   ["Raise the pool limit", "2026-01-05"],
   ["Tell the provider", "2099-12-28"],
@@ -208,6 +218,20 @@ for (const [title, dueDate] of [
     ownerId: ivo.id,
   });
 }
+const { id: poolFix } = await recordSolution(hanaActor, {
+  title: "Raise the pool size",
+  symptoms: "Requests wait for a connection.",
+  rootCause: "Too few connections.",
+  fix: "Set it back to 50.",
+});
+await recordSolution(helper, {
+  incidentId: worked,
+  title: "Send refunds through their own pool",
+  symptoms: "Payments time out while refunds run.",
+  rootCause: "Refunds hold a connection for the whole call to the provider.",
+  fix: "Give refunds a pool of ten connections, apart from checkout.",
+  link: "https://example.com/runbooks/pools",
+});
 // Nothing on it yet, and a title without a place to break.
 const fresh = await together(`Error_in_${"checkout".repeat(20)}`);
 
@@ -238,6 +262,8 @@ console.log(
     long: long.slug,
     worked,
     fresh,
+    doomed: await together("Opened twice"),
+    poolFix,
     deesWorkspaces: [own, other].map(({ slug, name }) => ({ slug, name })),
     invited,
     invite,

@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { loaded, seeded, sessionFile } from "./seeded";
+import { addEvent, loaded, modal, seeded, sessionFile } from "./seeded";
 
 test("a field shows focus with its border, without a ring", async ({
   page,
@@ -100,11 +100,7 @@ test.describe("signed in", () => {
     page,
   }) => {
     await page.goto(seeded().incident);
-    const addButton = page.getByRole("button", { name: "Add event" });
-    const addForm = page.locator("form").filter({ has: addButton });
-    const body = addForm.getByLabel("What happened");
-    await body.fill("Paged the database team.");
-    await addButton.click();
+    await addEvent(page, "Paged the database team.");
     const other = await context.newPage();
     await other.goto(seeded().incident);
     const row = (where: typeof page) =>
@@ -122,7 +118,8 @@ test.describe("signed in", () => {
     await expect(page.getByRole("alertdialog")).toBeHidden();
     await expect(row(page)).toHaveCount(0);
     // Nothing is left blocking the page.
-    await body.click();
+    await page.getByRole("button", { name: "Add event" }).click();
+    await expect(modal(page, "Add an event")).toBeVisible();
   });
 
   test("saving an edit says so, although the form is rebuilt", async ({
@@ -132,8 +129,8 @@ test.describe("signed in", () => {
     const event = page
       .getByRole("listitem")
       .filter({ hasText: "Rolled back to v2.13." });
-    await event.getByText("Edit", { exact: true }).click();
-    await event.getByRole("textbox").last().fill("Rolled back to v2.13.1.");
+    await event.getByRole("button", { name: /^Edit/ }).click();
+    await event.getByLabel("What happened").fill("Rolled back to v2.13.1.");
     await event.getByRole("button", { name: "Save" }).click();
     await expect(page.getByText("Saved.")).toBeVisible();
   });

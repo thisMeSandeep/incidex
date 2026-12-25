@@ -41,6 +41,13 @@
   /* Agents, and text written by AI. */
   --agent: #8b5cf6;
   --agent-foreground: #6d28d9;
+  /* Icons only, always beside their word: people, and the kinds of timeline event. None of them
+     is a colour that already means something (red, amber, green, violet). */
+  --person: #0284c7;
+  --event-detection: #ea580c;
+  --event-action: #0d9488;
+  --event-finding: #db2777;
+  --event-communication: #4f63d2;
 
   /* The folds of the ring behind the sign-in pages (auth-frame.tsx), and nothing else. */
   --fold-light: #cfe0fe;
@@ -77,6 +84,11 @@
   --destructive-foreground: #f87171;
   --agent: #8b5cf6;
   --agent-foreground: #c4b5fd;
+  --person: #38bdf8;
+  --event-detection: #fb923c;
+  --event-action: #2dd4bf;
+  --event-finding: #f472b6;
+  --event-communication: #93a5f5;
   --fold-light: #3a56a8;
   --fold-deep: #10172b;
   --float: 0 1px 2px rgb(0 0 0 / 0.4), 0 12px 32px -6px rgb(0 0 0 / 0.6);
@@ -123,6 +135,11 @@
     var(--destructive) 11%,
     var(--card)
   );
+  --color-person: var(--person);
+  --color-event-detection: var(--event-detection);
+  --color-event-action: var(--event-action);
+  --color-event-finding: var(--event-finding);
+  --color-event-communication: var(--event-communication);
   --color-agent: var(--agent);
   --color-agent-foreground: var(--agent-foreground);
   --color-agent-tint: color-mix(in srgb, var(--agent) 13%, var(--card));

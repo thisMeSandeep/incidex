@@ -25,6 +25,8 @@ export function ActionForm({
   action,
   hidden = {},
   label,
+  about,
+  icon,
   pendingLabel,
   variant = "primary",
   confirm,
@@ -34,6 +36,9 @@ export function ActionForm({
   action: FormAction;
   hidden?: Record<string, string>;
   label: string;
+  /** What it is about, for a screen reader that hears only the button. */
+  about?: string;
+  icon?: ReactNode;
   pendingLabel?: string;
   variant?: "primary" | "secondary" | "danger";
   /** Ask before submitting. The button that says yes repeats `label`, unless given. */
@@ -58,7 +63,9 @@ export function ActionForm({
         ))}
         {children}
         <Button type="submit" disabled={pending} {...BUTTONS[variant]}>
+          {icon}
           {pending ? (pendingLabel ?? `${label}…`) : label}
+          {about && <span className="sr-only"> {about}</span>}
         </Button>
         <FormMessage state={state} />
       </form>

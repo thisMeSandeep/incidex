@@ -1,13 +1,16 @@
 "use client";
 
-import { useActionState } from "react";
+import { PlusIcon } from "lucide-react";
+import { useState } from "react";
 import { createActionItemAction } from "@/actions/action-items";
 import { FormMessage } from "@/components/action-form";
+import { Modal } from "@/components/modal";
 import { SelectField } from "@/components/select-field";
 import { Button } from "@/components/ui/button";
-import { fieldClass } from "@/components/ui/input";
+import { Input } from "@/components/ui/input";
 import type { ActionState } from "@/lib/action-state";
-import { reachable } from "@/lib/reachable";
+import { Field } from "./field";
+import { useAddForm } from "./row-tools";
 
 export type Owner = { userId: string; name: string };
 
@@ -25,90 +28,94 @@ export function ActionItemFields({
   // After a failed save, show what was typed (React resets the form after an action).
   const value = (name: string) => state.values?.[name] ?? defaults[name];
   return (
-    <div className="flex flex-wrap items-start gap-2">
-      <div className="flex min-w-56 flex-1 flex-col gap-1">
-        <input
-          name="title"
-          placeholder="What needs doing"
-          aria-label="Title"
-          defaultValue={value("title")}
-          aria-invalid={Boolean(errors.title)}
-          className={fieldClass}
-        />
-        <FieldError message={errors.title} />
-      </div>
-      <div className="flex flex-col gap-1">
-        <SelectField
-          name="ownerId"
-          label="Owner"
-          defaultValue={value("ownerId")}
-          invalid={Boolean(errors.ownerId)}
-          options={[
-            { value: "", label: "No owner" },
-            ...owners.map((o) => ({ value: o.userId, label: o.name })),
-          ]}
-        />
-        <FieldError message={errors.ownerId} />
-      </div>
-      <div className="flex flex-col gap-1">
-        {/* A calendar day: the browser sends "2026-12-01", with no time zone to shift. */}
-        <input
-          type="date"
-          name="dueDate"
-          aria-label="Due date"
-          defaultValue={value("dueDate")}
-          aria-invalid={Boolean(errors.dueDate)}
-          className={fieldClass}
-        />
-        <FieldError message={errors.dueDate} />
-      </div>
+    <div className="flex flex-wrap items-start gap-3">
+      <Field label="Title" error={errors.title} className="flex-1 basis-full">
+        {(id) => (
+          <Input
+            id={id}
+            name="title"
+            placeholder="What needs doing"
+            defaultValue={value("title")}
+            aria-invalid={Boolean(errors.title)}
+          />
+        )}
+      </Field>
+      <Field label="Owner" error={errors.ownerId}>
+        {(id) => (
+          <SelectField
+            id={id}
+            name="ownerId"
+            defaultValue={value("ownerId")}
+            invalid={Boolean(errors.ownerId)}
+            options={[
+              { value: "", label: "No owner" },
+              ...owners.map((o) => ({ value: o.userId, label: o.name })),
+            ]}
+          />
+        )}
+      </Field>
+      <Field label="Due date" hint="optional" error={errors.dueDate}>
+        {(id) => (
+          // A calendar day: the browser sends "2026-12-01", with no time zone to shift.
+          <Input
+            id={id}
+            type="date"
+            name="dueDate"
+            defaultValue={value("dueDate")}
+            aria-invalid={Boolean(errors.dueDate)}
+          />
+        )}
+      </Field>
     </div>
   );
 }
 
-export function AddActionItemForm({
+export function AddActionItem({
   slug,
   incidentId,
   owners,
-  onClose,
+  onAdded,
 }: {
   slug: string;
   incidentId: string;
   owners: Owner[];
-  onClose: () => void;
+  onAdded: (id: string | undefined) => void;
 }) {
-  const [state, action, pending] = useActionState(
-    reachable(createActionItemAction),
-    {},
-  );
+  const [open, setOpen] = useState(false);
+  const [state, action, pending] = useAddForm(createActionItemAction, (id) => {
+    setOpen(false);
+    onAdded(id);
+  });
   return (
-    <form action={action} className="flex flex-col gap-2">
-      <input type="hidden" name="slug" value={slug} />
-      <input type="hidden" name="incidentId" value={incidentId} />
-      <ActionItemFields
-        state={state}
-        owners={owners}
-        defaults={{ title: "", ownerId: "", dueDate: "" }}
-      />
-      <div className="flex flex-wrap items-center gap-2">
-        <Button type="submit" size="sm" disabled={pending}>
-          {pending ? "Adding…" : "Add action item"}
+    <Modal
+      open={open}
+      onOpenChange={setOpen}
+      title="Add an action item"
+      description="Work that should happen after the fix."
+      trigger={
+        <Button size="sm">
+          <PlusIcon aria-hidden="true" />
+          Add action item
         </Button>
-        <Button type="button" variant="outline" size="sm" onClick={onClose}>
-          Close
-        </Button>
-        <FormMessage
-          state={{
-            ...state,
-            error: state.fieldErrors ? undefined : state.error,
-          }}
+      }
+    >
+      <form action={action} className="flex flex-col gap-4">
+        <input type="hidden" name="slug" value={slug} />
+        <input type="hidden" name="incidentId" value={incidentId} />
+        <ActionItemFields
+          state={state}
+          owners={owners}
+          defaults={{ title: "", ownerId: "", dueDate: "" }}
         />
-      </div>
-    </form>
+        <div className="flex flex-wrap items-center justify-end gap-3">
+          <FormMessage
+            state={{ error: state.fieldErrors ? undefined : state.error }}
+          />
+          <Button type="submit" disabled={pending}>
+            {pending ? "Adding…" : "Add action item"}
+          </Button>
+        </div>
+      </form>
+    </Modal>
   );
-}
-
-function FieldError({ message }: { message?: string }) {
-  if (!message) return null;
-  return <span className="text-xs text-destructive-foreground">{message}</span>;
 }

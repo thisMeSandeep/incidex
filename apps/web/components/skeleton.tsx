@@ -107,7 +107,7 @@ export function OverviewSkeleton() {
   );
 }
 
-/** One incident: its title, the bar with its status, and two columns of cards. */
+/** One incident: its title, the bar with its status, its tabs and one card. */
 export function IncidentSkeleton() {
   return (
     <div data-wide className="@container">
@@ -122,16 +122,12 @@ export function IncidentSkeleton() {
           <Skeleton className="h-7.5 w-16 rounded-full" />
           <Skeleton className="h-7.5 w-24 rounded-full" />
         </div>
-        <div className="grid items-start gap-3 @3xl:grid-cols-[1.65fr_1fr]">
-          <div className="flex flex-col gap-3">
-            <Skeleton className="h-40 rounded-xl" />
-            <Skeleton className="h-72 rounded-xl" />
-          </div>
-          <div className="hidden flex-col gap-3 @3xl:flex">
-            <Skeleton className="h-40 rounded-xl" />
-            <Skeleton className="h-48 rounded-xl" />
-          </div>
+        <div className="flex gap-5">
+          {rows(5).map((row) => (
+            <Skeleton key={row} className="h-5 w-16" />
+          ))}
         </div>
+        <Skeleton className="h-96 rounded-xl" />
       </Loading>
     </div>
   );

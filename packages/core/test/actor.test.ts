@@ -9,6 +9,7 @@ const MATRIX: Record<Action, MemberRole[]> = {
   "incidents.read": ["admin", "responder", "viewer"],
   "incidents.write": ["admin", "responder"],
   "incidents.command": ["admin", "responder"],
+  "incidents.delete": ["admin"],
   "actionItems.write": ["admin", "responder"],
   "timelineEvents.write": ["admin", "responder"],
   "findings.write": ["admin", "responder"],

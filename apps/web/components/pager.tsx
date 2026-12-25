@@ -21,6 +21,7 @@ export function Pager({
   pages,
   limit,
   total,
+  what,
   onPage,
   onLimit,
 }: {
@@ -28,6 +29,8 @@ export function Pager({
   pages: number;
   limit: number;
   total: number;
+  /** What the rows are, for a screen reader: "incidents". */
+  what: string;
   onPage: (page: number) => void;
   onLimit: (rows: number) => void;
 }) {
@@ -49,7 +52,7 @@ export function Pager({
         {/* Heard after a search or a filter changes what is listed. */}
         <p role="status" className="tabular-nums">
           {(page - 1) * limit + 1}–{Math.min(page * limit, total)} of {total}
-          <span className="sr-only"> incidents</span>
+          <span className="sr-only"> {what}</span>
         </p>
         {total > (PAGE_SIZES[0] ?? 0) && (
           <DropdownMenu>

@@ -19,17 +19,18 @@ import { IncidentSkeleton } from "@/components/skeleton";
 import { realtimeUrl } from "@/lib/realtime-url";
 import { requireWorkspace } from "@/lib/session";
 import { Card } from "./card";
+import { Fixes } from "./fixes";
 import { IncidentHeader } from "./header";
 import { IncidentBar } from "./incident-bar";
 import { type ActionItemRow, LiveActionItems } from "./live-action-items";
 import { LiveConnection } from "./live-connection";
 import { type FindingRow, LiveFindings } from "./live-findings";
 import { type IncidentRow, LiveIncident } from "./live-incident";
-import { LiveSolutions, type SolutionRow } from "./live-solutions";
+import type { SolutionRow } from "./live-solutions";
 import { LiveTimeline, type TimelineRow } from "./live-timeline";
 import { NotesEditor } from "./notes-editor";
 import { Panel, PanelsProvider } from "./panels";
-import { SimilarIncidents, type SuggestionsWire } from "./similar-incidents";
+import type { SuggestionsWire } from "./similar-incidents";
 
 export default function IncidentPage({
   params,
@@ -75,6 +76,7 @@ async function Incident({
     .filter((member) => member.role !== "viewer")
     .map(({ userId, name }) => ({ userId, name }));
   const ids = { slug, incidentId: incident.id };
+  const now = Date.now();
   const canRecordSolutions = can(actor, "solutions.write");
 
   return (
@@ -98,8 +100,9 @@ async function Incident({
             <main data-wide className="@container flex flex-col">
               <IncidentHeader
                 canWrite={canWrite}
+                canDelete={can(actor, "incidents.delete")}
                 postmortem={postmortem}
-                now={Date.now()}
+                now={now}
               />
               <div className="h-4" />
               <IncidentBar
@@ -108,64 +111,48 @@ async function Incident({
                 canCommand={canCommand}
                 people={people}
               />
-              {/* Two columns on a wide page. On a narrow one they dissolve (contents), and the
-                  tabs in the bar choose which panels show. */}
-              <div className="mt-4 flex flex-col gap-3 @3xl:grid @3xl:grid-cols-[minmax(0,1.65fr)_minmax(0,1fr)] @3xl:items-start">
-                <div className="contents @3xl:flex @3xl:min-w-0 @3xl:flex-col @3xl:gap-3">
-                  <Panel tab="summary">
-                    <LiveFindings
-                      {...ids}
-                      initial={toWire<FindingRow[]>(findings)}
-                      canEdit={can(actor, "findings.write")}
-                    />
-                  </Panel>
-                  <Panel tab="notes">
-                    <Card title="Notes">
-                      <div className="px-4 pb-4">
-                        <NotesEditor user={{ id: user.id, name: user.name }} />
-                      </div>
-                    </Card>
-                  </Panel>
-                  {/* Last, because it grows without end. */}
-                  <Panel tab="timeline">
-                    <Card title="Timeline">
-                      <LiveTimeline
-                        {...ids}
-                        initial={toWire<TimelineRow[]>(events)}
-                        canEdit={can(actor, "timelineEvents.write")}
-                        canExtract={timelineExtractionAvailable()}
-                      />
-                    </Card>
-                  </Panel>
-                </div>
-                <div className="contents @3xl:flex @3xl:min-w-0 @3xl:flex-col @3xl:gap-3">
-                  <Panel tab="summary">
-                    <Card title="Similar incidents and fixes">
-                      <SimilarIncidents
-                        {...ids}
-                        initial={toWire<SuggestionsWire>(suggestions)}
-                        canMark={canRecordSolutions}
-                      />
-                    </Card>
-                  </Panel>
-                  <Panel tab="followUp">
-                    <LiveActionItems
-                      {...ids}
-                      initial={toWire<ActionItemRow[]>(items)}
-                      canEdit={canEditItems}
-                      owners={people}
-                    />
-                  </Panel>
-                  <Panel tab="followUp">
-                    <Card title="Solutions">
-                      <LiveSolutions
-                        {...ids}
-                        initial={toWire<SolutionRow[]>(solutions)}
-                        canRecord={canRecordSolutions}
-                      />
-                    </Card>
-                  </Panel>
-                </div>
+              <div className="mt-4">
+                <Panel tab="timeline">
+                  <LiveTimeline
+                    {...ids}
+                    initial={toWire<TimelineRow[]>(events)}
+                    canEdit={can(actor, "timelineEvents.write")}
+                    canExtract={timelineExtractionAvailable()}
+                    now={now}
+                  />
+                </Panel>
+                <Panel tab="findings">
+                  <LiveFindings
+                    {...ids}
+                    initial={toWire<FindingRow[]>(findings)}
+                    canEdit={can(actor, "findings.write")}
+                  />
+                </Panel>
+                <Panel tab="notes">
+                  <Card title="Notes">
+                    <div className="px-4 pb-4">
+                      <NotesEditor user={{ id: user.id, name: user.name }} />
+                    </div>
+                  </Card>
+                </Panel>
+                <Panel tab="actions">
+                  <LiveActionItems
+                    {...ids}
+                    initial={toWire<ActionItemRow[]>(items)}
+                    canEdit={canEditItems}
+                    owners={people}
+                    myUserId={user.id}
+                  />
+                </Panel>
+                <Panel tab="fixes">
+                  <Fixes
+                    {...ids}
+                    suggestions={toWire<SuggestionsWire>(suggestions)}
+                    solutions={toWire<SolutionRow[]>(solutions)}
+                    canRecord={canRecordSolutions}
+                    now={now}
+                  />
+                </Panel>
               </div>
             </main>
           </PanelsProvider>

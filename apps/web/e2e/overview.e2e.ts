@@ -124,11 +124,6 @@ test.describe("a busy workspace", () => {
     await page.clock.install();
     await page.goto(overview());
     await loaded(page);
-    const sidebarCount = page.getByRole("link", { name: /Incidents \d+ open/ });
-    const before = Number.parseInt(
-      (await sidebarCount.textContent())?.match(/\d+/)?.[0] ?? "",
-      10,
-    );
     const other = await page.context().newPage();
     await other.goto(`${overview()}/incidents/new`);
     await other.getByLabel("What is wrong?").fill("Opened elsewhere");
@@ -137,17 +132,12 @@ test.describe("a busy workspace", () => {
     await expect(
       other.getByRole("heading", { name: "Opened elsewhere" }),
     ).toBeVisible();
-    // The number follows the new page, though the sidebar was not rendered again.
-    await expect(
-      other.getByRole("link", { name: `Incidents ${before + 1} open` }),
-    ).toBeVisible();
     await other.close();
 
     await page.route("**/api/health", (route) => route.abort());
+    const asked = page.waitForRequest("**/api/health");
     await page.clock.fastForward(61_000);
-    await expect(sidebarCount).toHaveAccessibleName(
-      `Incidents ${before + 1} open`,
-    );
+    await asked;
     const row = waiting(page).getByRole("link", { name: "Opened elsewhere" });
     await expect(row).toHaveCount(0);
     await page.unroute("**/api/health");
@@ -363,7 +353,10 @@ test.describe("a busy workspace", () => {
     await expect(
       page.getByRole("heading", { name: "Opened once" }),
     ).toBeVisible();
-    await page.getByRole("link", { name: /^Incidents \d+ open/ }).click();
+    await page
+      .getByRole("navigation", { name: "Workspace" })
+      .getByRole("link", { name: "Incidents", exact: true })
+      .click();
     await start.click();
     await expect(title).toBeVisible();
     await expect(title).toHaveValue("");

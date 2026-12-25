@@ -37,6 +37,21 @@ export function useEditing() {
   };
 }
 
+/** The same for a row of a list, which then knows to keep the row in view (use-pages.tsx). */
+export function useRowEditing(
+  id: string,
+  onEditing: (id: string, open: boolean) => void,
+) {
+  const edit = useEditing();
+  const { editing } = edit;
+  useEffect(() => {
+    if (!editing) return;
+    onEditing(id, true);
+    return () => onEditing(id, false);
+  }, [editing, id, onEditing]);
+  return edit;
+}
+
 interface Props {
   action: FormAction;
   /** The slug and the row's id. */

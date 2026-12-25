@@ -1,7 +1,15 @@
 // The incident page (step U.5): live fields and lists, edit forms that nobody else's save wipes,
 // the bar that stays in view, and the phone's tabs.
 import { type Browser, expect, type Page, test } from "@playwright/test";
-import { loaded, pick, seeded, sessionFile } from "./seeded";
+import {
+  addEvent,
+  incidentTab,
+  loaded,
+  modal,
+  pick,
+  seeded,
+  sessionFile,
+} from "./seeded";
 
 type Who = "hana" | "ivo" | "jo" | "fay";
 const url = (which: "worked" | "fresh") =>
@@ -32,6 +40,7 @@ async function openAs(
   if (live) await expect(hereNow(page)).toBeVisible();
   return page;
 }
+const TABS = ["Timeline", "Findings", "Notes", "Action items", "Fixes"];
 type Size = { width: number; height: number };
 
 async function choose(page: Page, name: string, option: string | RegExp) {
@@ -49,6 +58,27 @@ test("status, severity and commander change for everyone, and stay in view", asy
   await row(ivo, "Timeline", "Alert 25 fired.").scrollIntoViewIfNeeded();
   await expect(choice(ivo, "Status")).toBeInViewport();
 
+  // What each one is and what a choice means is on the page, not only for screen readers.
+  for (const name of ["Status", "Severity", "Commander", "Here now"]) {
+    await expect(
+      hana.locator("[data-bar]").getByText(name, { exact: true }),
+    ).toBeVisible();
+  }
+  // On a phone they fit too: "Nobody" is not cut.
+  const size = hana.viewportSize();
+  await hana.setViewportSize({ width: 390, height: 844 });
+  const nobody = choice(hana, "Commander").getByText("Nobody");
+  await expect(nobody).toBeVisible();
+  expect(
+    await nobody.evaluate((word) => {
+      const box = word.parentElement as HTMLElement;
+      return box.scrollWidth <= box.clientWidth;
+    }),
+  ).toBe(true);
+  if (size) await hana.setViewportSize(size);
+  await choice(hana, "Commander").click();
+  await expect(hana.getByText(/^Leads the response/)).toBeVisible();
+  await hana.keyboard.press("Escape");
   await choose(hana, "Status", "Identified");
   await choose(hana, "Severity", /^SEV1/);
   await choose(hana, "Commander", "Hana (you)");
@@ -127,11 +157,16 @@ test("someone saves a finding you are editing: your text stays, and theirs is of
 }) => {
   const hana = await openAs(browser, "hana", "worked");
   const ivo = await openAs(browser, "ivo", "worked");
+  for (const page of [hana, ivo]) await incidentTab(page, "Findings").click();
   const add = part(hana, "Findings");
-  await add.getByRole("button", { name: "Add a finding" }).click();
-  await expect(add.getByLabel("Finding", { exact: true })).toBeFocused();
-  await add.getByLabel("Finding", { exact: true }).fill("The cache is cold.");
   await add.getByRole("button", { name: "Add finding" }).click();
+  const adding = modal(hana, "Add a finding");
+  const statement = adding.getByLabel("Finding", { exact: true });
+  await expect(statement).toBeFocused();
+  await statement.fill("The cache is cold.");
+  await adding.getByRole("button", { name: "Add finding" }).click();
+  await expect(adding).toBeHidden();
+  await expect(add.getByRole("button", { name: "Add finding" })).toBeFocused();
 
   const mine = row(ivo, "Findings", "The cache is cold");
   await mine.getByRole("button", { name: /^Edit/ }).click();
@@ -215,13 +250,19 @@ test("the title and a timeline event keep what is typed too", async ({
   await expect(hana.getByText("Ivo's description.")).toBeVisible();
 
   const event = (page: Page) => row(page, "Timeline", "Alert 3 fired.");
-  await event(ivo).getByRole("button", { name: "Edit" }).click();
-  await event(ivo).getByLabel("What happened").fill("Alert 3, a false one.");
-  await event(hana).getByRole("button", { name: "Edit" }).click();
-  await pick(event(hana).getByLabel("Type"), "action");
-  await event(hana).getByRole("button", { name: "Save" }).click();
-  await expect(event(ivo)).toContainText("Hana changed the type");
-  await expect(event(ivo).getByLabel("What happened")).toHaveValue(
+  // The row's text is now in a field, so it is found by its form.
+  const editor = (page: Page) =>
+    part(page, "Timeline")
+      .getByRole("listitem")
+      .filter({ has: page.getByRole("button", { name: "Save" }) });
+  await event(ivo).getByRole("button", { name: /^Edit/ }).click();
+  await expect(editor(ivo).getByLabel("What happened")).toBeFocused();
+  await editor(ivo).getByLabel("What happened").fill("Alert 3, a false one.");
+  await event(hana).getByRole("button", { name: /^Edit/ }).click();
+  await pick(editor(hana).getByLabel("Type"), "Action");
+  await editor(hana).getByRole("button", { name: "Save" }).click();
+  await expect(editor(ivo)).toContainText("Hana changed the type");
+  await expect(editor(ivo).getByLabel("What happened")).toHaveValue(
     "Alert 3, a false one.",
   );
 });
@@ -241,25 +282,21 @@ test("a row that arrives moves nothing, takes no focus and is marked once", asyn
   });
   const marked = () =>
     ivo.evaluate(() => (window as unknown as { marked: number }).marked);
-  const field = part(ivo, "Timeline").getByLabel("What happened");
+  // Reading: typing in a field of the page while a row arrives below it.
+  const field = ivo.getByRole("searchbox", { name: /Search the timeline/ });
   await field.click();
-  await field.fill("Typing while");
+  await field.fill("dns");
   const top = async () => (await field.boundingBox())?.y ?? 0;
   const before = await top();
 
   const hana = await openAs(browser, "hana", "worked");
-  const findings = part(hana, "Findings");
-  await findings.getByRole("button", { name: "Add a finding" }).click();
-  await findings
-    .getByLabel("Finding", { exact: true })
-    .fill("DNS answers slowly.");
-  await findings.getByRole("button", { name: "Add finding" }).click();
-  await expect(row(ivo, "Findings", "DNS answers slowly.")).toHaveCount(1);
+  await addEvent(hana, "DNS answers slowly.");
+  await expect(row(ivo, "Timeline", "DNS answers slowly.")).toHaveCount(1);
   // Within a pixel: the browser scrolls by whole ones.
   expect(Math.abs((await top()) - before)).toBeLessThanOrEqual(1);
   await expect(field).toBeFocused();
-  await ivo.keyboard.type(" others work");
-  await expect(field).toHaveValue("Typing while others work");
+  await ivo.keyboard.type(" slowly");
+  await expect(field).toHaveValue("dns slowly");
   expect(await marked()).toBe(1);
 
   // Next.js keeps the page, hidden, and shows it again.
@@ -276,6 +313,12 @@ test("action items: done for everyone at once, and overdue ones are counted", as
 }) => {
   const hana = await openAs(browser, "hana", "worked");
   const ivo = await openAs(browser, "ivo", "worked");
+  for (const page of [hana, ivo]) {
+    await expect(incidentTab(page, "Action items")).toHaveAccessibleName(
+      /1 overdue/,
+    );
+    await incidentTab(page, "Action items").click();
+  }
   const items = part(ivo, "Action items");
   await expect(items).toContainText("0 of 2 done, 1 overdue");
   const box = (page: Page) =>
@@ -297,22 +340,26 @@ test("action items: done for everyone at once, and overdue ones are counted", as
 
 test("offline, the forms keep what was typed", async ({ browser }) => {
   const page = await openAs(browser, "hana", "worked");
+  await incidentTab(page, "Findings").click();
   const findings = part(page, "Findings");
-  await findings.getByRole("button", { name: "Add a finding" }).click();
-  const text = findings.getByLabel("Finding", { exact: true });
-  await text.fill("Offline thought.");
-  await pick(findings.getByLabel("Confidence"), "low confidence");
-  await page.context().setOffline(true);
   await findings.getByRole("button", { name: "Add finding" }).click();
-  await expect(findings.getByText("Nothing was changed")).toBeVisible();
+  const form = modal(page, "Add a finding");
+  const text = form.getByLabel("Finding", { exact: true });
+  await text.fill("Offline thought.");
+  await pick(form.getByLabel("Confidence"), "low confidence");
+  await page.context().setOffline(true);
+  await form.getByRole("button", { name: "Add finding" }).click();
+  await expect(form.getByText("Nothing was changed")).toBeVisible();
   await expect(text).toHaveValue("Offline thought.");
-  await expect(findings.getByLabel("Confidence")).toHaveText("low confidence");
-  // Closed and opened again, it is still there.
-  await findings.getByRole("button", { name: "Close" }).click();
+  await expect(form.getByLabel("Confidence")).toHaveText("low confidence");
+  // Closed by accident and opened again, it is still there.
+  await page.keyboard.press("Escape");
   await expect(text).toBeHidden();
-  await findings.getByRole("button", { name: "Add a finding" }).click();
+  await findings.getByRole("button", { name: "Add finding" }).click();
   await expect(text).toHaveValue("Offline thought.");
+  await form.getByRole("button", { name: "Close" }).click();
 
+  await incidentTab(page, "Action items").click();
   const items = part(page, "Action items");
   await items.getByRole("button", { name: /^Edit: Tell the provider/ }).click();
   await items.getByRole("textbox", { name: "Title" }).fill("Call the provider");
@@ -342,22 +389,16 @@ test("on a phone: one part at a time, and an unsent event is not lost behind a t
   const page = await openAs(browser, "ivo", "worked", {
     viewport: { width: 390, height: 844 },
   });
-  const tab = (name: string) =>
-    page
-      .getByRole("group", { name: "Parts of the incident" })
-      .getByRole("button", { name });
+  const tab = (name: string) => incidentTab(page, name);
   const timeline = part(page, "Timeline");
-  await expect(part(page, "Findings")).toBeVisible();
-  await expect(timeline).toBeHidden();
-  await tab("Timeline").click();
+  await expect(timeline).toBeVisible();
   await expect(part(page, "Findings")).toBeHidden();
-  await timeline.getByLabel("What happened").fill("Seen from the train.");
   await page.context().setOffline(true);
-  await timeline.getByRole("button", { name: "Add event" }).click();
+  await addEvent(page, "Seen from the train.");
   await expect(timeline).toContainText("Not sent yet");
 
   // From the end of a long part to the start of a short one, with the status still in view.
-  await tab("Follow-up").click();
+  await tab("Action items").click();
   const items = page.getByRole("heading", { name: "Action items" });
   await expect(items).toBeInViewport();
   const bar = await page.locator("[data-bar]").boundingBox();
@@ -367,7 +408,7 @@ test("on a phone: one part at a time, and an unsent event is not lost behind a t
   await expect(tab("Timeline")).toHaveAccessibleName(/not sent yet/);
 
   await page.context().setOffline(false);
-  await expect(tab("Timeline")).toHaveAccessibleName("Timeline");
+  await expect(tab("Timeline")).not.toHaveAccessibleName(/not sent yet/);
   await tab("Timeline").click();
   await expect(row(page, "Timeline", "Seen from the train.")).toHaveCount(1);
   await expect(timeline).not.toContainText("Not sent yet");
@@ -377,7 +418,7 @@ test("on a phone: one part at a time, and an unsent event is not lost behind a t
     for (const which of ["worked", "fresh"] as const) {
       await page.goto(url(which));
       await expect(hereNow(page)).toBeVisible();
-      for (const name of ["Summary", "Timeline", "Notes", "Follow-up"]) {
+      for (const name of TABS) {
         await tab(name).click();
         const extra = await page.evaluate(
           () => document.documentElement.scrollWidth - window.innerWidth,
@@ -393,6 +434,71 @@ test("on a phone: one part at a time, and an unsent event is not lost behind a t
   }
 });
 
+test("the tabs are addresses: a link, Back, a reload, and nothing typed is lost", async ({
+  browser,
+}) => {
+  const page = await openAs(browser, "ivo", "worked");
+  const timeline = part(page, "Timeline");
+  const findings = part(page, "Findings");
+  await timeline.getByRole("button", { name: "Add event" }).click();
+  const form = modal(page, "Add an event");
+  await form.getByLabel("What happened").fill("Half typed");
+  await page.keyboard.press("Escape");
+  await page
+    .getByRole("searchbox", { name: /Search the timeline/ })
+    .fill("alert 1");
+  // At once: the address does not have the words yet.
+  await incidentTab(page, "Findings").click();
+  await expect(page).toHaveURL(/tab=findings/);
+  await expect(page).toHaveURL(/q=alert\+1/);
+  await expect(findings).toBeVisible();
+  await expect(timeline).toBeHidden();
+  await expect(incidentTab(page, "Findings")).toHaveAttribute(
+    "aria-current",
+    "page",
+  );
+  await incidentTab(page, "Fixes").click();
+  await expect(part(page, "Solution")).toBeVisible();
+  await page.goBack();
+  await expect(findings).toBeVisible();
+  await page.goBack();
+  await expect(page).toHaveURL(/q=alert\+1/);
+  await timeline.getByRole("button", { name: "Add event" }).click();
+  await expect(form.getByLabel("What happened")).toHaveValue("Half typed");
+  await page.keyboard.press("Escape");
+
+  await incidentTab(page, "Notes").click();
+  await page.reload();
+  await expect(
+    page.getByRole("textbox", { name: "Shared notes" }),
+  ).toBeVisible();
+  await expect(timeline).toBeHidden();
+  await page.goto(`${url("worked")}?tab=nope`);
+  await expect(timeline).toBeVisible();
+});
+
+test("what arrives on another tab is counted and marked until it is seen", async ({
+  browser,
+}) => {
+  const ivo = await openAs(browser, "ivo", "worked");
+  const tab = incidentTab(ivo, "Findings");
+  await expect(tab).not.toHaveAccessibleName(/new/);
+  const hana = await openAs(browser, "hana", "worked");
+  await incidentTab(hana, "Findings").click();
+  const findings = part(hana, "Findings");
+  await findings.getByRole("button", { name: "Add finding" }).click();
+  const form = modal(hana, "Add a finding");
+  await form.getByLabel("Finding", { exact: true }).fill("Retries pile up.");
+  await form.getByRole("button", { name: "Add finding" }).click();
+  await expect(tab).toHaveAccessibleName(/1 new/);
+  // Not news to the one who wrote it.
+  await expect(row(hana, "Findings", "Retries pile up.")).toHaveCount(1);
+  await expect(incidentTab(hana, "Findings")).not.toHaveAccessibleName(/new/);
+  await tab.click();
+  await expect(row(ivo, "Findings", "Retries pile up.")).toHaveCount(1);
+  await expect(tab).not.toHaveAccessibleName(/new/);
+});
+
 test("a viewer sees everything and is offered nothing that would be refused", async ({
   browser,
 }) => {
@@ -400,11 +506,16 @@ test("a viewer sees everything and is offered nothing that would be refused", as
   const main = page.getByRole("main");
   await expect(main).toContainText(/Status: /);
   await expect(main).toContainText(/Commander: /);
-  await expect(
-    main.getByRole("button", {
-      name: /^(Status|Severity|Commander|Edit|Delete|Add)/,
-    }),
-  ).toHaveCount(0);
+  for (const name of TABS) {
+    await incidentTab(page, name).click();
+    await expect(
+      main.getByRole("button", {
+        name: /^(Status|Severity|Commander|Edit|Delete|Add)/,
+      }),
+    ).toHaveCount(0);
+  }
+  await incidentTab(page, "Action items").click();
+  await expect(main.getByRole("checkbox")).toHaveCount(2);
   for (const box of await main.getByRole("checkbox").all()) {
     await expect(box).toBeDisabled();
   }

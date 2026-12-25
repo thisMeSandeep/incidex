@@ -75,6 +75,8 @@ const PERMISSIONS = {
   "incidents.write": ["admin", "responder"],
   // Assign or take the commander role.
   "incidents.command": ["admin", "responder"],
+  // With everything on it, for good. No agent token acts as an admin.
+  "incidents.delete": ["admin"],
   // Create, edit, complete, delete action items (reading them is incidents.read).
   "actionItems.write": ["admin", "responder"],
   // Add, edit, delete timeline events and findings (reading them is incidents.read). Agents

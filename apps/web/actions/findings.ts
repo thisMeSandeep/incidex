@@ -18,19 +18,20 @@ export async function addFindingAction(
 ): Promise<ActionState> {
   const actor = await requireActorFromForm(formData);
   const field = (name: string) => formData.get(name) ?? undefined;
+  let id: string;
   try {
-    await addFinding(actor, {
+    ({ id } = await addFinding(actor, {
       incidentId: field("incidentId"),
       kind: field("kind"),
       statement: field("statement"),
       confidence: field("confidence"),
       evidence: field("evidence"),
-    });
+    }));
   } catch (error) {
     return { ...toActionState(error), values: formValues(formData) };
   }
   refresh();
-  return { ok: "Added." };
+  return { ok: "Finding added.", id };
 }
 
 /** Saves the fields that changed (see changedFields). */

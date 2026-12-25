@@ -69,12 +69,14 @@ export function SharedEditor({
   provider,
   field,
   label,
+  placeholder,
   user,
   editable,
   initialEditable,
   maxSize = DOCUMENT_MAX_SIZE,
   extensions = [],
   className = "",
+  covered = 0,
   onFull,
   onSize,
   onEditor,
@@ -85,6 +87,8 @@ export function SharedEditor({
   field: string;
   /** What a screen reader calls it. */
   label: string;
+  /** Shown while there is no text. */
+  placeholder?: string;
   user: EditorUser;
   editable: boolean;
   initialEditable: boolean;
@@ -92,6 +96,8 @@ export function SharedEditor({
   /** Read once, when the editor is made. */
   extensions?: AnyExtension[];
   className?: string;
+  /** Pixels at the top of the window under bars that stick: the caret is kept out of them. */
+  covered?: number;
   /** A change was refused: it would pass `maxSize`. */
   onFull: () => void;
   /** The text changed; its size in ProseMirror positions. */
@@ -129,9 +135,15 @@ export function SharedEditor({
         ...extensions,
       ],
       editorProps: {
+        scrollThreshold: { top: covered, right: 0, bottom: 0, left: 0 },
+        scrollMargin: { top: covered + 5, right: 5, bottom: 5, left: 5 },
         attributes: {
           class: `notes-editor ${className}`,
           "aria-label": label,
+          ...(placeholder && {
+            "aria-placeholder": placeholder,
+            "data-placeholder": placeholder,
+          }),
         },
       },
       onUpdate: ({ editor }) =>

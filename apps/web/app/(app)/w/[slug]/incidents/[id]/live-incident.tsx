@@ -28,6 +28,8 @@ interface LiveIncidentState {
   slug: string;
   incident: IncidentRow;
   problem?: string;
+  /** Someone deleted it while this page was open. */
+  gone: boolean;
 }
 const IncidentContext = createContext<LiveIncidentState | null>(null);
 
@@ -61,19 +63,21 @@ export function LiveIncident({
     order: () => 0,
   });
   const incident = live.rows[0] ?? initial;
+  const gone = live.rows.length === 0;
   const problem = refetchProblem(live.error, "this incident");
   const state = useMemo(
-    () => ({ slug, incident, problem }),
-    [slug, incident, problem],
+    () => ({ slug, incident, problem, gone }),
+    [slug, incident, problem, gone],
   );
   return <IncidentContext value={state}>{children}</IncidentContext>;
 }
 
 /** One message for the page: when this fails, the lists fail for the same reason. */
 export function IncidentProblem() {
-  const { problem } = useIncident();
+  const { problem, gone } = useIncident();
   const queryClient = useQueryClient();
-  if (!problem) return null;
+  // Deleted: the bar says so (incident-bar.tsx), and trying again would not help.
+  if (!problem || gone) return null;
   return (
     <Problem
       text={problem}
@@ -90,8 +94,8 @@ export function ListProblem({
   live: { error: Error | null; refetch: () => void };
   what: string;
 }) {
-  const { problem: whole } = useIncident();
-  const problem = whole ? undefined : refetchProblem(live.error, what);
+  const { problem: whole, gone } = useIncident();
+  const problem = whole || gone ? undefined : refetchProblem(live.error, what);
   if (!problem) return null;
   return (
     <div>

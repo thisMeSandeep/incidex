@@ -4,11 +4,19 @@
 // record_solution appears here without a refresh. Recording and editing happen on the
 // solution pages; this list only shows them.
 import { byCreatedAt } from "@incidex/shared";
+import { PlusIcon } from "lucide-react";
 import Link from "next/link";
+import { type ReactNode, useEffect, useRef } from "react";
+import { Avatar } from "@/components/avatar";
 import { buttonVariants } from "@/components/ui/button";
 import { Writers } from "@/components/writers";
+import { useArrivals } from "@/lib/use-arrivals";
+import { Card, Nothing } from "./card";
 import { ListProblem } from "./live-incident";
+import { useTabRows } from "./panels";
+import { Part } from "./similar-incidents";
 import { useLiveRows } from "./use-live-rows";
+import { useMore } from "./use-more";
 
 /** A solution as JSON carries it: dates as ISO strings. */
 export interface SolutionRow {
@@ -19,6 +27,7 @@ export interface SolutionRow {
   fix: string;
   link: string;
   tags: string[];
+  createdById: string;
   createdByName: string;
   createdByType: "human" | "agent";
   updatedByName: string | null;
@@ -35,11 +44,16 @@ export function LiveSolutions({
   incidentId,
   initial,
   canRecord,
+  hint,
+  onCount,
 }: {
   slug: string;
   incidentId: string;
   initial: SolutionRow[];
   canRecord: boolean;
+  /** While there is none: what else could help. */
+  hint: ReactNode;
+  onCount: (count: number) => void;
 }) {
   const live = useLiveRows({
     entity: "solution",
@@ -49,66 +63,79 @@ export function LiveSolutions({
     initial,
     order: byCreatedAt,
   });
+  const list = useRef<HTMLUListElement>(null);
+  useArrivals(list, live.rows);
+  useTabRows("fixes", live.rows);
+  const count = live.rows.length;
+  useEffect(() => onCount(count), [onCount, count]);
+  // Newest first, so one that arrives is not behind "Show more".
+  const { items, more } = useMore([...live.rows].reverse(), 5, "solutions");
 
   return (
-    <div className="flex flex-col gap-3 px-4 pb-4">
+    <Card
+      title="Solution"
+      about={count > 1 ? count : undefined}
+      action={
+        canRecord && (
+          <Link
+            href={`/w/${slug}/solutions/new?incident=${incidentId}`}
+            className={buttonVariants({ size: "sm" })}
+          >
+            <PlusIcon aria-hidden="true" />
+            Add solution
+          </Link>
+        )
+      }
+    >
       <ListProblem live={live} what="the solutions" />
-      {live.rows.length === 0 ? (
-        <p className="text-sm text-muted-foreground">
-          No solutions recorded yet.
-        </p>
+      {count === 0 ? (
+        <Nothing>
+          No solution recorded yet. Write down what fixed this, and it is
+          suggested when something similar happens.{hint}
+        </Nothing>
       ) : (
-        <ul className="-mx-4 divide-y divide-border border-y">
-          {live.rows.map((solution) => (
+        <ul ref={list}>
+          {items.map((solution) => (
             <li
               key={solution.id}
-              className="flex flex-col gap-1 px-4 py-3 text-sm"
+              data-row={solution.id}
+              className="flex items-start gap-3 border-t px-4 py-3.5 text-sm"
             >
-              <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+              <Avatar
+                id={solution.createdById}
+                name={solution.createdByName}
+                type={solution.createdByType}
+              />
+              <div className="flex min-w-0 flex-1 flex-col gap-1.5 pt-0.5">
                 <Link
                   href={`/w/${slug}/solutions/${solution.id}`}
-                  className="font-medium break-words underline"
+                  className="font-medium wrap-anywhere decoration-input underline-offset-4 hover:underline"
                 >
                   {solution.title}
                 </Link>
-                <Writers row={solution} />
-              </div>
-              {solution.rootCause && (
-                <p className="whitespace-pre-wrap break-words">
-                  <span className="text-muted-foreground">Root cause: </span>
-                  {solution.rootCause}
+                <p className="text-[13px] wrap-anywhere">
+                  <Writers row={solution} />
                 </p>
-              )}
-              <p className="whitespace-pre-wrap break-words">
-                <span className="text-muted-foreground">Fix: </span>
-                {solution.fix}
-              </p>
-              {solution.link && (
-                <a
-                  href={solution.link}
-                  target="_blank"
-                  rel="noopener noreferrer nofollow"
-                  className="break-all text-muted-foreground underline"
-                >
-                  {solution.link}
-                </a>
-              )}
+                {solution.rootCause && (
+                  <Part name="Root cause" text={solution.rootCause} />
+                )}
+                <Part name="Fix" text={solution.fix} />
+                {solution.link && (
+                  <a
+                    href={solution.link}
+                    target="_blank"
+                    rel="noopener noreferrer nofollow"
+                    className="text-[13px] break-all text-link underline underline-offset-2"
+                  >
+                    {solution.link}
+                  </a>
+                )}
+              </div>
             </li>
           ))}
         </ul>
       )}
-      {canRecord && (
-        <Link
-          href={`/w/${slug}/solutions/new?incident=${incidentId}`}
-          className={buttonVariants({
-            variant: "outline",
-            size: "sm",
-            className: "self-start",
-          })}
-        >
-          Record a solution
-        </Link>
-      )}
-    </div>
+      {more}
+    </Card>
   );
 }

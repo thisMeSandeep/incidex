@@ -51,7 +51,15 @@ export default defineConfig({
     {
       command: "node .next/standalone/apps/web/server.js",
       url: `${WEB}/api/health`,
-      env: { ...env, PORT: "3100", HOSTNAME: "localhost" },
+      env: {
+        ...env,
+        PORT: "3100",
+        HOSTNAME: "localhost",
+        // With a key, the page offers to read pasted logs; the tests answer for the model. The
+        // address leads nowhere, so nothing can reach the real one.
+        OPENROUTER_API_KEY: "e2e",
+        OPENROUTER_BASE_URL: "http://127.0.0.1:9",
+      },
     },
     {
       command: "bun src/main.ts",

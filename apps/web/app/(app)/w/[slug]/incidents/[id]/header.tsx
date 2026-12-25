@@ -1,10 +1,14 @@
 "use client";
 
 import type { PostmortemState } from "@incidex/core";
-import { PencilIcon } from "lucide-react";
+import { PencilIcon, Trash2Icon } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
-import { updateIncidentAction } from "@/actions/incidents";
+import {
+  deleteIncidentAction,
+  updateIncidentAction,
+} from "@/actions/incidents";
+import { ActionForm } from "@/components/action-form";
 import { LocalTime } from "@/components/local-time";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { fieldClass } from "@/components/ui/input";
@@ -16,10 +20,12 @@ import { IncidentProblem, useIncident } from "./live-incident";
 /** What broke, since when, and the way to its postmortem. Scrolls away; the bar below stays. */
 export function IncidentHeader({
   canWrite,
+  canDelete,
   postmortem,
   now: fromServer,
 }: {
   canWrite: boolean;
+  canDelete: boolean;
   /** As the server rendered the page; a change of status is seen here. */
   postmortem: PostmortemState;
   now: number;
@@ -107,13 +113,30 @@ export function IncidentHeader({
               <Clamped key={incident.id} text={incident.description} />
             )}
           </div>
-          <div className="flex shrink-0 items-center gap-2">
+          <div className="flex shrink-0 flex-wrap items-start gap-2">
             {canWrite && (
               <Button ref={button} variant="outline" size="sm" onClick={open}>
                 <PencilIcon aria-hidden="true" />
                 Edit
                 <span className="sr-only"> title and description</span>
               </Button>
+            )}
+            {canDelete && (
+              <ActionForm
+                action={deleteIncidentAction}
+                hidden={{ slug, incidentId: incident.id }}
+                label="Delete"
+                pendingLabel="Deleting…"
+                about="this incident"
+                icon={<Trash2Icon aria-hidden="true" />}
+                variant="danger"
+                confirm={{
+                  title: `Delete “${incident.title}”?`,
+                  description:
+                    "Its timeline, findings, notes, action items and postmortem are deleted for everyone. Solutions recorded on it are kept. This cannot be undone.",
+                  action: "Delete incident",
+                }}
+              />
             )}
             {(resolved || postmortem !== "unavailable") && (
               <Link

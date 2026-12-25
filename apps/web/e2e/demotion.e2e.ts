@@ -14,13 +14,13 @@ test("a responder made a viewer can no longer type in the open notes", async ({
     await browser.newContext({ storageState: sessionFile("bo") })
   ).newPage();
 
-  await boPage.goto(incident);
+  await boPage.goto(`${incident}?tab=notes`);
   const notes = boPage.getByRole("textbox", { name: "Shared notes" });
   await expect(notes).toHaveAttribute("contenteditable", "true");
   await notes.click();
   await boPage.keyboard.type("Pool exhausted.");
 
-  await anaPage.goto(incident);
+  await anaPage.goto(`${incident}?tab=notes`);
   const anasNotes = anaPage.getByRole("textbox", { name: "Shared notes" });
   await expect(anasNotes).toContainText("Pool exhausted.");
 
@@ -37,7 +37,7 @@ test("a responder made a viewer can no longer type in the open notes", async ({
   await boPage.keyboard.type(" Typed as a viewer.");
   await expect(notes).not.toContainText("Typed as a viewer.");
 
-  await anaPage.goto(incident);
+  await anaPage.goto(`${incident}?tab=notes`);
   await expect(anasNotes).toContainText("Pool exhausted.");
   await expect(anasNotes).not.toContainText("Typed as a viewer.");
 });
