@@ -133,6 +133,29 @@ export function IncidentSkeleton() {
   );
 }
 
+/** The postmortem: its title, the bar, and the text beside its outline. */
+export function PostmortemSkeleton() {
+  return (
+    <div data-wide className="@container">
+      <Loading>
+        <Skeleton className="h-4 w-40" />
+        <h1 className="text-[22px] leading-tight font-medium tracking-tight @xl:text-[28px]">
+          Postmortem
+        </h1>
+        <Skeleton className="h-7.5 w-full" />
+        <div className="grid gap-x-12 @4xl:grid-cols-[minmax(0,1fr)_13rem]">
+          <Skeleton className="mx-auto h-150 w-full max-w-3xl rounded-xl" />
+          <div className="hidden flex-col gap-4 @4xl:flex">
+            {rows(7).map((row) => (
+              <Skeleton key={row} className="h-4 w-32" />
+            ))}
+          </div>
+        </div>
+      </Loading>
+    </div>
+  );
+}
+
 /** A title, fields and a button. */
 export function FormSkeleton({ title }: { title: string }) {
   return (

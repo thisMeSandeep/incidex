@@ -1,8 +1,9 @@
 "use client";
 
 // The postmortem (step 6.3): one shared document, one editor per section. Text can link to a
-// timeline event (eventRef); clicking such a link shows the event as it is now, from the same
-// live rows the incident page's timeline uses.
+// timeline event (eventRef); opening such a link shows the event as it is now, from the same
+// live rows the incident page's timeline uses. One toolbar in the bar works on the section that
+// had the caret last, and an outline says what each section still needs (U.7).
 import {
   byCreatedAt,
   byOccurredAt,
@@ -11,33 +12,27 @@ import {
   type PostmortemField,
 } from "@incidex/shared";
 import { type Editor, getMarkRange } from "@tiptap/core";
-import { useEditorState } from "@tiptap/react";
-import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
-import { LocalTime } from "@/components/local-time";
-import { SelectField } from "@/components/select-field";
-import { Skeleton } from "@/components/skeleton";
-import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
-import { Writers } from "@/components/writers";
+import { type ReactNode, useEffect, useRef, useState } from "react";
+import { useBarHeight } from "@/lib/use-bar-height";
+import { EditorToolbar } from "../editor-toolbar";
 import { useLive } from "../live-connection";
 import type { TimelineRow } from "../live-timeline";
-import {
-  AI_GENERATED,
-  AiGenerated,
-  EVENT_REF,
-  EVENT_REF_ATTRIBUTE,
-  EventRef,
-  hasAiText,
-  onlyAiText,
-} from "../postmortem-marks";
-import {
-  DocumentStatus,
-  type EditorUser,
-  SharedEditor,
-} from "../shared-editor";
+import { EVENT_REF, EVENT_REF_ATTRIBUTE } from "../postmortem-marks";
+import { PresenceButton } from "../presence-list";
+import { DocumentStatus, type EditorUser } from "../shared-editor";
 import { refetchProblem, useLiveRows } from "../use-live-rows";
 import { DraftButton, SectionDraft } from "./draft-button";
-import { useSectionStates } from "./section-states";
+import { EventTool } from "./event-tool";
+import { LinkedEvent } from "./linked-event";
+import {
+  headingId,
+  type Notes,
+  Outline,
+  OutlineMenu,
+  useCurrentSection,
+} from "./outline";
+import { type Opened, Section } from "./section";
+import { sectionNotes, useSectionStates } from "./section-states";
 import { type SuggestionRow, Suggestions } from "./suggestions";
 
 const readEvents = (body: unknown) =>
@@ -45,12 +40,8 @@ const readEvents = (body: unknown) =>
 const readSuggestions = (body: unknown) =>
   (body as { suggestions: SuggestionRow[] }).suggestions;
 
-/** The link the person opened: which event, and where it is in the text if they clicked it. */
-interface Opened {
-  eventId: string;
-  editor: Editor | null;
-  element?: Element;
-}
+const titleOf = (wanted: PostmortemField) =>
+  POSTMORTEM_SECTIONS.find(({ field }) => field === wanted)?.title ?? "";
 
 export function PostmortemEditor({
   slug,
@@ -95,86 +86,196 @@ export function PostmortemEditor({
   /** The section whose last change was refused for its size. */
   const [full, setFull] = useState<string>();
   const [opened, setOpened] = useState<Opened>();
+  const [editors, setEditors] = useState<
+    Partial<Record<PostmortemField, Editor | null>>
+  >({});
+  /** The section that had the caret last. */
+  const [active, setActive] = useState<PostmortemField>();
   const editable = !state.readOnly && state.refused === undefined;
-  const { empty, drafting, replacing, failed } = useSectionStates(doc);
+  const states = useSectionStates(doc);
+  const { empty, drafting, replacing, failed } = states;
   const canDraft = draftAvailable && editable && state.synced;
+  const { current, choose } = useCurrentSection();
+  // Before the text is there every section would count as empty. Kept while offline later on.
+  const [loaded, setLoaded] = useState(false);
+  useEffect(() => {
+    if (state.synced) setLoaded(true);
+  }, [state.synced]);
+
+  const suggestionsFor = (field: PostmortemField) =>
+    suggested.rows.filter((row) => row.section === field);
+  const notes: Notes = loaded
+    ? (Object.fromEntries(
+        POSTMORTEM_SECTIONS.map(({ field }) => [
+          field,
+          sectionNotes(field, states, suggestionsFor(field).length),
+        ]),
+      ) as Notes)
+    : undefined;
+
+  const bar = useRef<HTMLDivElement>(null);
+  useBarHeight(bar);
+  const writing = active !== undefined && drafting.includes(active);
+  const editor = (active && !writing && editors[active]) || null;
+
+  function show(next: Opened) {
+    setOpened(next);
+  }
+
+  function close(focused: boolean) {
+    if (opened && focused) returnFocus(opened, editable);
+    setOpened(undefined);
+  }
 
   return (
-    <div className="flex flex-col gap-6">
-      <div className="flex flex-col gap-1">
-        <DocumentStatus
-          state={state}
-          full={
-            full &&
-            `The section "${full}" is full (${POSTMORTEM_SECTION_MAX_SIZE.toLocaleString("en")} characters). That change was not made: shorten something first.`
-          }
-          readOnly={
-            canWrite
-              ? "the incident is not resolved. Resolve it to change its postmortem."
-              : "viewers cannot change the postmortem."
-          }
-          lost="The incident was reopened, or your role changed."
-        />
+    <>
+      <div
+        ref={bar}
+        data-bar
+        className="sticky top-14 z-10 -mx-4 flex flex-col border-b bg-background px-4 pt-2.5 md:top-0 md:-mx-8 md:px-8"
+      >
+        <div className="flex min-h-7.5 items-center gap-3 pb-2.5">
+          <div className="flex min-w-0 max-w-1/2 @4xl:hidden">
+            <OutlineMenu notes={notes} current={current} onChoose={choose} />
+          </div>
+          <div className="min-w-0 flex-1">
+            <DocumentStatus
+              state={state}
+              full={
+                full &&
+                `The section "${full}" is full (${POSTMORTEM_SECTION_MAX_SIZE.toLocaleString("en")} characters). That change was not made: shorten something first.`
+              }
+              readOnly={
+                canWrite
+                  ? "the incident is not resolved. Resolve it to change its postmortem."
+                  : "viewers cannot change the postmortem."
+              }
+              lost="The incident was reopened, or your role changed."
+            />
+          </div>
+          <PresenceButton myUserId={user.id} />
+        </div>
         {problem && (
-          <p role="alert" className="text-sm text-destructive-foreground">
+          <p
+            role="alert"
+            className="pb-2.5 text-sm text-destructive-foreground"
+          >
             {problem}
           </p>
         )}
+        {editable && (
+          <div className="-mx-1 border-t">
+            {editor && active ? (
+              // By section: useEditorState does not read another editor until it changes.
+              <EditorToolbar
+                key={active}
+                editor={editor}
+                className="border-b-0 px-0"
+                start={
+                  <>
+                    <span className="hidden max-w-44 shrink-0 truncate px-2 text-[13px] font-medium @2xl:block">
+                      {titleOf(active)}
+                    </span>
+                    {/* First: on a phone the row's end is out of sight. */}
+                    <EventTool
+                      editor={editor}
+                      events={events}
+                      onShow={(eventId) =>
+                        show({ eventId, field: active, editor, keyboard: true })
+                      }
+                    />
+                  </>
+                }
+              />
+            ) : (
+              // As high as the toolbar, so nothing moves when it takes this place.
+              <ToolbarHint>
+                {writing
+                  ? `AI is writing “${titleOf(active)}”. You can edit it when it is done.`
+                  : "Click into a section to format its text or link a timeline event."}
+              </ToolbarHint>
+            )}
+          </div>
+        )}
       </div>
-      {canDraft && (
-        <DraftButton
-          slug={slug}
-          incidentId={incidentId}
-          empty={empty.length}
-          drafting={drafting.length > 0}
-        />
-      )}
-      {POSTMORTEM_SECTIONS.map(({ field, title, hint }) => (
-        <Section
-          key={field}
-          field={field}
-          title={title}
-          hint={hint}
-          user={user}
-          editable={editable}
-          drafting={drafting.includes(field)}
-          replacing={replacing.includes(field)}
-          events={events}
-          draft={(losesText) => (
-            <SectionDraft
+      <div className="grid gap-x-12 @4xl:grid-cols-[minmax(0,1fr)_13rem]">
+        <div className="mx-auto flex w-full max-w-3xl min-w-0 flex-col gap-3 pt-4">
+          {canDraft && (
+            <DraftButton
               slug={slug}
               incidentId={incidentId}
-              field={field}
-              title={title}
-              empty={empty.includes(field)}
-              failed={failed[field]}
-              drafting={drafting.length > 0}
-              canAsk={canDraft}
-              losesText={losesText}
+              empty={empty.length}
+              drafting={drafting.length}
             />
           )}
-          suggestions={(editor, writable) => (
-            <Suggestions
-              slug={slug}
-              title={title}
-              rows={suggested.rows.filter((row) => row.section === field)}
-              events={events}
-              editor={editor}
-              editable={writable}
-              onDecided={(row) => suggested.remove(row.id)}
-              onStale={suggested.refetch}
-            />
-          )}
-          onOpen={setOpened}
-          onFull={() => setFull(title)}
-          onSize={() => setFull(undefined)}
-        />
-      ))}
+          <div
+            data-loaded={loaded || state.connection === "disconnected"}
+            className="postmortem flex flex-col gap-9 rounded-xl border bg-card px-4 py-6 @xl:px-10 @xl:py-9"
+          >
+            {POSTMORTEM_SECTIONS.map(({ field, title, hint }) => (
+              <Section
+                key={field}
+                field={field}
+                title={title}
+                hint={hint}
+                user={user}
+                editable={editable}
+                drafting={drafting.includes(field)}
+                replacing={replacing.includes(field)}
+                heading={(heading, losesText) => (
+                  <SectionDraft
+                    slug={slug}
+                    incidentId={incidentId}
+                    field={field}
+                    title={title}
+                    heading={heading}
+                    empty={empty.includes(field)}
+                    failed={failed[field]}
+                    drafting={drafting.length > 0}
+                    canAsk={canDraft}
+                    losesText={losesText}
+                  />
+                )}
+                suggestions={(editor, writable) => (
+                  <Suggestions
+                    slug={slug}
+                    title={title}
+                    rows={suggestionsFor(field)}
+                    events={events}
+                    editor={editor}
+                    editable={writable}
+                    onDecided={(row) => suggested.remove(row.id)}
+                    onStale={suggested.refetch}
+                  />
+                )}
+                onOpen={show}
+                onEditor={(editor) =>
+                  setEditors((all) => ({ ...all, [field]: editor }))
+                }
+                onActive={() => setActive(field)}
+                onToolbar={() =>
+                  bar.current
+                    ?.querySelector<HTMLElement>("[role=toolbar] button")
+                    ?.focus()
+                }
+                onFull={() => setFull(title)}
+                onSize={() => setFull(undefined)}
+              />
+            ))}
+          </div>
+        </div>
+        <div className="hidden @4xl:block">
+          <div className="sticky top-(--bar-height,7rem) max-h-[calc(100dvh-var(--bar-height,7rem))] overflow-y-auto pt-4 pb-4">
+            <Outline notes={notes} current={current} onChoose={choose} />
+          </div>
+        </div>
+      </div>
       {opened && (
         <LinkedEvent
           key={opened.eventId}
           event={events.find((row) => row.id === opened.eventId)}
-          onClose={() => setOpened(undefined)}
+          takeFocus={opened.keyboard}
+          onClose={close}
           onUnlink={
             editable && opened.element
               ? () => {
@@ -185,197 +286,41 @@ export function PostmortemEditor({
           }
         />
       )}
-    </div>
+    </>
   );
 }
 
-function Section({
-  field,
-  title,
-  hint,
-  user,
-  editable,
-  drafting,
-  replacing,
-  events,
-  draft,
-  suggestions,
-  onOpen,
-  onFull,
-  onSize,
-}: {
-  field: PostmortemField;
-  title: string;
-  hint: string;
-  user: EditorUser;
-  editable: boolean;
-  /** An AI draft is being written into it: nobody types here until it is done. */
-  drafting: boolean;
-  /** The draft takes the place of the text that is there now. */
-  replacing: boolean;
-  events: TimelineRow[];
-  /** The buttons and errors of AI drafts. */
-  draft: (losesText: () => boolean) => ReactNode;
-  /** What agents propose for this section. */
-  suggestions: (editor: Editor | null, writable: boolean) => ReactNode;
-  onOpen: (opened: Opened) => void;
-  onFull: () => void;
-  onSize: () => void;
-}) {
-  const { doc, provider, initialReadOnly } = useLive();
-  const [editor, setEditor] = useState<Editor | null>(null);
-  const open = useRef((_eventId: string, _element?: Element) => {});
-  open.current = (eventId, element) => onOpen({ eventId, editor, element });
-  // Made once: the editor reads them when it is created.
-  const extensions = useMemo(
-    () => [
-      EventRef.configure({ onOpen: (eventId) => open.current(eventId) }),
-      AiGenerated,
-    ],
-    [],
-  );
-  // Links open on click, also when the text is read-only.
-  const container = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    const element = container.current;
-    const onClick = (event: MouseEvent) => {
-      const link = (event.target as Element).closest(
-        `[${EVENT_REF_ATTRIBUTE}]`,
-      );
-      const eventId = link?.getAttribute(EVENT_REF_ATTRIBUTE);
-      if (link && eventId) open.current(eventId, link);
-    };
-    element?.addEventListener("click", onClick);
-    return () => element?.removeEventListener("click", onClick);
-  }, []);
-  const writable = editable && !drafting;
+function ToolbarHint({ children }: { children: ReactNode }) {
   return (
-    <section className="flex flex-col gap-2">
-      <div>
-        <h2 className="font-medium">{title}</h2>
-        <p className="text-xs text-muted-foreground">{hint}</p>
-      </div>
-      <div ref={container} data-section={field} aria-busy={drafting}>
-        {doc && provider ? (
-          <SharedEditor
-            doc={doc}
-            provider={provider}
-            field={field}
-            label={title}
-            user={user}
-            editable={writable}
-            initialEditable={!initialReadOnly}
-            maxSize={POSTMORTEM_SECTION_MAX_SIZE}
-            extensions={extensions}
-            className="postmortem-section"
-            onFull={onFull}
-            onSize={onSize}
-            onEditor={setEditor}
-          />
-        ) : (
-          <div className="flex min-h-18 flex-col gap-2 rounded-md border border-input p-3">
-            <Skeleton className="h-3.5 w-3/4" />
-            <Skeleton className="h-3.5 w-1/2" />
-          </div>
-        )}
-      </div>
-      {drafting ? (
-        <p className="text-xs text-muted-foreground">
-          {replacing
-            ? "AI is writing a new version. The text here stays until it is complete."
-            : "AI is writing this section. It can be edited when it is done."}
-        </p>
-      ) : (
-        <>
-          {editor && <AiNotice editor={editor} editable={writable} />}
-          {draft(
-            () =>
-              editor !== null &&
-              !editor.isEmpty &&
-              !onlyAiText(editor.state.doc),
-          )}
-        </>
-      )}
-      {suggestions(editor, writable)}
-      {writable && doc && (
-        <LinkEvent
-          section={title}
-          events={events}
-          onLink={(event) => linkEvent(editor, event)}
-        />
-      )}
-    </section>
+    <p
+      role="status"
+      className="flex min-h-10 items-center px-1 py-1 text-[13px] text-muted-foreground pointer-coarse:min-h-13"
+    >
+      {children}
+    </p>
   );
 }
 
-/** Says that a section holds unchecked AI text, and lets a writer take the label off. */
-function AiNotice({ editor, editable }: { editor: Editor; editable: boolean }) {
-  const unchecked = useEditorState({
-    editor,
-    selector: ({ editor }) => hasAiText(editor.state.doc),
-  });
-  if (!unchecked) return null;
-  return (
-    <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-      <span>
-        The <span className="ai-generated">shaded text</span> was written by AI
-        and nobody has checked it yet. Editing a paragraph removes its shading.
-      </span>
-      {editable && (
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          onClick={() =>
-            editor
-              .chain()
-              .command(({ tr }) => {
-                const type = editor.schema.marks[AI_GENERATED];
-                if (type) tr.removeMark(0, tr.doc.content.size, type);
-                return true;
-              })
-              .run()
-          }
-        >
-          Mark as checked
-        </Button>
-      )}
-    </div>
-  );
-}
-
-/** "14:03 UTC": the same for everyone who reads it, wherever they are. */
-const utcTime = (iso: string) => `${iso.slice(11, 16)} UTC`;
-
-/**
- * Links the selected text to the event, or adds its time as a link where the caret is (or was).
- * Returns what to tell the person if it could not.
- */
-function linkEvent(
-  editor: Editor | null,
-  event: TimelineRow,
-): string | undefined {
-  if (!editor) return "The editor is still loading. Try again.";
-  if (editor.isActive("codeBlock") || editor.isActive("code")) {
-    return "Links can't go inside code. Put the caret somewhere else.";
+/** Back to where the link was opened from; to its section if the link is gone by now. */
+function returnFocus(
+  { editor, element, field, eventId }: Opened,
+  editable: boolean,
+) {
+  if (editable && editor && !editor.isDestroyed) {
+    editor.commands.focus();
+    return;
   }
-  const attrs = { eventId: event.id };
-  const chain = editor.chain().focus();
-  if (editor.state.selection.empty) {
-    chain
-      .insertContent([
-        {
-          type: "text",
-          text: utcTime(event.occurredAt),
-          marks: [{ type: EVENT_REF, attrs }],
-        },
-        { type: "text", text: " " },
-      ])
-      .run();
-  } else {
-    chain.setMark(EVENT_REF, attrs).run();
-  }
-  return undefined;
+  const inLink = (link: Element | null | undefined) =>
+    link?.querySelector<HTMLElement>("[tabindex]");
+  // Someone else's edit redraws a paragraph: the same link is then another element.
+  const link =
+    (element?.isConnected && inLink(element)) ||
+    inLink(
+      document.querySelector(
+        `[data-section="${field}"] [${EVENT_REF_ATTRIBUTE}="${CSS.escape(eventId)}"]`,
+      ),
+    );
+  (link || document.getElementById(headingId(field)))?.focus();
 }
 
 /** Removes the clicked link and keeps its text. */
@@ -388,120 +333,4 @@ function unlink({ editor, element, eventId }: Opened): void {
     type && getMarkRange(editor.state.doc.resolve(position), type, { eventId });
   if (!range) return;
   editor.chain().setTextSelection(range).unsetMark(EVENT_REF).focus().run();
-}
-
-function LinkEvent({
-  section,
-  events,
-  onLink,
-}: {
-  section: string;
-  events: TimelineRow[];
-  onLink: (event: TimelineRow) => string | undefined;
-}) {
-  const [chosen, setChosen] = useState("");
-  const [problem, setProblem] = useState<string>();
-  // Deleted meanwhile: back to nothing chosen.
-  const event = events.find((row) => row.id === chosen);
-  if (events.length === 0) {
-    return (
-      <p className="text-xs text-muted-foreground">
-        The timeline has no events to link to yet.
-      </p>
-    );
-  }
-  return (
-    <div className="flex flex-wrap items-center gap-2 text-sm">
-      <SelectField
-        value={event ? chosen : ""}
-        onValueChange={setChosen}
-        label={`Timeline event to link in ${section}`}
-        className="max-w-md flex-1"
-        options={[
-          { value: "", label: "Choose a timeline event…" },
-          ...events.map((row) => ({
-            value: row.id,
-            label: `${utcTime(row.occurredAt)} ${row.eventType}: ${row.body.slice(0, 80)}`,
-          })),
-        ]}
-      />
-      <Button
-        type="button"
-        disabled={!event}
-        variant="outline"
-        size="sm"
-        onClick={() => {
-          if (event) setProblem(onLink(event));
-        }}
-      >
-        Link event
-      </Button>
-      {problem && (
-        <span role="alert" className="text-destructive-foreground">
-          {problem}
-        </span>
-      )}
-    </div>
-  );
-}
-
-/** The event behind a link, over the page so the text stays where it is. */
-function LinkedEvent({
-  event,
-  onClose,
-  onUnlink,
-}: {
-  event: TimelineRow | undefined;
-  onClose: () => void;
-  onUnlink?: () => void;
-}) {
-  const close = useRef(onClose);
-  close.current = onClose;
-  useEffect(() => {
-    const onKey = (key: KeyboardEvent) => {
-      if (key.key === "Escape") close.current();
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, []);
-  return (
-    <aside
-      aria-label="Linked timeline event"
-      aria-live="polite"
-      className="fixed inset-x-4 bottom-4 z-10 mx-auto flex max-h-[50vh] max-w-xl flex-col gap-2 overflow-auto rounded-lg border bg-popover p-4 text-sm shadow-float"
-    >
-      {event ? (
-        <>
-          <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-            <span className="font-medium">
-              <LocalTime value={event.occurredAt} />
-            </span>
-            <Badge>{event.eventType}</Badge>
-            <Writers row={event} />
-          </div>
-          <p className="whitespace-pre-wrap break-words">{event.body}</p>
-        </>
-      ) : (
-        <p>
-          This event is not on the incident's timeline. It was deleted, or the
-          text was copied from another incident.
-        </p>
-      )}
-      <div className="flex gap-3">
-        <Button type="button" variant="outline" size="sm" onClick={onClose}>
-          Close
-        </Button>
-        {onUnlink && (
-          <Button
-            type="button"
-            variant="destructive"
-            size="sm"
-            onClick={onUnlink}
-          >
-            Remove link
-          </Button>
-        )}
-      </div>
-    </aside>
-  );
 }

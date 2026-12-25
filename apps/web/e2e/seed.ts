@@ -235,6 +235,30 @@ await recordSolution(helper, {
 // Nothing on it yet, and a title without a place to break.
 const fresh = await together(`Error_in_${"checkout".repeat(20)}`);
 
+// Resolved, so their postmortems are open (step U.7): one with events and a suggestion, one bare.
+const written = await together(
+  "Checkout returns 502 for card payments while the refund batch runs, in Europe and Asia",
+);
+for (const [eventType, body] of [
+  ["detection", "Alert: 502 rate on checkout above 5%."],
+  ["action", "Rolled back to v2.13."],
+  [
+    "communication",
+    `Status page updated. ${"We are looking into it. ".repeat(20)}`,
+  ],
+] as const) {
+  await addTimelineEvent(hanaActor, { incidentId: written, eventType, body });
+}
+const bare = await together("Resolved before anyone wrote a word");
+for (const incidentId of [written, bare]) {
+  await updateIncident(hanaActor, { incidentId, status: "resolved" });
+}
+await suggestPostmortemSection(helper, {
+  incidentId: written,
+  section: "wentWell",
+  text: "The rollback took four minutes.\n\n- The alert fired within a minute.\n- One person led.",
+});
+
 // The token exists only in the email: the database has its hash.
 const invited = "someone@example.test";
 await inviteMember(actor, { email: invited, role: "responder" });
@@ -262,6 +286,8 @@ console.log(
     long: long.slug,
     worked,
     fresh,
+    written,
+    bare,
     doomed: await together("Opened twice"),
     poolFix,
     deesWorkspaces: [own, other].map(({ slug, name }) => ({ slug, name })),

@@ -10,12 +10,16 @@ import {
 } from "@tiptap/y-tiptap";
 import { describe, expect, test } from "vitest";
 import * as Y from "yjs";
-import { sectionStates } from "../app/(app)/w/[slug]/incidents/[id]/postmortem/section-states";
+import {
+  sectionNotes,
+  sectionStates,
+} from "../app/(app)/w/[slug]/incidents/[id]/postmortem/section-states";
 import {
   AiGenerated,
   clearAiOnEdit,
   EventRef,
   hasAiText,
+  linkStops,
 } from "../app/(app)/w/[slug]/incidents/[id]/postmortem-marks";
 
 const schema = getSchema([StarterKit, EventRef, AiGenerated]);
@@ -156,7 +160,74 @@ describe("the AI label", () => {
   });
 });
 
+describe("links that Tab reaches", () => {
+  test("one stop for each link, also when part of it is bold", () => {
+    const link = (text: string, id = eventId, ...more: object[]) => ({
+      type: "text",
+      text,
+      marks: [{ type: "eventRef", attrs: { eventId: id } }, ...more],
+    });
+    const doc = schema.nodeFromJSON({
+      type: "doc",
+      content: [
+        {
+          type: "paragraph",
+          content: [
+            { type: "text", text: "At " },
+            link("14:03 "),
+            link("UTC", eventId, { type: "bold" }),
+            { type: "text", text: " and " },
+            link("again"),
+            link("another", "0198c0de-0000-7000-8000-000000000002"),
+          ],
+        },
+      ],
+    });
+    const stops = linkStops(doc).find();
+    expect(stops.map(({ from, to }) => doc.textBetween(from, to))).toEqual([
+      "14:03 ",
+      "again",
+      "another",
+    ]);
+  });
+});
+
 describe("section states", () => {
+  test("AI text is unchecked until its label is gone", () => {
+    const text = (doc: Y.Doc, attributes: Record<string, unknown>) => {
+      const paragraph = new Y.XmlElement("paragraph");
+      const content = new Y.XmlText();
+      content.insert(0, "Text", attributes);
+      paragraph.insert(0, [content]);
+      doc.getXmlFragment("summary").push([paragraph]);
+      return content;
+    };
+    const doc = new Y.Doc();
+    text(doc, { bold: {} });
+    expect(sectionStates(doc).unchecked).toEqual([]);
+    const written = text(doc, { aiGenerated: {} });
+    expect(sectionStates(doc).unchecked).toEqual(["summary"]);
+    written.format(0, 4, { aiGenerated: null });
+    expect(sectionStates(doc).unchecked).toEqual([]);
+  });
+
+  test("the outline names what a section needs, the most urgent first", () => {
+    const states = {
+      empty: ["summary" as const, "impact" as const],
+      drafting: ["impact" as const],
+      replacing: [],
+      unchecked: ["rootCauses" as const],
+      failed: { summary: "unavailable" as const },
+    };
+    const kinds = (field: Parameters<typeof sectionNotes>[0], count = 0) =>
+      sectionNotes(field, states, count).map(({ kind }) => kind);
+    expect(kinds("summary", 2)).toEqual(["failed", "suggestions"]);
+    expect(kinds("impact")).toEqual(["writing"]);
+    expect(kinds("rootCauses")).toEqual(["unchecked"]);
+    expect(kinds("wentWell")).toEqual([]);
+    expect(sectionNotes("wentWell", states, 1)[0]?.text).toBe("1 suggestion");
+  });
+
   test("which sections are empty, and which are being written; an old draft is over", () => {
     const doc = new Y.Doc();
     const paragraph = new Y.XmlElement("paragraph");

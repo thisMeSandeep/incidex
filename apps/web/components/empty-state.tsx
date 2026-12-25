@@ -30,6 +30,43 @@ export function EmptyState({
 
 const line = "fill-secondary-hover";
 
+/** A postmortem that is not open yet: the headings, and the lines that will be there. */
+export function PostmortemDrawing() {
+  return (
+    <svg viewBox="0 0 200 104" aria-hidden="true" className="h-26 w-50">
+      <rect
+        x="40.5"
+        y=".5"
+        width="119"
+        height="103"
+        rx="12"
+        strokeDasharray="4 4"
+        className="fill-card stroke-input"
+      />
+      {[0, 1, 2].map((part) => (
+        <g key={part}>
+          <rect
+            x="56"
+            y={16 + part * 28}
+            width={[38, 30, 46][part]}
+            height="6"
+            rx="3"
+            className="fill-faint"
+          />
+          <rect
+            x="56"
+            y={28 + part * 28}
+            width={[86, 72, 80][part]}
+            height="5"
+            rx="2.5"
+            className={line}
+          />
+        </g>
+      ))}
+    </svg>
+  );
+}
+
 /** An incident as this app keeps it: how bad, what, how far along. */
 export function IncidentDrawing() {
   return (

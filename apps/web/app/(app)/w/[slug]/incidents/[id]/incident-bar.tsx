@@ -32,6 +32,7 @@ import {
 import { SEVERITY_CONFIG, STATUS_CONFIG } from "@/lib/incident-config";
 import { sendAction } from "@/lib/send-action";
 import { flash } from "@/lib/use-arrivals";
+import { useBarHeight } from "@/lib/use-bar-height";
 import { useIncident } from "./live-incident";
 import { PanelTabs } from "./panels";
 import { PresenceButton } from "./presence-list";
@@ -52,22 +53,8 @@ export function IncidentBar({
   people: { userId: string; name: string }[];
 }) {
   const { slug, incident, gone } = useIncident();
-  // How high it is depends on the screen, the pointer and the notice. What sticks below it (the
-  // notes' toolbar) and what scrolls to a place (globals.css) must know.
   const bar = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    const element = bar.current;
-    if (!element) return;
-    const root = document.documentElement.style;
-    const observer = new ResizeObserver(() =>
-      root.setProperty("--bar-height", `${element.offsetHeight}px`),
-    );
-    observer.observe(element);
-    return () => {
-      observer.disconnect();
-      root.removeProperty("--bar-height");
-    };
-  }, []);
+  useBarHeight(bar);
   const save = (fields: Record<string, string>) =>
     sendAction(updateIncidentAction, {
       slug,

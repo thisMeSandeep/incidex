@@ -9,6 +9,7 @@ import { AI_GENERATED_MARK, EVENT_REF_MARK } from "@incidex/shared";
 import { Mark, mergeAttributes } from "@tiptap/core";
 import type { Node } from "@tiptap/pm/model";
 import { Plugin } from "@tiptap/pm/state";
+import { Decoration, DecorationSet } from "@tiptap/pm/view";
 import { ySyncPluginKey } from "@tiptap/y-tiptap";
 
 export const EVENT_REF = EVENT_REF_MARK;
@@ -17,6 +18,50 @@ export const AI_GENERATED = AI_GENERATED_MARK;
 export const EVENT_REF_ATTRIBUTE = "data-event-ref";
 
 const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+
+/**
+ * What makes links reachable with Tab where the text is read-only, and has no caret to put in
+ * them. Decorations, so nothing of it is saved. The first text of a link gets them: a link that is
+ * partly bold is several texts, and still one stop.
+ */
+export function linkStops(doc: Node): DecorationSet {
+  const stops: Decoration[] = [];
+  doc.descendants((block, at) => {
+    if (!block.isTextblock) return true;
+    const links: { id: unknown; label: string; from: number; to: number }[] =
+      [];
+    let from = at + 1;
+    let inLink = false;
+    for (const node of block.children) {
+      const id = node.marks.find(({ type }) => type.name === EVENT_REF)?.attrs
+        .eventId;
+      const last = links.at(-1);
+      if (id === undefined) inLink = false;
+      else if (inLink && last && last.id === id) last.label += node.textContent;
+      else {
+        links.push({
+          id,
+          label: node.textContent,
+          from,
+          to: from + node.nodeSize,
+        });
+        inLink = true;
+      }
+      from += node.nodeSize;
+    }
+    for (const { label, from, to } of links) {
+      stops.push(
+        Decoration.inline(from, to, {
+          tabindex: "0",
+          role: "button",
+          "aria-label": `${label}, linked timeline event`,
+        }),
+      );
+    }
+    return false;
+  });
+  return DecorationSet.create(doc, stops);
+}
 
 /** Links text to a timeline event of the same incident, by id: it shows the event as it is now. */
 export const EventRef = Mark.create<{ onOpen: (eventId: string) => void }>({
@@ -68,6 +113,18 @@ export const EventRef = Mark.create<{ onOpen: (eventId: string) => void }>({
         return true;
       },
     };
+  },
+  addProseMirrorPlugins() {
+    const { editor } = this;
+    return [
+      new Plugin({
+        props: {
+          // The option, not `isEditable`: that one needs the view, which is still being made.
+          decorations: ({ doc }) =>
+            editor.options.editable ? null : linkStops(doc),
+        },
+      }),
+    ];
   },
 });
 

@@ -26,9 +26,6 @@ import { useLive } from "./live-connection";
 /** How long someone who left stays listed: a reload is back well within it. */
 const GRACE_MS = 3_000;
 
-/** Names shown before "and N more". */
-const SHOWN = 8;
-
 /** Everyone here, this person first; `known` is false while the server cannot tell. */
 function usePresence(myUserId: string) {
   const { provider, state } = useLive();
@@ -174,7 +171,7 @@ export function PresenceButton({ myUserId }: { myUserId: string }) {
               </span>
               {!person.agent && (
                 <span
-                  title="The colour of their cursor in the notes"
+                  title="The colour of their cursor in the text"
                   className="size-2.5 shrink-0 rounded-full"
                   style={{ backgroundColor: person.color }}
                 />
@@ -184,64 +181,5 @@ export function PresenceButton({ myUserId }: { myUserId: string }) {
         </ul>
       </PopoverContent>
     </Popover>
-  );
-}
-
-export function PresenceList({ myUserId }: { myUserId: string }) {
-  const { known, everyone } = usePresence(myUserId);
-  const shown = everyone.slice(0, SHOWN);
-  const more = everyone.length - shown.length;
-  const alone = everyone.every((person) => !person.agent && person.you);
-
-  return (
-    <section aria-label="Who is here" className="text-sm">
-      {!known ? (
-        <p className="text-muted-foreground">
-          Who is here: unknown while offline.
-        </p>
-      ) : (
-        <p className="flex flex-wrap items-center gap-x-3 gap-y-1">
-          <span className="text-muted-foreground">
-            {alone ? "Only you are here." : "Here now:"}
-          </span>
-          {!alone &&
-            shown.map((person) =>
-              person.agent ? (
-                <span
-                  key={`agent-${person.id}`}
-                  className="inline-flex items-center gap-1"
-                  title="An agent: made a call about this incident in the last minute"
-                >
-                  {/* A square, not a dot: agents have no cursor or colour of their own. */}
-                  <span
-                    aria-hidden="true"
-                    className="inline-block size-2.5 rounded-sm bg-agent"
-                  />
-                  {person.name}
-                  <span className="text-muted-foreground">(agent)</span>
-                </span>
-              ) : (
-                <span
-                  key={person.id}
-                  className="inline-flex items-center gap-1"
-                  title={
-                    person.tabs > 1 ? `${person.tabs} tabs open` : undefined
-                  }
-                >
-                  <span
-                    aria-hidden="true"
-                    className="inline-block size-2.5 rounded-full"
-                    style={{ backgroundColor: person.color }}
-                  />
-                  {person.you ? `${person.name} (you)` : person.name}
-                </span>
-              ),
-            )}
-          {!alone && more > 0 && (
-            <span className="text-muted-foreground">and {more} more</span>
-          )}
-        </p>
-      )}
-    </section>
   );
 }

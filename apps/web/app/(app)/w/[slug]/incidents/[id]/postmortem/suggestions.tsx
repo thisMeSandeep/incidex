@@ -11,6 +11,7 @@ import {
 import type { Editor } from "@tiptap/core";
 import { useMemo, useState } from "react";
 import { decidePostmortemSuggestionAction } from "@/actions/postmortem";
+import { Avatar } from "@/components/avatar";
 import { Button } from "@/components/ui/button";
 import { reachable } from "@/lib/reachable";
 import type { TimelineRow } from "../live-timeline";
@@ -106,20 +107,28 @@ export function Suggestions({
         <article
           key={row.id}
           aria-label={`Suggestion for ${title}`}
-          className="flex flex-col gap-2 rounded-md border border-dashed border-input bg-card p-3"
+          className="flex flex-col gap-3 rounded-lg border border-dashed border-agent/50 p-3"
         >
-          <p className="text-xs text-muted-foreground">
-            Suggested by {row.createdByName}
-            {row.createdByType === "agent" && " (agent)"}. It is not part of the
-            postmortem yet.
+          <p className="flex items-start gap-2 text-[13px] leading-6 text-muted-foreground">
+            <Avatar
+              id={row.id}
+              name={row.createdByName}
+              type={row.createdByType}
+            />
+            <span>
+              <span className="font-medium text-foreground">
+                {row.createdByName}
+              </span>
+              {row.createdByType === "agent" && " (agent)"} suggests this text.
+              It is not part of the postmortem yet.
+            </span>
           </p>
           <Preview text={row.text} times={times} />
           {editable && (
-            <div className="flex gap-2">
+            <div className="flex flex-wrap gap-2">
               <Button
                 type="button"
                 disabled={busy || !editor}
-                variant="outline"
                 size="sm"
                 onClick={() => run(row, "accepted")}
               >
@@ -139,7 +148,10 @@ export function Suggestions({
         </article>
       ))}
       {problem && (
-        <div role="alert" className="text-destructive-foreground">
+        <div
+          role="alert"
+          className="rounded-lg bg-destructive-tint px-3 py-2 text-destructive-foreground"
+        >
           <p>{problem.message}</p>
           {problem.text && (
             <pre className="whitespace-pre-wrap break-words text-foreground">
@@ -160,7 +172,7 @@ function Preview({
   times: ReadonlyMap<string, string>;
 }) {
   return (
-    <div className="flex flex-col gap-1 break-words">
+    <div className="flex flex-col gap-1.5 text-prose wrap-anywhere">
       {suggestionBlocks(text).map((block, i) => (
         // biome-ignore lint/suspicious/noArrayIndexKey: the text of a suggestion never changes
         <p key={i} className={block.type === "bullet" ? "pl-4" : ""}>

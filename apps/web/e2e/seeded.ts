@@ -28,6 +28,9 @@ export interface Seed {
   /** Its incidents: one with everything on it, one with nothing. */
   worked: string;
   fresh: string;
+  /** Resolved, with a postmortem: one with events and a suggestion, one without events. */
+  written: string;
+  bare: string;
   /** One for a test to delete. */
   doomed: string;
   /** A solution in the same workspace, recorded on no incident. */

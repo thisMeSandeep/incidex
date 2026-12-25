@@ -17,6 +17,7 @@ import { Plugin, PluginKey } from "@tiptap/pm/state";
 import { EditorContent, useEditor } from "@tiptap/react";
 import StarterKit from "@tiptap/starter-kit";
 import { ySyncPluginKey } from "@tiptap/y-tiptap";
+import { LockIcon, TriangleAlertIcon, WifiOffIcon } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useRef } from "react";
 import type * as Y from "yjs";
@@ -186,8 +187,26 @@ export function DocumentStatus({
     typeof window === "undefined"
       ? "/sign-in"
       : `/sign-in?next=${encodeURIComponent(window.location.pathname)}`;
+  // Text may be lost, or cannot be written: amber, with a shape for who does not see the colour.
+  const attention = state.refused !== undefined || state.lost || Boolean(full);
+  const Icon = attention
+    ? TriangleAlertIcon
+    : state.connection === "disconnected"
+      ? WifiOffIcon
+      : state.synced && state.readOnly
+        ? LockIcon
+        : null;
   return (
-    <p className="text-sm text-muted-foreground" aria-live="polite">
+    <p
+      className={`text-sm ${attention ? "rounded-lg bg-warning-tint px-3 py-2 text-warning-foreground" : "text-muted-foreground"}`}
+      aria-live="polite"
+    >
+      {Icon && (
+        <Icon
+          aria-hidden="true"
+          className="mr-1.5 inline size-4 align-[-0.2em]"
+        />
+      )}
       {message(state, { full, readOnly, lost, note })}
       {state.refused === DOCUMENT_REFUSALS.signedOut && (
         <>

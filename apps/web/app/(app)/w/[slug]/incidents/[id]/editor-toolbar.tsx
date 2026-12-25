@@ -128,7 +128,7 @@ const HISTORY: Tool[] = [
 ];
 const TOOLS = [...GROUPS.flat(), ...HISTORY];
 
-const toolClass =
+export const toolClass =
   "flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-md text-muted-foreground transition-colors duration-150 ease-quiet hover:bg-secondary hover:text-foreground aria-pressed:bg-link-tint aria-pressed:text-link data-disabled:pointer-events-none data-disabled:opacity-45 pointer-coarse:size-11 [&_svg]:size-4";
 
 interface Shown {
@@ -137,18 +137,27 @@ interface Shown {
   link: boolean;
 }
 
+interface Extras {
+  /** Before the buttons: what they work on, and a page's own tools (each a Toolbar.Button). */
+  start?: ReactNode;
+  className?: string;
+}
+
 /** `editor` is null until the document is there: the buttons wait in their place. */
-export function EditorToolbar({ editor }: { editor: Editor | null }) {
+export function EditorToolbar({
+  editor,
+  ...extras
+}: { editor: Editor | null } & Extras) {
   // Apart, because useEditorState reads an editor it is first given, but one that comes later
   // only after its next change: the buttons would stay off until someone types.
   return editor ? (
-    <LiveToolbar editor={editor} />
+    <LiveToolbar editor={editor} {...extras} />
   ) : (
-    <Buttons editor={null} state={null} />
+    <Buttons editor={null} state={null} {...extras} />
   );
 }
 
-function LiveToolbar({ editor }: { editor: Editor }) {
+function LiveToolbar({ editor, ...extras }: { editor: Editor } & Extras) {
   // Only what the buttons show, so typing does not render them each time.
   const state = useEditorState({
     editor,
@@ -161,16 +170,18 @@ function LiveToolbar({ editor }: { editor: Editor }) {
             link: e.isActive("link"),
           },
   });
-  return <Buttons editor={editor} state={state} />;
+  return <Buttons editor={editor} state={state} {...extras} />;
 }
 
 function Buttons({
   editor,
   state,
+  start,
+  className,
 }: {
   editor: Editor | null;
   state: Shown | null;
-}) {
+} & Extras) {
   const tool = (one: Tool) => {
     const i = TOOLS.indexOf(one);
     return (
@@ -188,8 +199,12 @@ function Buttons({
       <Toolbar.Root
         aria-label="Formatting"
         // One row that scrolls on a phone: more would leave little room for the text.
-        className="flex items-center gap-0.5 overflow-x-auto border-b p-1 [scrollbar-width:none] md:flex-wrap pointer-coarse:gap-0"
+        className={cn(
+          "flex items-center gap-0.5 overflow-x-auto border-b p-1 [scrollbar-width:none] md:flex-wrap pointer-coarse:gap-0",
+          className,
+        )}
       >
+        {start}
         {GROUPS.map((group) => (
           <Toolbar.Group key={group[0]?.label} className="contents">
             {group.map(tool)}

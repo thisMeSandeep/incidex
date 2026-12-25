@@ -11,13 +11,18 @@ import { documentName } from "@incidex/shared";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
+import { EmptyState, PostmortemDrawing } from "@/components/empty-state";
+import { SeverityBadge, StatusGlyph } from "@/components/incident-look";
+import { LocalTime } from "@/components/local-time";
 import { QueryProvider } from "@/components/query-provider";
-import { DetailSkeleton } from "@/components/skeleton";
+import { PostmortemSkeleton } from "@/components/skeleton";
+import { buttonVariants } from "@/components/ui/button";
+import { duration } from "@/lib/duration";
+import { STATUS_CONFIG } from "@/lib/incident-config";
 import { realtimeUrl } from "@/lib/realtime-url";
 import { requireWorkspace } from "@/lib/session";
 import { LiveConnection } from "../live-connection";
 import type { TimelineRow } from "../live-timeline";
-import { PresenceList } from "../presence-list";
 import { PostmortemEditor } from "./postmortem-editor";
 import type { SuggestionRow } from "./suggestions";
 
@@ -27,7 +32,7 @@ export default function PostmortemPage({
   params,
 }: PageProps<"/w/[slug]/incidents/[id]/postmortem">) {
   return (
-    <Suspense fallback={<DetailSkeleton title="Postmortem" />}>
+    <Suspense fallback={<PostmortemSkeleton />}>
       <Postmortem params={params} />
     </Suspense>
   );
@@ -53,27 +58,58 @@ async function Postmortem({
   });
   const canWrite = can(actor, "incidents.write");
 
+  const back = `/w/${slug}/incidents/${incident.id}`;
+  const { label } = STATUS_CONFIG[incident.status];
+
   const heading = (
-    <>
+    <header className="flex flex-col items-start gap-2 pb-4">
       <Link
-        href={`/w/${slug}/incidents/${incident.id}`}
-        className="text-sm text-muted-foreground underline"
+        href={back}
+        className="mb-2 max-w-full truncate text-sm text-muted-foreground transition-colors duration-150 ease-quiet hover:text-foreground"
       >
         ← {incident.title}
       </Link>
-      <h1 className="text-2xl font-semibold">Postmortem</h1>
-    </>
+      <h1 className="text-[22px] leading-tight font-medium tracking-tight @xl:text-[28px]">
+        Postmortem
+      </h1>
+      <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[13px] text-muted-foreground">
+        <SeverityBadge severity={incident.severity} />
+        <span className="flex items-center gap-1.5 font-medium text-foreground">
+          <StatusGlyph status={incident.status} />
+          {label}
+        </span>
+        {incident.resolvedAt && (
+          <span>
+            <LocalTime value={incident.resolvedAt} />, after{" "}
+            {duration(
+              incident.resolvedAt.getTime() - incident.startedAt.getTime(),
+            )}
+          </span>
+        )}
+      </p>
+    </header>
   );
 
   if (postmortem === "unavailable") {
     return (
-      <main className="flex flex-col gap-4">
+      <main data-wide className="@container flex flex-col">
         {heading}
-        <p className="text-sm text-muted-foreground">
-          The postmortem opens when the incident is resolved. Its status is now{" "}
-          {incident.status}
-          {canWrite && ": change it on the incident page"}.
-        </p>
+        <EmptyState
+          drawing={<PostmortemDrawing />}
+          title="Opens when the incident is resolved"
+          action={
+            <Link
+              href={back}
+              className={buttonVariants({ variant: "outline" })}
+            >
+              Go to the incident
+            </Link>
+          }
+        >
+          A postmortem says how the incident ended, and this one is still going
+          on.
+          {canWrite && " Change its status on the incident page."}
+        </EmptyState>
       </main>
     );
   }
@@ -93,9 +129,8 @@ async function Postmortem({
         // A first guess; the realtime server decides (step 4.2).
         readOnly={!canWrite || postmortem === "locked"}
       >
-        <main className="flex flex-col gap-4">
+        <main data-wide className="@container flex flex-col">
           {heading}
-          <PresenceList myUserId={user.id} />
           <PostmortemEditor
             slug={slug}
             incidentId={incident.id}

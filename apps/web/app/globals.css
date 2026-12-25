@@ -123,8 +123,60 @@
 }
 
 /* The postmortem (step 6.3): seven smaller editors, and its two marks (postmortem-marks.ts). */
+/* On the page like a document: a border only where there is nothing yet, under the pointer and
+   on focus. The text lines up with its heading. */
 .postmortem-section {
+  min-height: 3rem;
+  margin-inline: calc(-0.75rem - 1px);
+  border-color: transparent;
+  background: none;
+  font-size: 0.9375rem;
+  line-height: 1.65;
+  color: var(--prose);
+}
+.postmortem-section[contenteditable="false"] {
+  min-height: 0;
+  padding-block: 0.25rem;
+}
+.postmortem-section[contenteditable="true"]:hover,
+.postmortem-section[contenteditable="true"]:has(
+  > p:only-child > br:only-child
+) {
+  border-color: var(--input);
+}
+/* What belongs here can take three lines on a phone: the box grows with it, and the caret is on
+   its first line. */
+.postmortem-section:has(> p:only-child > br:only-child) {
+  display: grid;
+}
+.postmortem-section[data-placeholder]:has(
+  > p:only-child > br:only-child
+)::before,
+.postmortem-section:has(> p:only-child > br:only-child) > p {
+  grid-area: 1 / 1;
+  height: auto;
+}
+.postmortem-section[contenteditable="true"]:has(
+  > p:only-child > br:only-child
+) {
   min-height: 4.5rem;
+}
+.postmortem-section[contenteditable="true"]:focus {
+  border-color: var(--muted-foreground);
+}
+/* Until the text is there, nobody knows that a section is empty; and AI needs no hint. */
+[aria-busy="true"] > * > .postmortem-section::before,
+.postmortem[data-loaded="false"] .postmortem-section::before {
+  visibility: hidden;
+}
+/* The whole link, not only the part that has the focus (postmortem-marks.ts, linkStops). */
+.event-ref [tabindex]:focus-visible {
+  outline: none;
+}
+.event-ref:has(:focus-visible) {
+  outline: 1px solid var(--ring);
+  outline-offset: 2px;
+  border-radius: 2px;
 }
 .event-ref {
   cursor: pointer;
@@ -134,6 +186,7 @@
 }
 .ai-generated {
   background: color-mix(in srgb, var(--agent) 15%, transparent);
+  box-decoration-break: clone;
 }
 
 /* Other people's carets (Tiptap CollaborationCaret): a line in their colour, with their name. */

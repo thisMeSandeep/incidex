@@ -9,7 +9,12 @@ import {
   POSTMORTEM_SECTIONS,
   type PostmortemField,
 } from "@incidex/shared";
-import { useActionState, useEffect, useState } from "react";
+import {
+  LoaderCircleIcon,
+  SparklesIcon,
+  TriangleAlertIcon,
+} from "lucide-react";
+import { type ReactNode, useActionState, useEffect, useState } from "react";
 import { draftPostmortemAction } from "@/actions/postmortem";
 import { useConfirm } from "@/components/confirm";
 import { Button } from "@/components/ui/button";
@@ -59,34 +64,52 @@ export function DraftButton({
   incidentId: string;
   /** How many sections are empty. */
   empty: number;
-  drafting: boolean;
+  /** How many are being written. */
+  drafting: number;
 }) {
-  const { action, starting, problem } = useDraftRequest(drafting);
+  const { action, starting, problem } = useDraftRequest(drafting > 0);
 
-  if (drafting) {
+  if (drafting > 0) {
     return (
-      <p className="text-sm text-muted-foreground" role="status">
-        AI is writing…
+      <p
+        className="flex items-center gap-2 rounded-xl bg-agent-tint px-4 py-3 text-sm text-agent-foreground"
+        role="status"
+      >
+        <LoaderCircleIcon
+          aria-hidden="true"
+          className="size-4 shrink-0 animate-spin motion-reduce:animate-none"
+        />
+        AI is writing {drafting === 1 ? "1 section" : `${drafting} sections`}…
       </p>
     );
   }
   if (empty === 0) return null;
+  const all = empty === POSTMORTEM_SECTIONS.length;
   return (
-    <form action={action} className="flex flex-col gap-1">
+    <form
+      action={action}
+      className="flex flex-col gap-2 rounded-xl border bg-card px-4 py-3 @xl:px-5"
+    >
       <input type="hidden" name="slug" value={slug} />
       <input type="hidden" name="incidentId" value={incidentId} />
-      <div className="flex flex-wrap items-center gap-3">
-        <Button type="submit" disabled={starting}>
+      <div className="flex flex-wrap items-center gap-x-5 gap-y-3">
+        <p className="min-w-0 flex-1 basis-72 text-[13px] text-pretty text-muted-foreground">
+          AI drafts from the timeline, findings and action items. Passwords,
+          keys and email addresses are masked first, and sections with text are
+          not changed.
+        </p>
+        <Button
+          type="submit"
+          disabled={starting}
+          variant={all ? "default" : "outline"}
+        >
+          <SparklesIcon aria-hidden="true" />
           {starting
             ? "Starting…"
-            : empty === POSTMORTEM_SECTIONS.length
+            : all
               ? "Write a draft with AI"
               : `Write the empty sections with AI (${empty})`}
         </Button>
-        <span className="text-xs text-muted-foreground">
-          Uses the timeline, findings and action items; passwords, keys and
-          email addresses are masked first. Sections with text are not changed.
-        </span>
       </div>
       {problem && (
         <p role="alert" className="text-sm text-destructive-foreground">
@@ -104,12 +127,13 @@ const FAILED: Record<DraftFailure, string> = {
     "AI could not write this section: the AI service refused this server's settings. Trying again helps only once whoever runs Incidex has fixed them.",
 };
 
-/** One section's draft: write it, write it again, or see that it failed and try again. */
+/** A section's heading and its draft: write it, write it again, or see that it failed. */
 export function SectionDraft({
   slug,
   incidentId,
   field,
   title,
+  heading,
   empty,
   failed,
   drafting,
@@ -120,6 +144,7 @@ export function SectionDraft({
   incidentId: string;
   field: PostmortemField;
   title: string;
+  heading: ReactNode;
   empty: boolean;
   failed?: DraftFailure;
   /** A draft of any section is running: one at a time. */
@@ -132,7 +157,6 @@ export function SectionDraft({
   const { doc } = useLive();
   const { dialog, askBeforeSubmit } = useConfirm();
   const { action, starting, problem } = useDraftRequest(drafting);
-  if (!failed && !canAsk) return null;
   return (
     <>
       <form
@@ -152,38 +176,56 @@ export function SectionDraft({
         <input type="hidden" name="slug" value={slug} />
         <input type="hidden" name="incidentId" value={incidentId} />
         <input type="hidden" name="section" value={field} />
-        {failed && !starting && (
-          <p role="alert" className="w-full text-destructive-foreground">
-            {FAILED[failed]}
-            {!empty && " The text has not changed."}
-          </p>
-        )}
-        {canAsk && (
+        {heading}
+        {canAsk && (!failed || starting) && (
           <Button
             type="submit"
             disabled={starting || drafting}
-            aria-label={`${failed ? "Try again" : empty ? "Write with AI" : "Regenerate with AI"}: ${title}`}
-            variant="outline"
+            aria-label={`${empty ? "Write with AI" : "Regenerate with AI"}: ${title}`}
+            variant="ghost"
             size="sm"
           >
-            {starting
-              ? "Starting…"
-              : failed
-                ? "Try again"
-                : empty
-                  ? "Write with AI"
-                  : "Regenerate with AI"}
+            <SparklesIcon aria-hidden="true" />
+            {starting ? "Starting…" : empty ? "Write with AI" : "Regenerate"}
           </Button>
         )}
-        {canAsk && failed && !starting && (
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            onClick={() => doc?.getMap(POSTMORTEM_DRAFTS).delete(field)}
-          >
-            Dismiss
-          </Button>
+        {failed && !starting && (
+          <div className="flex w-full flex-wrap items-center gap-x-4 gap-y-2 rounded-lg bg-destructive-tint px-3 py-2 text-[13px]">
+            <p
+              role="alert"
+              className="flex min-w-0 flex-1 basis-60 items-start gap-2 text-destructive-foreground"
+            >
+              <TriangleAlertIcon
+                aria-hidden="true"
+                className="mt-0.5 size-4 shrink-0"
+              />
+              <span>
+                {FAILED[failed]}
+                {!empty && " The text has not changed."}
+              </span>
+            </p>
+            {canAsk && (
+              <span className="flex gap-2">
+                <Button
+                  type="submit"
+                  disabled={drafting}
+                  aria-label={`Try again: ${title}`}
+                  variant="outline"
+                  size="sm"
+                >
+                  Try again
+                </Button>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  aria-label={`Dismiss the failed draft: ${title}`}
+                  onClick={() => doc?.getMap(POSTMORTEM_DRAFTS).delete(field)}
+                >
+                  Dismiss
+                </Button>
+              </span>
+            )}
+          </div>
         )}
         {problem && (
           <p role="alert" className="w-full text-destructive-foreground">
