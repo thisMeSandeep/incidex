@@ -25,6 +25,7 @@ export interface FindingRow {
   statement: string;
   confidence: FindingConfidence;
   evidence: string;
+  createdById: string;
   createdByName: string;
   createdByType: "human" | "agent";
   updatedByName: string | null;
@@ -134,7 +135,11 @@ function Finding({
       data-row={finding.id}
       className="flex items-start gap-3 border-t px-4 py-3.5"
     >
-      <Avatar name={finding.createdByName} type={finding.createdByType} />
+      <Avatar
+        id={finding.createdById}
+        name={finding.createdByName}
+        type={finding.createdByType}
+      />
       <div className="flex min-w-0 flex-1 flex-col gap-1 pt-0.5">
         <p className="text-[13px] wrap-anywhere text-muted-foreground">
           <span className="font-medium text-foreground">

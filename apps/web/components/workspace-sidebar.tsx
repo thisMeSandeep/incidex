@@ -17,6 +17,7 @@ import Form from "next/form";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
+import { Avatar } from "@/components/avatar";
 import { Logo } from "@/components/logo";
 import { useSignOut } from "@/components/sign-out-button";
 import { ThemeChoices } from "@/components/theme";
@@ -46,7 +47,7 @@ interface SidebarProps {
   current: Workspace;
   /** Every workspace of this person, the current one included. */
   workspaces: Workspace[];
-  user: { name: string; email: string };
+  user: { id: string; name: string; email: string };
   /** The page itself checks too; this only hides a link that would lead to a refusal. */
   showAgents: boolean;
   openIncidents: OpenCount;
@@ -379,7 +380,7 @@ function AccountMenu({ user }: { user: SidebarProps["user"] }) {
         title={user.name}
         className={rowButtonClass}
       >
-        <Initial text={user.name} className="rounded-full" />
+        <Avatar id={user.id} name={user.name} />
         <span className="flex min-w-0 flex-col leading-tight rail:hidden">
           <span className="truncate font-medium">{user.name}</span>
           <span className="truncate text-xs text-muted-foreground">

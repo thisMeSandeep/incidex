@@ -56,7 +56,7 @@ function TableHead({ className, ...props }: ComponentProps<"th">) {
       data-slot="table-head"
       scope="col"
       className={cn(
-        "h-10 px-3 text-left align-middle text-xs font-normal whitespace-nowrap text-muted-foreground first:pl-4 last:pr-4",
+        "h-11 px-3 text-left align-middle text-sm font-semibold whitespace-nowrap text-foreground first:pl-4 last:pr-4",
         className,
       )}
       {...props}

@@ -69,6 +69,7 @@ export {
   createIncident,
   getIncident,
   listIncidents,
+  listIncidentsPage,
   searchSimilarIncidents,
   takeCommand,
   updateIncident,

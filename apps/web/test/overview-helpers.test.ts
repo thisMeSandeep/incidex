@@ -1,6 +1,11 @@
 import { describe, expect, test } from "vitest";
 import { ago, duration, longDuration } from "../lib/duration";
-import { filtersHref, readFilters } from "../lib/incident-filters";
+import {
+  filtersHref,
+  pageNumbers,
+  readFilters,
+  readPage,
+} from "../lib/incident-filters";
 
 const MINUTE = 60_000;
 
@@ -48,4 +53,33 @@ describe("incident filters", () => {
     expect(filters).toEqual({ statuses: [], severities: ["SEV1"], q: "" });
     expect(filtersHref("/x", { ...filters, severities: [] })).toBe("/x");
   });
+});
+
+test("the page and its length come from the URL, and nonsense is ignored", () => {
+  const read = (query: string) => {
+    const params = new URLSearchParams(query);
+    return [readPage(params), readFilters(params).limit];
+  };
+  expect(read("page=3&limit=50")).toEqual([3, 50]);
+  expect(read("")).toEqual([1, undefined]);
+  for (const page of ["abc", "0", "-2", "1.5", "1e30", ""]) {
+    expect(read(`page=${page}&limit=37`)).toEqual([1, undefined]);
+  }
+  const filters = { statuses: [], severities: [], q: "" };
+  expect(filtersHref("/i", { ...filters, limit: 50 }, 2)).toBe(
+    "/i?limit=50&page=2",
+  );
+  expect(filtersHref("/i", { ...filters, limit: 25 }, 1)).toBe("/i");
+});
+
+test("page numbers: the ends, the neighbours, and always as many", () => {
+  expect(pageNumbers(1, 1)).toEqual([1]);
+  expect(pageNumbers(3, 7)).toEqual([1, 2, 3, 4, 5, 6, 7]);
+  expect(pageNumbers(4, 10)).toEqual([1, 2, 3, 4, 5, null, 10]);
+  expect(pageNumbers(5, 10)).toEqual([1, null, 4, 5, 6, null, 10]);
+  expect(pageNumbers(7, 10)).toEqual([1, null, 6, 7, 8, 9, 10]);
+  for (let page = 1; page <= 30; page++) {
+    expect(pageNumbers(page, 30)).toHaveLength(7);
+    expect(pageNumbers(page, 30)).toContain(page);
+  }
 });

@@ -382,6 +382,48 @@ export const listIncidentsSchema = z.object({
 
 export type ListIncidentsInput = z.input<typeof listIncidentsSchema>;
 
+/** The same list by page number, for people. Agents page with the cursor above. */
+export const INCIDENT_SORTS = [
+  "started",
+  "title",
+  "severity",
+  "status",
+  "commander",
+  "duration",
+] as const;
+export type IncidentSort = (typeof INCIDENT_SORTS)[number];
+export type SortOrder = "asc" | "desc";
+
+/** The commander filter's value for incidents that have none. */
+export const NO_COMMANDER = "none";
+
+export const incidentPageSchema = listIncidentsSchema
+  .omit({ cursor: true })
+  .extend({
+    page: z.coerce.number().int().min(1).default(1),
+    commander: z.union([z.literal(NO_COMMANDER), z.uuid()]).optional(),
+    sort: z.enum(INCIDENT_SORTS).default("started"),
+    order: z.enum(["asc", "desc"]).default("desc"),
+  });
+
+/**
+ * The words of a search as people type it, to find parts of words and to highlight them. Not
+ * `plain`: it uses quotes or -word, whose meaning only the full-text search knows.
+ */
+export function searchWords(q: string): { words: string[]; plain: boolean } {
+  const parts = q.trim().split(/\s+/).filter(Boolean);
+  return {
+    words: parts
+      .filter((part) => !part.startsWith("-"))
+      .map((part) => part.replaceAll('"', ""))
+      .filter(Boolean)
+      .slice(0, 10),
+    plain: !q.includes('"') && !parts.some((part) => part.startsWith("-")),
+  };
+}
+
+export type IncidentPageInput = z.input<typeof incidentPageSchema>;
+
 // --- Action items -------------------------------------------------------------------------
 
 export const ACTION_ITEM_TITLE_MAX = 200;

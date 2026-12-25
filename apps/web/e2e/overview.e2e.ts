@@ -1,5 +1,5 @@
 // The overview page, the incident list and opening an incident (step U.4).
-import { expect, type Page, test } from "@playwright/test";
+import { expect, type Locator, type Page, test } from "@playwright/test";
 import { loaded, seeded, sessionFile } from "./seeded";
 
 const overview = () => `/w/${seeded().busy}`;
@@ -259,17 +259,16 @@ test.describe("a busy workspace", () => {
     await quick.press("Enter");
     await expect(page).toHaveURL(/\/incidents\?q=replica$/);
     await expect(card(page, "Disk full on db-replica-2")).toBeVisible();
-    const field = page.getByLabel("Search title and description");
+    const field = page.getByLabel(
+      "Search incidents by title, description or commander",
+    );
     await expect(field).toHaveValue("replica");
     await expect(quick).toHaveValue("");
     await field.fill("nothingmatchesthis");
-    await field.press("Enter");
     await expect(
       page.getByText("No incidents match these filters."),
     ).toBeVisible();
     await page.goto(`${overview()}/incidents?status=broken`);
-    await expect(page.getByText(/status must be one of/)).toBeVisible();
-    await page.getByRole("link", { name: "Start over" }).click();
     await expect(card(page, "Disk full on db-replica-2")).toBeVisible();
   });
 
@@ -300,6 +299,156 @@ test.describe("a busy workspace", () => {
     await expect(page.getByText("may already be saved")).toBeVisible();
     await expect(title).toHaveValue("Queue stuck");
     await expect(page.getByRole("radio", { name: /SEV2/ })).toBeChecked();
+  });
+
+  test("the commander has the same colour on the overview and in the list", async ({
+    page,
+  }) => {
+    const colour = (within: Locator) =>
+      within
+        .locator("span[aria-hidden=true].rounded-full")
+        .last()
+        .evaluate((el) => getComputedStyle(el).backgroundColor);
+    await page.goto(overview());
+    const onOverview = await colour(part(page, LEAD));
+    expect(onOverview).toMatch(/^rgb\(/);
+    await page.goto(`${overview()}/incidents`);
+    expect(await colour(card(page, LEAD))).toBe(onOverview);
+  });
+
+  test("a new incident: ready to type, and what is already open is beside the form", async ({
+    context,
+    page,
+  }) => {
+    await page.goto(`${overview()}/incidents/new`);
+    const title = page.getByLabel("What is wrong?");
+    await expect(title).toBeFocused();
+    const beside = part(page, "Already open");
+    await expect(beside.getByRole("listitem")).toHaveCount(5);
+    // Looking at one keeps what is typed.
+    await title.fill("Half a title");
+    const opened = context.waitForEvent("page");
+    await beside.getByRole("listitem").first().getByRole("link").click();
+    const tab = await opened;
+    await expect(tab).toHaveURL(/\/incidents\/[0-9a-f-]{36}$/);
+    await tab.close();
+    await expect(title).toHaveValue("Half a title");
+
+    // On a phone, one line above the form instead of the list.
+    for (const width of [390, 320]) {
+      await page.setViewportSize({ width, height: 844 });
+      await expect(beside).toBeHidden();
+      await expect(
+        page.getByRole("link", { name: /incidents are already open/ }),
+      ).toBeVisible();
+      await noSidewaysScroll(page);
+    }
+  });
+
+  test("the form is empty again after an incident was opened with it", async ({
+    page,
+  }) => {
+    await page.goto(`${overview()}/incidents`);
+    const start = page
+      .getByRole("main")
+      .getByRole("link", { name: "New incident" });
+    await start.click();
+    const title = page.getByLabel("What is wrong?");
+    await title.fill("Opened once");
+    await page.getByLabel("What do you know so far?").fill("Some facts");
+    await page.getByRole("button", { name: "Open incident" }).click();
+    await expect(
+      page.getByRole("heading", { name: "Opened once" }),
+    ).toBeVisible();
+    await page.getByRole("link", { name: /^Incidents \d+ open/ }).click();
+    await start.click();
+    await expect(title).toBeVisible();
+    await expect(title).toHaveValue("");
+    await expect(page.getByLabel("What do you know so far?")).toHaveValue("");
+  });
+});
+
+test.describe("a long list", () => {
+  test.use({ storageState: sessionFile("kim") });
+  const list = () => `/w/${seeded().long}/incidents`;
+  const rows = (page: Page) =>
+    page.getByRole("row").filter({ hasText: "Problem" });
+  const pages = (page: Page) => page.getByRole("navigation", { name: "Pages" });
+
+  test("pages by number, with the keyboard too, and Back", async ({ page }) => {
+    await page.goto(list());
+    await expect(page.getByText("1–25 of 62")).toBeVisible();
+    await expect(rows(page)).toHaveCount(25);
+    const next = pages(page).getByRole("button", { name: "Next page" });
+    await next.focus();
+    await page.keyboard.press("Enter");
+    await expect(page.getByText("26–50 of 62")).toBeVisible();
+    await expect(card(page, "Problem number 37")).toBeVisible();
+    await expect(next).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect(page.getByText("51–62 of 62")).toBeVisible();
+    // Nothing comes next, and the focus is not lost.
+    await expect(next).toBeFocused();
+    await expect(next).toHaveAttribute("aria-disabled", "true");
+    await page.goBack();
+    await expect(page.getByText("26–50 of 62")).toBeVisible();
+    await pages(page).getByLabel("Page 1", { exact: true }).click();
+    await expect(page).toHaveURL(/\/incidents$/);
+  });
+
+  test("rows per page keep the place, and filters keep the rows per page", async ({
+    page,
+  }) => {
+    await page.goto(`${list()}?page=2`);
+    const perPage = page.getByRole("button", { name: /^Rows per page/ });
+    await perPage.click();
+    await page.getByRole("menuitemradio", { name: "10 per page" }).click();
+    await expect(page).toHaveURL(/\?limit=10&page=3$/);
+    await expect(page.getByText("21–30 of 62")).toBeVisible();
+    await expect(perPage).toHaveAccessibleName("Rows per page: 10");
+    await expect(perPage).toBeFocused();
+    await page.getByRole("button", { name: "SEV1", exact: true }).click();
+    await expect(page).toHaveURL(/\?severity=SEV1&limit=10$/);
+    await expect(page.getByText("1–10 of 12")).toBeVisible();
+  });
+
+  test("a page that does not exist, and a phone", async ({ page }) => {
+    await page.goto(`${list()}?page=99&limit=37`);
+    await expect(page.getByText("51–62 of 62")).toBeVisible();
+    await page.goto(`${list()}?page=abc&cursor=old`);
+    await expect(page.getByText("1–25 of 62")).toBeVisible();
+    for (const width of [390, 320]) {
+      await page.setViewportSize({ width, height: 844 });
+      await expect(pages(page).getByText("Page 1 of 3")).toBeVisible();
+      await expect(pages(page).getByLabel("Page 2")).toBeHidden();
+      await noSidewaysScroll(page);
+    }
+    await pages(page).getByLabel("Next page").click();
+    await expect(pages(page).getByText("Page 2 of 3")).toBeVisible();
+  });
+});
+
+test.describe("finding an incident", () => {
+  test.use({ storageState: sessionFile("kim") });
+
+  test("search as you type and sort over all pages, without losing the cursor", async ({
+    page,
+  }) => {
+    await page.goto(`/w/${seeded().long}/incidents`);
+    const field = page.getByRole("searchbox", { name: /by title/ });
+    await field.pressSequentially("umber 5");
+    await expect(page.getByText("1–11 of 11")).toBeVisible();
+    await expect(field).toBeFocused();
+    await expect(field).toHaveValue("umber 5");
+    await expect(page.locator("mark").first()).toHaveText("umber");
+    await page.getByRole("button", { name: "Clear", exact: true }).click();
+    const started = page.getByRole("button", { name: "Started" });
+    await started.click();
+    await expect(page).toHaveURL(/sort=started&order=asc$/);
+    await expect(page.getByRole("row").nth(1)).toContainText(
+      "Problem number 1",
+    );
+    await expect(started).toBeFocused();
   });
 });
 

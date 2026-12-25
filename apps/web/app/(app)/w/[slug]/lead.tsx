@@ -59,7 +59,7 @@ export function LeadIncident({
           />
           {workingAgents.length > 0 && (
             <span className="flex min-w-0 items-center gap-2 text-agent-foreground">
-              <Avatar name={workingAgents[0] ?? ""} type="agent" />
+              <Avatar id={null} name={workingAgents[0] ?? ""} type="agent" />
               <span className="min-w-0 wrap-anywhere">
                 {workingAgents.join(", ")}{" "}
                 {workingAgents.length === 1 ? "is" : "are"} working
@@ -122,7 +122,11 @@ export function LeadIncident({
                 aria-hidden="true"
                 className="absolute top-7 bottom-1 left-3 w-px bg-input group-last:hidden"
               />
-              <Avatar name={event.createdByName} type={event.createdByType} />
+              <Avatar
+                id={event.createdById}
+                name={event.createdByName}
+                type={event.createdByType}
+              />
               <div className="flex min-w-0 flex-1 flex-col gap-0.5 pt-0.5">
                 <p className="wrap-anywhere text-muted-foreground">
                   <span className="font-medium text-foreground">
@@ -150,7 +154,7 @@ export function LeadIncident({
       <Footer
         text={
           <>
-            <Avatar name={lead.commanderName} />
+            <Avatar id={lead.commanderId} name={lead.commanderName} />
             <span className="min-w-0 wrap-anywhere">
               {lead.commanderName
                 ? `${lead.commanderName} is the commander`

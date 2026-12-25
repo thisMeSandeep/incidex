@@ -41,7 +41,7 @@ export function RecentActivity({
       aria-labelledby="activity-heading"
       className="order-3 rounded-xl border bg-card"
     >
-      <h2 id="activity-heading" className="px-4 py-3 text-sm font-medium">
+      <h2 id="activity-heading" className="px-4 py-3 text-base font-semibold">
         {title}
       </h2>
       <ul>
@@ -50,7 +50,11 @@ export function RecentActivity({
             key={`${row.kind}-${row.id}`}
             className="relative flex gap-3 border-t px-4 py-3 text-[13px] transition-colors duration-150 ease-quiet last:rounded-b-xl hover:bg-secondary"
           >
-            <Avatar name={row.createdByName} type={row.createdByType} />
+            <Avatar
+              id={row.createdById}
+              name={row.createdByName}
+              type={row.createdByType}
+            />
             <div className="flex min-w-0 flex-1 flex-col gap-0.5 pt-0.5">
               <p className="wrap-anywhere text-muted-foreground">
                 <span className="font-medium text-foreground">

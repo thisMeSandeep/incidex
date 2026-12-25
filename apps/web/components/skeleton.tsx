@@ -60,7 +60,7 @@ export function RowsSkeleton() {
   return (
     <Loading>
       <div className="divide-y divide-border rounded-xl border bg-card">
-        <div className="hidden h-10 @3xl:block" />
+        <div className="hidden h-11 @3xl:block" />
         {rows(6).map((row) => (
           <div
             key={row}

@@ -3,7 +3,9 @@ import { incidents } from "@incidex/db";
 import {
   createIncidentSchema,
   incidentIdSchema,
+  incidentPageSchema,
   listIncidentsSchema,
+  NO_COMMANDER,
   searchSimilarIncidentsSchema,
   updateIncidentSchema,
 } from "@incidex/shared";
@@ -104,6 +106,38 @@ export async function listIncidents(actor: Actor, input: unknown = {}) {
         ? encodeCursor({ startedAt: last.cursorStartedAt, id: last.id })
         : null,
   };
+}
+
+/**
+ * The list for the web page: numbered pages with a total, any order, and a search that also
+ * finds parts of words and commanders. A page past the end is the last one: a filter, a longer
+ * page or an old link can leave someone there.
+ */
+export async function listIncidentsPage(actor: Actor, input: unknown = {}) {
+  const { status, severity, q, commander, sort, order, page, limit } = parse(
+    incidentPageSchema,
+    input,
+  );
+  assertCan(actor, "incidents.read");
+
+  const filters = {
+    statuses: status,
+    severities: severity,
+    search: q,
+    commanderId: commander === NO_COMMANDER ? null : commander,
+  };
+  const db = getDb();
+  const total = await incidentsData.countPage(db, actor.workspaceId, filters);
+  const pages = Math.max(1, Math.ceil(total / limit));
+  const shown = Math.min(page, pages);
+  const items = await incidentsData.listPage(db, actor.workspaceId, {
+    ...filters,
+    sort,
+    order,
+    offset: (shown - 1) * limit,
+    limit,
+  });
+  return { items, total, page: shown, pages, limit };
 }
 
 /**

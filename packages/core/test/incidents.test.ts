@@ -8,6 +8,8 @@ import {
   createIncident,
   getIncident,
   listIncidents,
+  listIncidentsPage,
+  takeCommand,
   updateIncident,
 } from "../src/incidents/service";
 import { changeMemberRole, removeMember } from "../src/members/service";
@@ -336,6 +338,114 @@ describe("listIncidents", () => {
     expect(
       await fieldErrors(listIncidents(responder, { limit: 101 })),
     ).toHaveProperty("limit");
+  });
+});
+
+describe("listIncidentsPage", () => {
+  it("numbers the pages, counts what matches, and keeps to the workspace", async () => {
+    const { responder } = await team();
+    const other = await team();
+    await createIncident(other.responder, incident());
+    // Equal start times: the id decides, so no row is on two pages.
+    const startedAt = new Date(Date.now() - 60_000).toISOString();
+    for (let i = 0; i < 5; i++) {
+      await createIncident(
+        responder,
+        incident({ startedAt, severity: i < 2 ? "SEV1" : "SEV3" }),
+      );
+    }
+    const read = (input: object) => listIncidentsPage(responder, input);
+    const pages = await Promise.all(
+      [1, 2, 3].map((page) => read({ page, limit: 2 })),
+    );
+    expect(pages.map((p) => p.items.length)).toEqual([2, 2, 1]);
+    expect(new Set(pages.flatMap((p) => p.items.map((i) => i.id))).size).toBe(
+      5,
+    );
+    expect(pages[0]).toMatchObject({ total: 5, page: 1, pages: 3, limit: 2 });
+    expect(await read({ severity: "SEV1", limit: 2 })).toMatchObject({
+      total: 2,
+      pages: 1,
+    });
+  });
+
+  it("finds parts of words, the commander's name, and says where a description matches", async () => {
+    const { responder } = await team();
+    const { id } = await createIncident(
+      responder,
+      incident({
+        title: "Checkout API returns 502",
+        description: `${"Filler. ".repeat(20)}The pool is exhausted.`,
+      }),
+    );
+    await createIncident(responder, incident({ title: "Disk 100% full" }));
+    const find = async (q: string) =>
+      (await listIncidentsPage(responder, { q })).items;
+    expect((await find("chec")).map((i) => i.id)).toEqual([id]);
+    expect((await find("API heck"))[0]?.excerpt).toBeNull();
+    expect((await find("exhau"))[0]?.excerpt).toContain("pool is exhausted");
+    expect(await find("%")).toHaveLength(1);
+    expect(await find("checkout -api")).toHaveLength(0);
+    expect(await find("chec disk")).toHaveLength(0);
+
+    await takeCommand(responder, { incidentId: id });
+    const [led] = await find("returns");
+    const name = led?.commanderName ?? "";
+    expect(name).not.toBe("");
+    expect(
+      (await find(name.slice(0, 3).toUpperCase())).map((i) => i.id),
+    ).toContain(id);
+    const by = async (commander: string) =>
+      (await listIncidentsPage(responder, { commander })).items.length;
+    expect([await by(responder.id), await by("none")]).toEqual([1, 1]);
+  });
+
+  it("sorts all rows, not only the page", async () => {
+    const { responder } = await team();
+    const hoursAgo = (h: number) =>
+      new Date(Date.now() - h * 3_600_000).toISOString();
+    await createIncident(
+      responder,
+      incident({ title: "b", severity: "SEV2", startedAt: hoursAgo(1) }),
+    );
+    await createIncident(
+      responder,
+      incident({ title: "C", severity: "SEV1", startedAt: hoursAgo(3) }),
+    );
+    const { id } = await createIncident(
+      responder,
+      incident({ title: "a", severity: "SEV4", startedAt: hoursAgo(2) }),
+    );
+    await takeCommand(responder, { incidentId: id });
+    const first = async (sort: string, order: string) =>
+      (await listIncidentsPage(responder, { sort, order, limit: 1 })).items[0]
+        ?.title;
+    expect(await first("started", "desc")).toBe("b");
+    expect(await first("started", "asc")).toBe("C");
+    expect(await first("title", "asc")).toBe("a");
+    expect(await first("severity", "asc")).toBe("C");
+    expect(await first("duration", "desc")).toBe("C");
+    // Without a commander: last, both ways.
+    expect(await first("commander", "asc")).toBe("a");
+    expect(await first("commander", "desc")).toBe("a");
+  });
+
+  it("shows the last page instead of one past the end, also when nothing matches", async () => {
+    const { responder } = await team();
+    expect(await listIncidentsPage(responder, { page: 7 })).toMatchObject({
+      items: [],
+      total: 0,
+      page: 1,
+      pages: 1,
+    });
+    for (let i = 0; i < 3; i++) await createIncident(responder, incident());
+    const last = await listIncidentsPage(responder, { page: 99, limit: 2 });
+    expect(last).toMatchObject({ page: 2, pages: 2 });
+    expect(last.items).toHaveLength(1);
+    for (const input of [{ page: 0 }, { page: "x" }, { limit: 101 }]) {
+      const errors = await fieldErrors(listIncidentsPage(responder, input));
+      expect(Object.keys(errors)).toEqual(Object.keys(input));
+    }
   });
 });
 

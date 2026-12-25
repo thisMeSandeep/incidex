@@ -1,4 +1,4 @@
-import { can } from "@incidex/core";
+import { can, listMembers } from "@incidex/core";
 import { PlusIcon } from "lucide-react";
 import Link from "next/link";
 import { Suspense } from "react";
@@ -7,8 +7,7 @@ import { buttonVariants } from "@/components/ui/button";
 import { requireWorkspace } from "@/lib/session";
 import { Filters } from "./filters";
 
-// The title and filters are here and not in the page: choosing a filter is a navigation, which
-// replaces the page. In the layout they keep their focus and what was typed.
+// The title and filters are here and not in the page, so they do not wait for the rows.
 export default function IncidentListLayout({
   children,
   params,
@@ -22,10 +21,24 @@ export default function IncidentListLayout({
         </Suspense>
       </header>
       <Suspense fallback={<Skeleton className="h-28 w-full" />}>
-        <Filters />
+        <ListFilters params={params} />
       </Suspense>
       {children}
     </main>
+  );
+}
+
+async function ListFilters({ params }: { params: Promise<{ slug: string }> }) {
+  const { slug } = await params;
+  const { actor } = await requireWorkspace(slug);
+  const members = await listMembers(actor);
+  return (
+    <Filters
+      // Viewers cannot command. Only what is shown: these props are sent to the browser.
+      people={members
+        .filter((member) => member.role !== "viewer")
+        .map(({ userId, name }) => ({ userId, name }))}
+    />
   );
 }
 

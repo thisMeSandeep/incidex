@@ -106,6 +106,10 @@
   --color-input: var(--input);
   --color-ring: var(--ring);
   --color-link: var(--link);
+  /* A filter or an order someone chose. */
+  --color-link-tint: color-mix(in srgb, var(--link) 11%, var(--card));
+  /* Behind words that a search found. */
+  --color-highlight: color-mix(in srgb, var(--warning) 38%, var(--card));
   --color-success: var(--success);
   --color-success-foreground: var(--success-foreground);
   --color-success-tint: color-mix(in srgb, var(--success) 12%, var(--card));

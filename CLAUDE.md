@@ -103,6 +103,7 @@ bun --env-file=.env packages/ai/scripts/check-chat.ts # live OpenRouter check wi
 bun --env-file=.env packages/ai/scripts/check-extraction.ts # live timeline extraction on six fixed samples (6.2)
 bun --env-file=.env packages/ai/scripts/check-postmortem.ts # live postmortem sections on a made-up incident: time to first text, links (6.4)
 bun run db:seed      # demo workspace 'acme' with members, incidents, action items (safe to re-run)
+bun run db:seed:large --keep you@example.com  # DELETES everything in the local database except the accounts named (--keep repeats), then fills workspace 'northwind' with a year of made-up data
 bun run db:studio    # Drizzle Studio: browse and edit the dev database at https://local.drizzle.studio
 bun --cwd apps/mcp src/stdio.ts  # MCP server over stdio; a client starts it, with INCIDEX_AGENT_TOKEN set
 bun run agent:create-token --workspace acme --as ana@acme.test --agent "Claude Code" --scope read_write  # token on stdout, once

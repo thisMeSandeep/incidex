@@ -20,7 +20,7 @@ export function RecentlyResolved({
       className="order-4 rounded-xl border bg-card"
     >
       <div className="flex items-center justify-between gap-3 px-4 py-3 text-sm">
-        <h2 id="resolved-heading" className="font-medium">
+        <h2 id="resolved-heading" className="text-base font-semibold">
           Recently resolved
         </h2>
         <Link

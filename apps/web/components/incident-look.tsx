@@ -32,6 +32,12 @@ export function SeverityBadge({ severity }: { severity: Severity }) {
 const FILLED = { investigating: 0, identified: 0.5, mitigated: 0.75 };
 const AROUND = 2 * Math.PI * 2; // The filled part is a thick stroke on a circle of radius 2.
 
+const STATUS_COLOUR = {
+  investigating: "text-warning",
+  identified: "text-link",
+  mitigated: "text-success",
+};
+
 /** A ring that fills up as the incident moves on, then a green tick. Needs its label beside it. */
 export function StatusGlyph({ status }: { status: IncidentStatus }) {
   if (status === "resolved") {
@@ -59,7 +65,7 @@ export function StatusGlyph({ status }: { status: IncidentStatus }) {
       fill="none"
       stroke="currentColor"
       aria-hidden="true"
-      className="size-3.5 shrink-0 text-muted-foreground"
+      className={`size-3.5 shrink-0 ${STATUS_COLOUR[status]}`}
     >
       <circle
         cx="7"

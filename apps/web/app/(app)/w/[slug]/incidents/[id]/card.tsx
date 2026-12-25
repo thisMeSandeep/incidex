@@ -24,7 +24,11 @@ export function Card({
     >
       <div className="flex min-h-12 items-center justify-between gap-3 py-2 pr-2.5 pl-4">
         <div className="flex min-w-0 flex-wrap items-baseline gap-x-2 text-sm">
-          <h2 id={heading} tabIndex={-1} className="font-medium outline-hidden">
+          <h2
+            id={heading}
+            tabIndex={-1}
+            className="text-base font-semibold outline-hidden"
+          >
             {title}
           </h2>
           {about && (

@@ -111,10 +111,10 @@ export function WaitingForYou({
       <h2
         id={HEADING}
         tabIndex={-1}
-        className="px-4 py-3 text-sm font-medium outline-hidden"
+        className="px-4 py-3 text-base font-semibold outline-hidden"
       >
         Waiting for you{" "}
-        <span className="font-normal text-muted-foreground tabular-nums">
+        <span className="text-sm font-normal text-muted-foreground tabular-nums">
           {total}
         </span>
       </h2>

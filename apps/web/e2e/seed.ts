@@ -50,7 +50,17 @@ const hana = await makeUser("Hana");
 const { workspace: shared, actor: hanaActor } = await makeWorkspace(hana);
 const { user: ivo } = await addMember(shared, "Ivo", "responder");
 const { user: jo } = await addMember(shared, "Jo", "viewer");
-for (const user of [ana, bo, dee, cleo, fay, gus, hana, ivo, jo])
+// Kim's workspace has a long list: 62 incidents, the newest is number 62.
+const kim = await makeUser("Kim");
+const { workspace: long, actor: kimActor } = await makeWorkspace(kim);
+for (let n = 1; n <= 62; n++) {
+  await createIncident(kimActor, {
+    title: `Problem number ${n}`,
+    severity: n <= 12 ? "SEV1" : "SEV3",
+    startedAt: new Date(Date.now() - (63 - n) * 3_600_000).toISOString(),
+  });
+}
+for (const user of [ana, bo, dee, cleo, fay, gus, hana, ivo, jo, kim])
   await givePassword(user.id, password);
 
 const incident = await createIncident(actor, {
@@ -224,6 +234,8 @@ console.log(
     ivo: ivo.email,
     jo: jo.email,
     shared: shared.slug,
+    kim: kim.email,
+    long: long.slug,
     worked,
     fresh,
     deesWorkspaces: [own, other].map(({ slug, name }) => ({ slug, name })),

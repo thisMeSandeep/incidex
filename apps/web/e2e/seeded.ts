@@ -22,6 +22,9 @@ export interface Seed {
   ivo: string;
   jo: string;
   shared: string;
+  /** Admin of a workspace with 62 incidents. */
+  kim: string;
+  long: string;
   /** Its incidents: one with everything on it, one with nothing. */
   worked: string;
   fresh: string;
@@ -41,6 +44,7 @@ export const PEOPLE = [
   "hana",
   "ivo",
   "jo",
+  "kim",
 ] as const;
 export const sessionFile = (who: (typeof PEOPLE)[number]) =>
   `test-results/session-${who}.json`;

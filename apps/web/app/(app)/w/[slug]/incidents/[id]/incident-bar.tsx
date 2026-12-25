@@ -123,17 +123,21 @@ export function IncidentBar({
               : undefined
           }
           options={[
-            { value: NOBODY, text: "Nobody", look: <Avatar name={null} /> },
+            {
+              value: NOBODY,
+              text: "Nobody",
+              look: <Avatar id={null} name={null} />,
+            },
             ...people.map(({ userId, name }) => ({
               value: userId,
               text: userId === myUserId ? `${name} (you)` : name,
-              look: <Avatar name={name} />,
+              look: <Avatar id={userId} name={name} />,
             })),
           ]}
           label={(id) => nameOf(id) ?? "nobody"}
           look={(id) => (
             <>
-              <Avatar name={nameOf(id)} />
+              <Avatar id={id} name={nameOf(id)} />
               <span className="min-w-0 truncate">
                 {nameOf(id) ?? (
                   <>

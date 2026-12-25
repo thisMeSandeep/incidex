@@ -145,6 +145,7 @@ export function PresenceButton({ myUserId }: { myUserId: string }) {
               className={`bg-background p-0.5 ${person.agent ? "rounded-lg" : "rounded-full"}`}
             >
               <Avatar
+                id={person.id}
                 name={person.name}
                 type={person.agent ? "agent" : "human"}
               />
@@ -164,6 +165,7 @@ export function PresenceButton({ myUserId }: { myUserId: string }) {
               className="flex items-center gap-2"
             >
               <Avatar
+                id={person.id}
                 name={person.name}
                 type={person.agent ? "agent" : "human"}
               />

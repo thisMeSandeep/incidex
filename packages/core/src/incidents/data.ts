@@ -1,8 +1,24 @@
 // Incident queries (CLAUDE.md rule 8): SQL only, no actor, no permission checks. Every
 // function filters by workspace_id.
 import { type Executor, incidents, users } from "@incidex/db";
-import type { IncidentStatus, Severity } from "@incidex/shared";
-import { and, desc, eq, inArray, type SQL, sql } from "drizzle-orm";
+import {
+  type IncidentSort,
+  type IncidentStatus,
+  type Severity,
+  type SortOrder,
+  searchWords,
+} from "@incidex/shared";
+import {
+  type AnyColumn,
+  and,
+  count,
+  desc,
+  eq,
+  inArray,
+  isNull,
+  type SQL,
+  sql,
+} from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import type { AuthorColumns } from "../actor";
 import { authorFields, writerJoins, writerTables } from "../authors";
@@ -73,21 +89,14 @@ export async function findIncident(
   return row;
 }
 
-/**
- * docs/06-data-model.md §5, query 2: one page of a workspace's incidents, newest first.
- * Returns up to `limit` rows, each with its cursor.
- */
-export function listIncidents(
-  db: Executor,
-  workspaceId: string,
-  filters: {
-    statuses?: IncidentStatus[];
-    severities?: Severity[];
-    search?: string;
-    after?: Cursor;
-    limit: number;
-  },
-) {
+interface ListFilters {
+  statuses?: IncidentStatus[];
+  severities?: Severity[];
+  search?: string;
+}
+
+/** The rows a filtered list is about. */
+function matching(workspaceId: string, filters: ListFilters): SQL[] {
   const conditions: SQL[] = [eq(incidents.workspaceId, workspaceId)];
   if (filters.statuses?.length) {
     conditions.push(inArray(incidents.status, filters.statuses));
@@ -104,6 +113,19 @@ export function listIncidents(
       sql`(numnode(${query}) = 0 OR ${incidents.search} @@ ${query})`,
     );
   }
+  return conditions;
+}
+
+/**
+ * docs/06-data-model.md §5, query 2: one page of a workspace's incidents, newest first.
+ * Returns up to `limit` rows, each with its cursor.
+ */
+export function listIncidents(
+  db: Executor,
+  workspaceId: string,
+  filters: ListFilters & { after?: Cursor; limit: number },
+) {
+  const conditions = matching(workspaceId, filters);
   if (filters.after) {
     // Row comparison: rows strictly after the cursor in (started_at DESC, id DESC) order.
     conditions.push(
@@ -128,6 +150,105 @@ export function listIncidents(
     .where(and(...conditions))
     .orderBy(desc(incidents.startedAt), desc(incidents.id))
     .limit(filters.limit);
+}
+
+export interface PageFilters extends ListFilters {
+  /** A user id, or null for incidents without a commander. */
+  commanderId?: string | null;
+}
+
+const contains = (text: SQL | AnyColumn, word: string) =>
+  sql`strpos(lower(${text}), lower(${word})) > 0`;
+
+/**
+ * The rows of the web list. Its search runs while someone types, so parts of words count, and
+ * the commander's name too. Reads every row of the workspace, which a few thousand allow.
+ */
+function matchingPage(workspaceId: string, filters: PageFilters): SQL[] {
+  const { search, commanderId, ...rest } = filters;
+  const { words, plain } = searchWords(search ?? "");
+  const conditions = matching(workspaceId, plain ? rest : filters);
+  if (commanderId === null) conditions.push(isNull(incidents.commanderId));
+  else if (commanderId) {
+    conditions.push(eq(incidents.commanderId, commanderId));
+  }
+  if (plain && words.length > 0) {
+    const text = sql`(${incidents.title} || ' ' || coalesce(${commander.name}, '') || ' ' || ${incidents.description})`;
+    const parts = and(...words.map((word) => contains(text, word)));
+    // Full text as well, for other forms of a word ("failing" finds "fails").
+    conditions.push(
+      sql`(${parts} OR ${incidents.search} @@ websearch_to_tsquery('english', ${search}))`,
+    );
+  }
+  return conditions;
+}
+
+export async function countPage(
+  db: Executor,
+  workspaceId: string,
+  filters: PageFilters,
+): Promise<number> {
+  const [row] = await db
+    .select({ total: count() })
+    .from(incidents)
+    .leftJoin(commander, eq(commander.id, incidents.commanderId))
+    .where(and(...matchingPage(workspaceId, filters)));
+  return row?.total ?? 0;
+}
+
+const SORT_BY: Record<IncidentSort, SQL | AnyColumn> = {
+  started: incidents.startedAt,
+  title: sql`lower(${incidents.title})`,
+  // Both enums are declared in their natural order: SEV1 first, investigating first.
+  severity: incidents.severity,
+  status: incidents.status,
+  commander: sql`lower(${commander.name})`,
+  duration: sql`coalesce(${incidents.resolvedAt}, now()) - ${incidents.startedAt}`,
+};
+
+/** One numbered page of the web list. `excerpt`: where the description matches, if only there. */
+export function listPage(
+  db: Executor,
+  workspaceId: string,
+  filters: PageFilters & {
+    sort: IncidentSort;
+    order: SortOrder;
+    offset: number;
+    limit: number;
+  },
+) {
+  const { words } = searchWords(filters.search ?? "");
+  const shown = sql`(${incidents.title} || ' ' || coalesce(${commander.name}, ''))`;
+  const excerpts = words.map(
+    (word) =>
+      sql`CASE WHEN NOT ${contains(shown, word)} AND ${contains(incidents.description, word)} THEN substring(${incidents.description} from greatest(strpos(lower(${incidents.description}), lower(${word})) - 40, 1) for 160) END`,
+  );
+  const direction = filters.order === "asc" ? sql`ASC` : sql`DESC`;
+  return db
+    .select({
+      id: incidents.id,
+      title: incidents.title,
+      severity: incidents.severity,
+      status: incidents.status,
+      commanderId: incidents.commanderId,
+      commanderName: commander.name,
+      startedAt: incidents.startedAt,
+      resolvedAt: incidents.resolvedAt,
+      excerpt: sql<
+        string | null
+      >`coalesce(${sql.join([...excerpts, sql`NULL::text`, sql`NULL::text`], sql`, `)})`,
+    })
+    .from(incidents)
+    .leftJoin(commander, eq(commander.id, incidents.commanderId))
+    .where(and(...matchingPage(workspaceId, filters)))
+    .orderBy(
+      // Without a commander: last, whichever way the names go.
+      sql`${SORT_BY[filters.sort]} ${direction} NULLS LAST`,
+      desc(incidents.startedAt),
+      desc(incidents.id),
+    )
+    .limit(filters.limit)
+    .offset(filters.offset);
 }
 
 /**
