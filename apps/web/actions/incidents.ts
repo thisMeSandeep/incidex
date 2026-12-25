@@ -40,6 +40,7 @@ export async function createIncidentAction(
     return { ...toActionState(error), values: formValues(formData) };
   }
   // Outside try: redirect() works by throwing.
+  refresh();
   redirect(`/w/${formData.get("slug")}/incidents/${id}`);
 }
 

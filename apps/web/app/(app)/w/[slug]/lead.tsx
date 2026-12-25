@@ -5,13 +5,10 @@ import Link from "next/link";
 import type { ReactNode } from "react";
 import { Age } from "@/components/age";
 import { Avatar } from "@/components/avatar";
-import {
-  SeverityBadge,
-  STATUS_LABELS,
-  StatusGlyph,
-} from "@/components/incident-look";
+import { SeverityBadge, StatusGlyph } from "@/components/incident-look";
 import { buttonVariants } from "@/components/ui/button";
 import { ago, duration, longDuration } from "@/lib/duration";
+import { STATUS_CONFIG } from "@/lib/incident-config";
 import { EVENT_VERBS } from "./activity";
 import { TakeCommand } from "./row-actions";
 
@@ -93,7 +90,7 @@ export function LeadIncident({
               aria-hidden="true"
               className={`h-1 rounded-full ${step <= at ? "bg-foreground" : "bg-secondary-hover"}`}
             />
-            <span className="truncate">{STATUS_LABELS[status]}</span>
+            <span className="truncate">{STATUS_CONFIG[status].label}</span>
           </li>
         ))}
       </ol>

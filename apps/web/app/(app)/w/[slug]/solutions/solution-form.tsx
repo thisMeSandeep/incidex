@@ -6,6 +6,7 @@ import {
   updateSolutionAction,
 } from "@/actions/solutions";
 import { FormMessage } from "@/components/action-form";
+import { SelectField } from "@/components/select-field";
 import { Button } from "@/components/ui/button";
 import { fieldClass } from "@/components/ui/input";
 import type { IncidentOption } from "@/lib/incident-choices";
@@ -86,20 +87,17 @@ export function SolutionForm({
         label="Incident"
         error={errors.incidentId}
       >
-        <select
+        <SelectField
           id={`${formId}-incidentId`}
           name="incidentId"
           defaultValue={value("incidentId")}
-          aria-invalid={Boolean(errors.incidentId)}
-          className={fieldClass}
-        >
-          <option value="">No incident</option>
-          {incidents.map((incident) => (
-            <option key={incident.id} value={incident.id}>
-              {incident.title}
-            </option>
-          ))}
-        </select>
+          invalid={Boolean(errors.incidentId)}
+          className="w-full"
+          options={[
+            { value: "", label: "No incident" },
+            ...incidents.map(({ id, title }) => ({ value: id, label: title })),
+          ]}
+        />
       </Field>
 
       <Field

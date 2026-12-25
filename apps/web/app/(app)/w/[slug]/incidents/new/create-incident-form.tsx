@@ -9,10 +9,11 @@ import Link from "next/link";
 import { useActionState, useEffect, useRef } from "react";
 import { createIncidentAction } from "@/actions/incidents";
 import { FormMessage } from "@/components/action-form";
-import { SEVERITY_MEANING, SeverityBadge } from "@/components/incident-look";
+import { SeverityBadge } from "@/components/incident-look";
 import { LocalDateTimeInput } from "@/components/local-datetime-input";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { fieldClass, Input } from "@/components/ui/input";
+import { SEVERITY_CONFIG } from "@/lib/incident-config";
 import { reachable } from "@/lib/reachable";
 
 const create = reachable(createIncidentAction);
@@ -85,7 +86,7 @@ export function CreateIncidentForm({ slug }: { slug: string }) {
                   <SeverityBadge severity={severity} />
                 </span>
                 <span className="text-muted-foreground">
-                  {SEVERITY_MEANING[severity]}
+                  {SEVERITY_CONFIG[severity].meaning}
                 </span>
               </label>
             ))}

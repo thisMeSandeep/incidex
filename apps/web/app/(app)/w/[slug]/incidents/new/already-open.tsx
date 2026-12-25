@@ -1,12 +1,9 @@
 import { type Actor, countOpenIncidents, listIncidents } from "@incidex/core";
 import type { IncidentStatus } from "@incidex/shared";
 import { Age } from "@/components/age";
-import {
-  SeverityBadge,
-  STATUS_LABELS,
-  StatusGlyph,
-} from "@/components/incident-look";
+import { SeverityBadge, StatusGlyph } from "@/components/incident-look";
 import { ago } from "@/lib/duration";
+import { STATUS_CONFIG } from "@/lib/incident-config";
 import { filtersHref } from "@/lib/incident-filters";
 
 // What is open already, so the same problem is not reported twice. Every link opens a new tab:
@@ -73,7 +70,7 @@ export async function AlreadyOpen({
                 <SeverityBadge severity={incident.severity} />
                 <span className="flex items-center gap-1.5">
                   <StatusGlyph status={incident.status} />
-                  {STATUS_LABELS[incident.status]}
+                  {STATUS_CONFIG[incident.status].label}
                 </span>
                 <Age
                   value={incident.startedAt}

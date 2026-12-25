@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import { expect, type Page } from "@playwright/test";
+import { expect, type Locator, type Page } from "@playwright/test";
 
 /** What e2e/seed.ts made. */
 export interface Seed {
@@ -62,3 +62,12 @@ export function seeded() {
 /** Past the skeleton: a page is only itself once its data is there. */
 export const loaded = (page: Page) =>
   expect(page.getByText("Loading…")).toHaveCount(0);
+
+/** Opens a dropdown (components/select-field.tsx) and picks an option by its text. */
+export async function pick(dropdown: Locator, option: string) {
+  await dropdown.click();
+  await dropdown
+    .page()
+    .getByRole("option", { name: option, exact: true })
+    .click();
+}

@@ -74,5 +74,6 @@ export async function acceptInvitationAction(
   } catch (error) {
     return toActionState(error);
   }
+  refresh();
   redirect(`/w/${slug}`);
 }

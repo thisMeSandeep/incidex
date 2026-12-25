@@ -1,12 +1,15 @@
 "use client";
 
 import { MEMBER_ROLES, type MemberRole } from "@incidex/shared";
-import { useActionState, useEffect, useRef } from "react";
+import { startTransition, useActionState, useEffect, useRef } from "react";
 import { inviteMemberAction } from "@/actions/invitations";
 import { changeMemberRoleAction } from "@/actions/members";
 import { FormMessage } from "@/components/action-form";
+import { SelectField } from "@/components/select-field";
 import { Button } from "@/components/ui/button";
 import { fieldClass } from "@/components/ui/input";
+
+const ROLES = MEMBER_ROLES.map((role) => ({ value: role, label: role }));
 
 export function InviteForm({ slug }: { slug: string }) {
   const [state, action, pending] = useActionState(inviteMemberAction, {});
@@ -23,18 +26,12 @@ export function InviteForm({ slug }: { slug: string }) {
           aria-invalid={Boolean(errors.email)}
           className={`${fieldClass} min-w-56 flex-1`}
         />
-        <select
+        <SelectField
           name="role"
+          label="Role"
           defaultValue="responder"
-          aria-label="Role"
-          className={fieldClass}
-        >
-          {MEMBER_ROLES.map((role) => (
-            <option key={role} value={role}>
-              {role}
-            </option>
-          ))}
-        </select>
+          options={ROLES}
+        />
         <Button type="submit" disabled={pending}>
           {pending ? "Sending…" : "Send invite"}
         </Button>
@@ -63,28 +60,29 @@ export function RoleSelect({
 }) {
   const [state, action, pending] = useActionState(changeMemberRoleAction, {});
   const form = useRef<HTMLFormElement>(null);
-  // A refused change (e.g. last admin) puts the dropdown back to the saved role.
-  useEffect(() => {
-    if (state.error) form.current?.reset();
-  }, [state]);
+  // Once answered, show the saved role again: the new one, or the old one after a refusal
+  // (e.g. the last admin).
+  // biome-ignore lint/correctness/useExhaustiveDependencies: when an answer arrives
+  useEffect(() => form.current?.reset(), [state]);
   return (
     <form ref={form} action={action} className="flex flex-col gap-1">
       <input type="hidden" name="slug" value={slug} />
       <input type="hidden" name="userId" value={userId} />
-      <select
+      <SelectField
         name="role"
+        label="Role"
         defaultValue={role}
         disabled={pending}
-        aria-label="Role"
-        onChange={() => form.current?.requestSubmit()}
-        className={fieldClass}
-      >
-        {MEMBER_ROLES.map((r) => (
-          <option key={r} value={r}>
-            {r}
-          </option>
-        ))}
-      </select>
+        onlyPicked
+        onValueChange={(next) => {
+          if (!form.current || next === role) return;
+          // Not requestSubmit(): the form's own field has the new role only after a render.
+          const data = new FormData(form.current);
+          data.set("role", next);
+          startTransition(() => action(data));
+        }}
+        options={ROLES}
+      />
       {state.error && (
         <span className="max-w-56 text-xs text-destructive-foreground">
           {state.error}

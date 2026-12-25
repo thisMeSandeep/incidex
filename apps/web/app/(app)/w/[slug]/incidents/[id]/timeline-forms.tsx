@@ -9,6 +9,7 @@ import {
 import { useState } from "react";
 import { FormMessage } from "@/components/action-form";
 import { LocalDateTimeInput } from "@/components/local-datetime-input";
+import { SelectField } from "@/components/select-field";
 import { Button } from "@/components/ui/button";
 import { fieldClass } from "@/components/ui/input";
 import type { ActionState } from "@/lib/action-state";
@@ -59,8 +60,6 @@ export function Fields({
 }) {
   const errors = state.fieldErrors ?? {};
   // After a failed save, show what was typed (React resets the form after an action).
-  // A select gets this as its key too: React's reset would put back the option it was first
-  // rendered with, not the new default.
   const value = (name: string) => state.values?.[name] ?? defaults[name];
   return (
     <div className="flex flex-col gap-2">
@@ -75,20 +74,13 @@ export function Fields({
           <FieldError message={errors.occurredAt} />
         </div>
         <div className="flex flex-col gap-1">
-          <select
-            key={value("eventType")}
+          <SelectField
             name="eventType"
-            aria-label="Type"
+            label="Type"
             defaultValue={value("eventType")}
-            aria-invalid={Boolean(errors.eventType)}
-            className={fieldClass}
-          >
-            {TIMELINE_EVENT_TYPES.map((t) => (
-              <option key={t} value={t}>
-                {t}
-              </option>
-            ))}
-          </select>
+            invalid={Boolean(errors.eventType)}
+            options={TIMELINE_EVENT_TYPES.map((t) => ({ value: t, label: t }))}
+          />
           <FieldError message={errors.eventType} />
         </div>
       </div>

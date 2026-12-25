@@ -9,6 +9,12 @@ const nextConfig: NextConfig = {
   transpilePackages: ["@incidex/core", "@incidex/db", "@incidex/shared"],
   cacheComponents: true,
   partialPrefetching: true,
+  experimental: {
+    // A page visited in the last 30 seconds is shown again at once, without its skeleton (the
+    // default is 0). Your own changes are never late: every action that saves calls refresh(),
+    // which empties this cache, also before a redirect.
+    staleTimes: { dynamic: 30 },
+  },
   turbopack: {
     rules: {
       "*.css": {

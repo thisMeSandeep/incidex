@@ -1,5 +1,6 @@
 "use client";
 
+import { type MemberRole, userColor } from "@incidex/shared";
 import {
   ActivityIcon,
   BotIcon,
@@ -48,6 +49,8 @@ interface SidebarProps {
   /** Every workspace of this person, the current one included. */
   workspaces: Workspace[];
   user: { id: string; name: string; email: string };
+  /** What this person is in the current workspace. Only shown: core checks it on every call. */
+  role: MemberRole;
   /** The page itself checks too; this only hides a link that would lead to a refusal. */
   showAgents: boolean;
   openIncidents: OpenCount;
@@ -127,6 +130,7 @@ function SidebarContent({
   current,
   workspaces,
   user,
+  role,
   showAgents,
   openCount,
   collapsible = false,
@@ -232,7 +236,7 @@ function SidebarContent({
           )}
         </nav>
         <div className="mt-auto pt-6">
-          <AccountMenu user={user} />
+          <AccountMenu user={user} role={role} workspace={current} />
         </div>
       </div>
     </TooltipProvider>
@@ -325,7 +329,7 @@ function WorkspaceSwitcher({
 }) {
   const name = (
     <>
-      <Initial text={current.name} className="rounded-md" />
+      <WorkspaceMark workspace={current} />
       <span className="truncate font-medium rail:sr-only">{current.name}</span>
     </>
   );
@@ -359,6 +363,7 @@ function WorkspaceSwitcher({
               aria-current={workspace.slug === current.slug || undefined}
               render={<Link href={`/w/${workspace.slug}`} />}
             >
+              <WorkspaceMark workspace={workspace} />
               <span className="truncate">{workspace.name}</span>
               {workspace.slug === current.slug && (
                 <CheckIcon aria-hidden="true" className="ml-auto" />
@@ -371,24 +376,51 @@ function WorkspaceSwitcher({
   );
 }
 
-function AccountMenu({ user }: { user: SidebarProps["user"] }) {
+const ROLES: Record<MemberRole, { label: string; colour: string }> = {
+  admin: { label: "Admin", colour: "text-link" },
+  responder: { label: "Responder", colour: "text-foreground" },
+  viewer: { label: "Viewer", colour: "text-muted-foreground" },
+};
+
+function AccountMenu({
+  user,
+  role,
+  workspace,
+}: {
+  user: SidebarProps["user"];
+  role: MemberRole;
+  workspace: Workspace;
+}) {
+  const { label, colour } = ROLES[role];
   const { pending, signOut } = useSignOut();
   return (
     <DropdownMenu>
       <DropdownMenuTrigger
-        aria-label={`Account: ${user.name}`}
-        title={user.name}
+        aria-label={`Account: ${user.name}, ${label}`}
+        title={`${user.name}, ${label}`}
         className={rowButtonClass}
       >
         <Avatar id={user.id} name={user.name} />
         <span className="flex min-w-0 flex-col leading-tight rail:hidden">
           <span className="truncate font-medium">{user.name}</span>
           <span className="truncate text-xs text-muted-foreground">
+            <span className={`font-medium ${colour}`}>{label}</span> ·{" "}
             {user.email}
           </span>
         </span>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="start">
+        {/* In full: the button cuts long text short, and a collapsed sidebar shows none. */}
+        <DropdownMenuGroup>
+          <DropdownMenuLabel>
+            <span className="block wrap-anywhere">{user.email}</span>
+            <span className="block wrap-anywhere">
+              <span className={`font-medium ${colour}`}>{label}</span> in{" "}
+              {workspace.name}
+            </span>
+          </DropdownMenuLabel>
+        </DropdownMenuGroup>
+        <DropdownMenuSeparator />
         <ThemeChoices />
         <DropdownMenuSeparator />
         {/* Stays open until it has worked, so "Signing out…" can be seen. */}
@@ -405,14 +437,19 @@ function AccountMenu({ user }: { user: SidebarProps["user"] }) {
   );
 }
 
-/** The first letter; [...text] keeps an emoji or accented letter whole. */
-function Initial({ text, className }: { text: string; className: string }) {
+/**
+ * A workspace's first letter on its own colour, so people see which one they are in. Square:
+ * round is for people. The slug picks the colour, as a name can change.
+ */
+function WorkspaceMark({ workspace }: { workspace: Workspace }) {
   return (
     <span
       aria-hidden="true"
-      className={`flex size-6 shrink-0 items-center justify-center bg-secondary-hover text-xs font-medium uppercase ${className}`}
+      style={{ backgroundColor: userColor(workspace.slug) }}
+      className="flex size-6 shrink-0 items-center justify-center rounded-md text-xs font-medium text-white uppercase"
     >
-      {[...text.trim()][0]}
+      {/* [...text] keeps an emoji or accented letter whole. */}
+      {[...workspace.name.trim()][0]}
     </span>
   );
 }

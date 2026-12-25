@@ -4,7 +4,7 @@ import { INCIDENT_STATUSES, NO_COMMANDER, SEVERITIES } from "@incidex/shared";
 import { ChevronDownIcon, SearchIcon, XIcon } from "lucide-react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { Avatar } from "@/components/avatar";
-import { STATUS_LABELS, StatusGlyph } from "@/components/incident-look";
+import { SeverityDot, StatusGlyph } from "@/components/incident-look";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -14,6 +14,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
+import { STATUS_CONFIG } from "@/lib/incident-config";
 import type { IncidentFilters } from "@/lib/incident-filters";
 import { useView } from "./use-view";
 
@@ -110,7 +111,7 @@ export function Filters({
               }
             >
               <StatusGlyph status={status} />
-              {STATUS_LABELS[status]}
+              {STATUS_CONFIG[status].label}
             </Chip>
           ))}
         </Group>
@@ -123,6 +124,7 @@ export function Filters({
                 go({ severities: toggle(current().severities, severity) })
               }
             >
+              <SeverityDot severity={severity} />
               {severity}
             </Chip>
           ))}

@@ -47,5 +47,6 @@ export async function leaveWorkspaceAction(
   } catch (error) {
     return toActionState(error);
   }
+  refresh();
   redirect("/home");
 }

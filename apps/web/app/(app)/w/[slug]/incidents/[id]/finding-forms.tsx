@@ -4,6 +4,7 @@ import { FINDING_CONFIDENCES, FINDING_KINDS } from "@incidex/shared";
 import { useActionState } from "react";
 import { addFindingAction } from "@/actions/findings";
 import { FormMessage } from "@/components/action-form";
+import { SelectField } from "@/components/select-field";
 import { Button } from "@/components/ui/button";
 import { fieldClass } from "@/components/ui/input";
 import type { ActionState } from "@/lib/action-state";
@@ -23,44 +24,34 @@ export function FindingFields({
   defaults: Record<string, string>;
 }) {
   const errors = state.fieldErrors ?? {};
-  // A select gets this as its key too: React's reset would put back the option it was first
-  // rendered with, not the new default.
   const value = (name: string) => state.values?.[name] ?? defaults[name];
   return (
     <div className="flex flex-col gap-2">
       <div className="flex flex-wrap items-start gap-2">
         <div className="flex flex-col gap-1">
-          <select
-            key={value("kind")}
+          <SelectField
             name="kind"
-            aria-label="Kind"
+            label="Kind"
             defaultValue={value("kind")}
-            aria-invalid={Boolean(errors.kind)}
-            className={fieldClass}
-          >
-            {FINDING_KINDS.map((k) => (
-              <option key={k} value={k}>
-                {KIND_LABELS[k]}
-              </option>
-            ))}
-          </select>
+            invalid={Boolean(errors.kind)}
+            options={FINDING_KINDS.map((k) => ({
+              value: k,
+              label: KIND_LABELS[k] ?? k,
+            }))}
+          />
           <FieldError message={errors.kind} />
         </div>
         <div className="flex flex-col gap-1">
-          <select
-            key={value("confidence")}
+          <SelectField
             name="confidence"
-            aria-label="Confidence"
+            label="Confidence"
             defaultValue={value("confidence")}
-            aria-invalid={Boolean(errors.confidence)}
-            className={fieldClass}
-          >
-            {FINDING_CONFIDENCES.map((c) => (
-              <option key={c} value={c}>
-                {c} confidence
-              </option>
-            ))}
-          </select>
+            invalid={Boolean(errors.confidence)}
+            options={FINDING_CONFIDENCES.map((c) => ({
+              value: c,
+              label: `${c} confidence`,
+            }))}
+          />
           <FieldError message={errors.confidence} />
         </div>
       </div>

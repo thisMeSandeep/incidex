@@ -18,12 +18,7 @@ import {
 import { toast } from "sonner";
 import { takeCommandAction, updateIncidentAction } from "@/actions/incidents";
 import { Avatar } from "@/components/avatar";
-import {
-  SEVERITY_MEANING,
-  SeverityBadge,
-  STATUS_LABELS,
-  StatusGlyph,
-} from "@/components/incident-look";
+import { SeverityBadge, StatusGlyph } from "@/components/incident-look";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -32,6 +27,7 @@ import {
   DropdownMenuRadioItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { SEVERITY_CONFIG, STATUS_CONFIG } from "@/lib/incident-config";
 import { sendAction } from "@/lib/send-action";
 import { flash } from "@/lib/use-arrivals";
 import { useIncident } from "./live-incident";
@@ -84,14 +80,14 @@ export function IncidentBar({
             text:
               incident.status === "resolved" && status === "investigating"
                 ? "Reopen as investigating"
-                : STATUS_LABELS[status],
+                : STATUS_CONFIG[status].label,
             look: <StatusGlyph status={status} />,
           }))}
-          label={(status) => STATUS_LABELS[status]}
+          label={(status) => STATUS_CONFIG[status].label}
           look={(status) => (
             <>
               <StatusGlyph status={status} />
-              {STATUS_LABELS[status]}
+              {STATUS_CONFIG[status].label}
             </>
           )}
         />
@@ -101,7 +97,7 @@ export function IncidentBar({
           save={canWrite ? (severity) => save({ severity }) : undefined}
           options={SEVERITIES.map((severity) => ({
             value: severity,
-            text: SEVERITY_MEANING[severity],
+            text: SEVERITY_CONFIG[severity].meaning,
             look: <SeverityBadge severity={severity} />,
           }))}
           label={(severity) => severity}

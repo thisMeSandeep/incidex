@@ -1,7 +1,7 @@
 // Someone loses the right to write while typing in the shared notes. Only a browser found this
 // broken in step 4.3: the editor stayed editable and swallowed what was typed.
 import { expect, test } from "@playwright/test";
-import { seeded, sessionFile } from "./seeded";
+import { pick, seeded, sessionFile } from "./seeded";
 
 test("a responder made a viewer can no longer type in the open notes", async ({
   browser,
@@ -26,7 +26,7 @@ test("a responder made a viewer can no longer type in the open notes", async ({
 
   await anaPage.goto(members);
   const row = anaPage.getByRole("listitem").filter({ hasText: bo });
-  await row.getByRole("combobox", { name: "Role" }).selectOption("viewer");
+  await pick(row.getByRole("combobox", { name: "Role" }), "viewer");
 
   // Without a reload, and saying why.
   await expect(notes).toHaveAttribute("contenteditable", "false");

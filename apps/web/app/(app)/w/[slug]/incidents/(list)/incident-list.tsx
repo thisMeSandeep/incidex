@@ -9,11 +9,7 @@ import { useRef } from "react";
 import { Age } from "@/components/age";
 import { Avatar } from "@/components/avatar";
 import { Highlight } from "@/components/highlight";
-import {
-  SeverityBadge,
-  STATUS_LABELS,
-  StatusGlyph,
-} from "@/components/incident-look";
+import { SeverityBadge, StatusGlyph } from "@/components/incident-look";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -31,6 +27,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { ago, duration } from "@/lib/duration";
+import { STATUS_CONFIG } from "@/lib/incident-config";
 import { FIRST_ORDER, filtersHref } from "@/lib/incident-filters";
 import { Pager } from "./pager";
 import { useView } from "./use-view";
@@ -332,7 +329,7 @@ function IncidentRow({
           <SeverityBadge severity={severity} />
           <span className="flex items-center gap-1.5">
             <StatusGlyph status={status} />
-            {STATUS_LABELS[status]}
+            {STATUS_CONFIG[status].label}
             {lasted && ` in ${lasted}`}
           </span>
           <span
@@ -351,7 +348,7 @@ function IncidentRow({
       <TableCell className={wide}>
         <span className="flex items-center gap-2">
           <StatusGlyph status={status} />
-          {STATUS_LABELS[status]}
+          {STATUS_CONFIG[status].label}
         </span>
       </TableCell>
       <TableCell className={wide}>

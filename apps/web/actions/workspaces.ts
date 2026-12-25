@@ -1,6 +1,7 @@
 "use server";
 
 import { createWorkspace } from "@incidex/core";
+import { refresh } from "next/cache";
 import { redirect } from "next/navigation";
 import { type ActionState, toActionState } from "@/lib/action-state";
 import { requireUser } from "@/lib/session";
@@ -16,5 +17,6 @@ export async function createWorkspaceAction(
   } catch (error) {
     return toActionState(error);
   }
+  refresh();
   redirect(`/w/${slug}`);
 }

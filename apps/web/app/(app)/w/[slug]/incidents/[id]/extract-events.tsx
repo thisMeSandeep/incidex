@@ -7,6 +7,7 @@
 import { type TimelineProposal, uuidv7 } from "@incidex/shared";
 import { useEffect, useRef, useState } from "react";
 import { useConfirm } from "@/components/confirm";
+import { SelectField } from "@/components/select-field";
 import { Button } from "@/components/ui/button";
 import { fieldClass } from "@/components/ui/input";
 import type { ActionState } from "@/lib/action-state";
@@ -188,19 +189,21 @@ export function ExtractEvents({
           aria-invalid={Boolean(error)}
           className={`${fieldClass} font-mono`}
         />
-        <label className="flex flex-wrap items-center gap-2 text-sm">
-          Times without a time zone are in
-          <select
+        <div className="flex flex-wrap items-center gap-2 text-sm">
+          <label htmlFor="extract-zone">Times without a time zone are in</label>
+          <SelectField
+            id="extract-zone"
             value={zone}
-            onChange={(event) => setZone(event.target.value as typeof zone)}
-            className={fieldClass}
-          >
-            <option value="local">
-              my time zone{localZone && ` (${localZone})`}
-            </option>
-            <option value="UTC">UTC</option>
-          </select>
-        </label>
+            onValueChange={setZone}
+            options={[
+              {
+                value: "local",
+                label: `my time zone${localZone && ` (${localZone})`}`,
+              },
+              { value: "UTC", label: "UTC" },
+            ]}
+          />
+        </div>
         <div className="flex flex-wrap items-center gap-3">
           <Button type="submit" disabled={Boolean(running)}>
             {running ? "Reading…" : "Find events"}

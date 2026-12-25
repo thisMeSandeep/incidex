@@ -1,7 +1,7 @@
 // The incident page (step U.5): live fields and lists, edit forms that nobody else's save wipes,
 // the bar that stays in view, and the phone's tabs.
 import { type Browser, expect, type Page, test } from "@playwright/test";
-import { loaded, seeded, sessionFile } from "./seeded";
+import { loaded, pick, seeded, sessionFile } from "./seeded";
 
 type Who = "hana" | "ivo" | "jo" | "fay";
 const url = (which: "worked" | "fresh") =>
@@ -147,7 +147,7 @@ test("someone saves a finding you are editing: your text stays, and theirs is of
     .getByRole("listitem")
     .filter({ has: hana.getByRole("button", { name: "Save" }) });
   await theirs.getByRole("button", { name: /^Edit/ }).click();
-  await editors.getByLabel("Confidence").selectOption("high");
+  await pick(editors.getByLabel("Confidence"), "high confidence");
   await editors.getByRole("button", { name: "Save" }).click();
 
   await expect(form).toContainText(
@@ -218,7 +218,7 @@ test("the title and a timeline event keep what is typed too", async ({
   await event(ivo).getByRole("button", { name: "Edit" }).click();
   await event(ivo).getByLabel("What happened").fill("Alert 3, a false one.");
   await event(hana).getByRole("button", { name: "Edit" }).click();
-  await event(hana).getByLabel("Type").selectOption("action");
+  await pick(event(hana).getByLabel("Type"), "action");
   await event(hana).getByRole("button", { name: "Save" }).click();
   await expect(event(ivo)).toContainText("Hana changed the type");
   await expect(event(ivo).getByLabel("What happened")).toHaveValue(
@@ -301,12 +301,12 @@ test("offline, the forms keep what was typed", async ({ browser }) => {
   await findings.getByRole("button", { name: "Add a finding" }).click();
   const text = findings.getByLabel("Finding", { exact: true });
   await text.fill("Offline thought.");
-  await findings.getByLabel("Confidence").selectOption("low");
+  await pick(findings.getByLabel("Confidence"), "low confidence");
   await page.context().setOffline(true);
   await findings.getByRole("button", { name: "Add finding" }).click();
   await expect(findings.getByText("Nothing was changed")).toBeVisible();
   await expect(text).toHaveValue("Offline thought.");
-  await expect(findings.getByLabel("Confidence")).toHaveValue("low");
+  await expect(findings.getByLabel("Confidence")).toHaveText("low confidence");
   // Closed and opened again, it is still there.
   await findings.getByRole("button", { name: "Close" }).click();
   await expect(text).toBeHidden();

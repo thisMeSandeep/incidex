@@ -3,6 +3,7 @@
 import { useActionState } from "react";
 import { createActionItemAction } from "@/actions/action-items";
 import { FormMessage } from "@/components/action-form";
+import { SelectField } from "@/components/select-field";
 import { Button } from "@/components/ui/button";
 import { fieldClass } from "@/components/ui/input";
 import type { ActionState } from "@/lib/action-state";
@@ -22,8 +23,6 @@ export function ActionItemFields({
 }) {
   const errors = state.fieldErrors ?? {};
   // After a failed save, show what was typed (React resets the form after an action).
-  // A select gets this as its key too: React's reset would put back the option it was first
-  // rendered with, not the new default.
   const value = (name: string) => state.values?.[name] ?? defaults[name];
   return (
     <div className="flex flex-wrap items-start gap-2">
@@ -39,20 +38,16 @@ export function ActionItemFields({
         <FieldError message={errors.title} />
       </div>
       <div className="flex flex-col gap-1">
-        <select
-          key={value("ownerId")}
+        <SelectField
           name="ownerId"
-          aria-label="Owner"
+          label="Owner"
           defaultValue={value("ownerId")}
-          className={fieldClass}
-        >
-          <option value="">No owner</option>
-          {owners.map((o) => (
-            <option key={o.userId} value={o.userId}>
-              {o.name}
-            </option>
-          ))}
-        </select>
+          invalid={Boolean(errors.ownerId)}
+          options={[
+            { value: "", label: "No owner" },
+            ...owners.map((o) => ({ value: o.userId, label: o.name })),
+          ]}
+        />
         <FieldError message={errors.ownerId} />
       </div>
       <div className="flex flex-col gap-1">

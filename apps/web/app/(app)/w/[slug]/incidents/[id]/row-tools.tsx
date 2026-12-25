@@ -93,7 +93,10 @@ export function useAdding() {
   useEffect(() => {
     if (!adding) return;
     form.current
-      ?.querySelector<HTMLElement>("textarea, input:not([type=hidden])")
+      ?.querySelector<HTMLElement>(
+        // A dropdown has a hidden input of its own.
+        "textarea, input:not([type=hidden], [aria-hidden])",
+      )
       ?.focus();
   }, [adding]);
   return {

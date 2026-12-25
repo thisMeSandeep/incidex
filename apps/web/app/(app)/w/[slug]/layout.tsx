@@ -49,6 +49,7 @@ async function Sidebar({ params }: { params: Promise<{ slug: string }> }) {
       current={{ slug: workspace.slug, name: workspace.name }}
       workspaces={workspaces.map((w) => ({ slug: w.slug, name: w.name }))}
       user={{ id: user.id, name: user.name, email: user.email }}
+      role={actor.role}
       showAgents={can(actor, "agents.manage")}
       openIncidents={{ count, at: Date.now() }}
     />

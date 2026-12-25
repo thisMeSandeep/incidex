@@ -44,6 +44,7 @@ export async function recordSolutionAction(
     return { ...toActionState(error), values: formValues(formData) };
   }
   // Outside try: redirect() works by throwing.
+  refresh();
   redirect(`/w/${formData.get("slug")}/solutions/${id}`);
 }
 
@@ -77,6 +78,7 @@ export async function deleteSolutionAction(
   } catch (error) {
     return toActionState(error);
   }
+  refresh();
   redirect(`/w/${formData.get("slug")}/solutions`);
 }
 

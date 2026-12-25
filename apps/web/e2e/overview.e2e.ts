@@ -254,7 +254,10 @@ test.describe("a busy workspace", () => {
     page,
   }) => {
     await page.goto(overview());
-    const quick = page.getByRole("searchbox", { name: "Search incidents" });
+    const quick = page.getByRole("searchbox", {
+      name: "Search incidents",
+      exact: true,
+    });
     await quick.fill("replica");
     await quick.press("Enter");
     await expect(page).toHaveURL(/\/incidents\?q=replica$/);
@@ -437,7 +440,8 @@ test.describe("finding an incident", () => {
     await page.goto(`/w/${seeded().long}/incidents`);
     const field = page.getByRole("searchbox", { name: /by title/ });
     await field.pressSequentially("umber 5");
-    await expect(page.getByText("1–11 of 11")).toBeVisible();
+    // Each word on its own: 5, 15, 25, 35, 45 and 50 to 59.
+    await expect(page.getByText("1–15 of 15")).toBeVisible();
     await expect(field).toBeFocused();
     await expect(field).toHaveValue("umber 5");
     await expect(page.locator("mark").first()).toHaveText("umber");

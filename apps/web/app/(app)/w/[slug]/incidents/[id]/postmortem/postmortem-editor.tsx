@@ -14,10 +14,10 @@ import { type Editor, getMarkRange } from "@tiptap/core";
 import { useEditorState } from "@tiptap/react";
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { LocalTime } from "@/components/local-time";
+import { SelectField } from "@/components/select-field";
 import { Skeleton } from "@/components/skeleton";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { fieldClass } from "@/components/ui/input";
 import { Writers } from "@/components/writers";
 import { useLive } from "../live-connection";
 import type { TimelineRow } from "../live-timeline";
@@ -412,19 +412,19 @@ function LinkEvent({
   }
   return (
     <div className="flex flex-wrap items-center gap-2 text-sm">
-      <select
+      <SelectField
         value={event ? chosen : ""}
-        onChange={(change) => setChosen(change.target.value)}
-        aria-label={`Timeline event to link in ${section}`}
-        className={`${fieldClass} max-w-md min-w-0 flex-1`}
-      >
-        <option value="">Choose a timeline event…</option>
-        {events.map((row) => (
-          <option key={row.id} value={row.id}>
-            {utcTime(row.occurredAt)} {row.eventType}: {row.body.slice(0, 80)}
-          </option>
-        ))}
-      </select>
+        onValueChange={setChosen}
+        label={`Timeline event to link in ${section}`}
+        className="max-w-md flex-1"
+        options={[
+          { value: "", label: "Choose a timeline event…" },
+          ...events.map((row) => ({
+            value: row.id,
+            label: `${utcTime(row.occurredAt)} ${row.eventType}: ${row.body.slice(0, 80)}`,
+          })),
+        ]}
+      />
       <Button
         type="button"
         disabled={!event}

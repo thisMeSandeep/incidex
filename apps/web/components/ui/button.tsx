@@ -24,6 +24,9 @@ const variants = cva(
         default: "h-9 px-3.5 text-sm",
         sm: "h-7.5 px-3 text-[13px]",
         icon: "size-9 pointer-coarse:min-w-11",
+        "icon-sm": "size-7.5 pointer-coarse:min-w-11",
+        "icon-xs":
+          "size-6 pointer-coarse:min-w-11 [&_svg:not([class*='size-'])]:size-3",
       },
     },
     defaultVariants: { variant: "default", size: "default" },

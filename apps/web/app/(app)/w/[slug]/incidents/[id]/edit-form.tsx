@@ -96,7 +96,9 @@ function Form({
   );
   useEffect(() => {
     form.current
-      ?.querySelector<HTMLElement>("input:not([type=hidden]), select, textarea")
+      ?.querySelector<HTMLElement>(
+        "input:not([type=hidden]), [role=combobox], textarea",
+      )
       ?.focus();
   }, []);
 
