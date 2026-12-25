@@ -9,12 +9,12 @@ import {
   updateIncidentAction,
 } from "@/actions/incidents";
 import { ActionForm } from "@/components/action-form";
+import { EditForm, useEditing } from "@/components/edit-form";
 import { LocalTime } from "@/components/local-time";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { fieldClass } from "@/components/ui/input";
 import { duration } from "@/lib/duration";
 import { useNow } from "@/lib/use-now";
-import { EditForm, useEditing } from "./edit-form";
 import { IncidentProblem, useIncident } from "./live-incident";
 
 /** What broke, since when, and the way to its postmortem. Scrolls away; the bar below stays. */

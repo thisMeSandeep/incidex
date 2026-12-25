@@ -35,6 +35,13 @@ export interface Seed {
   doomed: string;
   /** A solution in the same workspace, recorded on no incident. */
   poolFix: string;
+  /** Admin and viewer in the workspace `crew`: solutions, members and agents (step U.8). */
+  lea: string;
+  oz: string;
+  crew: string;
+  /** Its solution for a test to edit, and one to delete. */
+  edited: string;
+  removed: string;
   /** An open invite: the address, and the path of its link. */
   invited: string;
   invite: string;
@@ -52,6 +59,8 @@ export const PEOPLE = [
   "ivo",
   "jo",
   "kim",
+  "lea",
+  "oz",
 ] as const;
 export const sessionFile = (who: (typeof PEOPLE)[number]) =>
   `test-results/session-${who}.json`;

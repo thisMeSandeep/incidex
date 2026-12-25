@@ -1,17 +1,11 @@
 "use client";
 
 import { PencilIcon, Trash2Icon } from "lucide-react";
-import {
-  type RefObject,
-  startTransition,
-  useActionState,
-  useTransition,
-} from "react";
+import { type RefObject, useTransition } from "react";
 import { toast } from "sonner";
 import type { FormAction } from "@/components/action-form";
 import { useConfirm } from "@/components/confirm";
 import { Button } from "@/components/ui/button";
-import { reachable } from "@/lib/reachable";
 import { sendAction } from "@/lib/send-action";
 
 /** Edit and delete, at the end of a row. */
@@ -81,28 +75,5 @@ export function RowTools({
       </Button>
       {dialog}
     </div>
-  );
-}
-
-/**
- * The state of a form that adds a row and then closes its modal. A refused one stays open, with
- * the reason and what was typed.
- */
-export function useAddForm(
-  action: FormAction,
-  /** With the new row's id. */
-  onAdded: (id: string | undefined) => void,
-) {
-  return useActionState(
-    reachable(async (previous, data) => {
-      const { ok, id, ...rest } = await action(previous, data);
-      if (ok) {
-        // A toast, because the form is gone.
-        toast.success(ok);
-        startTransition(() => onAdded(id));
-      }
-      return rest;
-    }),
-    {},
   );
 }

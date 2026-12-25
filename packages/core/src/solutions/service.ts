@@ -5,7 +5,9 @@ import {
   listSolutionsSchema,
   recordSolutionSchema,
   searchSolutionsSchema,
+  similarSolutionsSchema,
   solutionIdSchema,
+  solutionPageSchema,
   solutionUseSchema,
   updateSolutionSchema,
 } from "@incidex/shared";
@@ -124,6 +126,74 @@ export async function listSolutions(actor: Actor, input: unknown = {}) {
     items,
     nextCursor: rows.length > limit && last ? last.id : undefined,
   };
+}
+
+/**
+ * The list for the web page (step U.8), like listIncidentsPage: numbered pages with a total, any
+ * order, and a search that finds parts of words, also in names. Its search is words only, so it
+ * answers while someone types; similarSolutions adds the rest.
+ */
+export async function listSolutionsPage(actor: Actor, input: unknown = {}) {
+  const { sort, order, page, limit, ...filters } = parse(
+    solutionPageSchema,
+    input,
+  );
+  assertCan(actor, "incidents.read");
+  const db = getDb();
+  const total = await solutionsData.countPage(db, actor.workspaceId, filters);
+  const pages = Math.max(1, Math.ceil(total / limit));
+  const shown = Math.min(page, pages);
+  const items = await solutionsData.listPage(db, actor.workspaceId, {
+    ...filters,
+    sort,
+    order,
+    offset: (shown - 1) * limit,
+    limit,
+  });
+  return { items, total, page: shown, pages, limit };
+}
+
+/** The tags in use, most used first: what the list's filter offers. */
+export async function listSolutionTags(actor: Actor) {
+  assertCan(actor, "incidents.read");
+  return solutionsData.listTags(getDb(), actor.workspaceId, 200);
+}
+
+/**
+ * Beside the web list's search: solutions close in meaning that its words do not find on any
+ * page. Apart, because it asks OpenRouter, which can take seconds or be down.
+ */
+export async function similarSolutions(actor: Actor, input: unknown) {
+  const { q, tags, writers } = parse(similarSolutionsSchema, input);
+  assertCan(actor, "incidents.read");
+  const meaning = await embedQuery(q);
+  if (meaning.status !== "used")
+    return { items: [], byMeaning: meaning.status };
+  const hits = await hybridSearch(solutions, actor.workspaceId, {
+    meaning,
+    limit: 20,
+  });
+  const db = getDb();
+  const ids = hits.map((hit) => hit.id);
+  const [rows, listed] = await Promise.all([
+    solutionsData.findSolutionsByIds(db, actor.workspaceId, ids),
+    solutionsData.findOnPages(db, actor.workspaceId, ids, { q, tags, writers }),
+  ]);
+  const items = inHitOrder(hits, rows)
+    .filter(
+      (row) =>
+        !listed.has(row.id) &&
+        (tags.length === 0 || row.tags.some((tag) => tags.includes(tag))) &&
+        (writers.length === 0 || writers.includes(row.createdByType)),
+    )
+    .slice(0, 5)
+    .map(({ id, title, fix, match }) => ({
+      id,
+      title,
+      fix: fix.slice(0, 300),
+      similarity: match.similarity,
+    }));
+  return { items, byMeaning: meaning.status };
 }
 
 const TOO_COMMON =

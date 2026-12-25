@@ -8,7 +8,11 @@ import {
 } from "@incidex/core";
 import { refresh } from "next/cache";
 import { redirect } from "next/navigation";
-import { type ActionState, toActionState } from "@/lib/action-state";
+import {
+  type ActionState,
+  formValues,
+  toActionState,
+} from "@/lib/action-state";
 import { requireActorFromForm, requireUser } from "@/lib/session";
 
 export async function inviteMemberAction(
@@ -24,7 +28,7 @@ export async function inviteMemberAction(
     refresh();
     return { ok: `Invite sent to ${invite.email}.` };
   } catch (error) {
-    return toActionState(error);
+    return { ...toActionState(error), values: formValues(formData) };
   }
 }
 

@@ -9,6 +9,7 @@ import {
 import { PlusIcon } from "lucide-react";
 import { useState } from "react";
 import { FormMessage } from "@/components/action-form";
+import { Field } from "@/components/field";
 import { LocalDateTimeInput } from "@/components/local-datetime-input";
 import { Modal } from "@/components/modal";
 import { SelectField } from "@/components/select-field";
@@ -16,7 +17,6 @@ import { Button } from "@/components/ui/button";
 import { fieldClass } from "@/components/ui/input";
 import type { ActionState } from "@/lib/action-state";
 import { EVENT_TYPE_CONFIG } from "@/lib/incident-config";
-import { Field } from "./field";
 import type { NewEvent } from "./outbox";
 
 type EventValues = { occurredAt: string; eventType: string; body: string };

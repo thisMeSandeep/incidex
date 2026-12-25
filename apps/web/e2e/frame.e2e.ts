@@ -1,7 +1,7 @@
 // The frame around every workspace page (step U.3): sidebar, drawer, and what is shown when a
 // page is missing or breaks.
 import { expect, type Page, test } from "@playwright/test";
-import { loaded, seeded, sessionFile } from "./seeded";
+import { loaded, modal, seeded, sessionFile } from "./seeded";
 
 const PHONE = { width: 390, height: 844 };
 const UNKNOWN_ID = "01890000-0000-7000-8000-000000000000";
@@ -208,11 +208,18 @@ test.describe("a member", () => {
     context,
     page,
   }) => {
-    // A form that is not wrapped in reachable() yet (UIUX.md); U.8 will need another way.
+    // The server fails on an action, and the connection goes with it.
     await page.goto(`/w/${seeded().slug}/agents`);
-    await page.getByLabel("Name", { exact: true }).fill("Codex");
-    await context.setOffline(true);
-    await page.getByRole("button", { name: "Add agent" }).click();
+    await loaded(page);
+    await page.getByRole("button", { name: "Add agent" }).first().click();
+    const form = modal(page, "Add an agent");
+    await form.getByLabel("Name").fill("Codex");
+    await page.route("**/agents", async (route) => {
+      if (route.request().method() !== "POST") return route.fallback();
+      await context.setOffline(true);
+      await route.fulfill({ status: 500, body: "Down" });
+    });
+    await form.getByRole("button", { name: "Add agent" }).click();
     await expect(
       page.getByRole("heading", { name: "You are offline" }),
     ).toBeVisible();

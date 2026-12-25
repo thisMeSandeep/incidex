@@ -5,14 +5,14 @@ import { PlusIcon } from "lucide-react";
 import { useState } from "react";
 import { addFindingAction } from "@/actions/findings";
 import { FormMessage } from "@/components/action-form";
+import { Field } from "@/components/field";
 import { Modal } from "@/components/modal";
 import { SelectField } from "@/components/select-field";
 import { Button } from "@/components/ui/button";
 import { fieldClass } from "@/components/ui/input";
 import type { ActionState } from "@/lib/action-state";
 import { KIND_LABELS } from "@/lib/findings-view";
-import { Field } from "./field";
-import { useAddForm } from "./row-tools";
+import { useAddForm } from "@/lib/use-add-form";
 
 /** Statement, kind, confidence and evidence, shared by the add and edit forms. */
 export function FindingFields({

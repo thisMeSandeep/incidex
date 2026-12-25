@@ -1,229 +1,188 @@
 "use client";
 
-import { useActionState, useId } from "react";
-import {
-  recordSolutionAction,
-  updateSolutionAction,
-} from "@/actions/solutions";
+import Link from "next/link";
+import { useActionState } from "react";
+import { recordSolutionAction } from "@/actions/solutions";
 import { FormMessage } from "@/components/action-form";
-import { SelectField } from "@/components/select-field";
-import { Button } from "@/components/ui/button";
-import { fieldClass } from "@/components/ui/input";
+import { Field, helpId } from "@/components/field";
+import { QueryProvider } from "@/components/query-provider";
+import { Button, buttonVariants } from "@/components/ui/button";
+import { fieldClass, Input } from "@/components/ui/input";
+import type { ActionState } from "@/lib/action-state";
 import type { IncidentOption } from "@/lib/incident-choices";
 import { reachable } from "@/lib/reachable";
-import { savedToast } from "@/lib/saved-toast";
+import { IncidentPicker } from "./incident-picker";
 
-export interface SolutionDefaults {
-  incidentId: string;
-  title: string;
-  symptoms: string;
-  rootCause: string;
-  fix: string;
-  link: string;
-  /** "pool, postgres" */
-  tags: string;
-}
+const area = `${fieldClass} field-sizing-content max-h-96`;
 
-/**
- * Records a new solution, or edits one (with `solutionId`; sends only what changed, through
- * hidden original_* fields, so saving never writes back a stale copy of someone else's edit).
- */
-export function SolutionForm({
+/** What a solution holds, for the record and the edit form. */
+export function SolutionFields({
   slug,
-  solutionId,
+  state,
   defaults,
-  incidents,
+  incident,
 }: {
   slug: string;
-  solutionId?: string;
-  defaults: SolutionDefaults;
-  /** What the incident select offers: recent incidents, and the current link. */
-  incidents: IncidentOption[];
+  state: ActionState;
+  defaults: Record<string, string>;
+  incident?: IncidentOption;
 }) {
-  const editing = solutionId !== undefined;
-  // Unique per form, so labels point at their own field.
-  const formId = useId();
-  const [state, action, pending] = useActionState(
-    reachable(
-      editing ? savedToast(updateSolutionAction) : recordSolutionAction,
-    ),
-    {},
-  );
   const errors = state.fieldErrors ?? {};
-  const value = (name: keyof SolutionDefaults) =>
-    state.values?.[name] ?? defaults[name];
-
+  const field = (id: string, name: string) => ({
+    id,
+    name,
+    defaultValue: state.values?.[name] ?? defaults[name],
+    "aria-invalid": Boolean(errors[name]),
+    "aria-describedby": helpId(id),
+  });
   return (
-    <form action={action} className="flex max-w-2xl flex-col gap-4">
-      <input type="hidden" name="slug" value={slug} />
-      {editing && (
-        <>
-          <input type="hidden" name="solutionId" value={solutionId} />
-          {Object.entries(defaults).map(([name, original]) => (
-            <input
-              key={name}
-              type="hidden"
-              name={`original_${name}`}
-              value={original}
-            />
-          ))}
-        </>
-      )}
-
-      <Field formId={formId} name="title" label="Title" error={errors.title}>
-        <input
-          id={`${formId}-title`}
-          name="title"
-          defaultValue={value("title")}
-          placeholder="Checkout 500s: connection pool too small after v2.14"
-          aria-invalid={Boolean(errors.title)}
-          className={fieldClass}
-        />
-      </Field>
-
+    <div className="flex flex-col gap-5">
       <Field
-        formId={formId}
-        name="incidentId"
-        label="Incident"
-        error={errors.incidentId}
+        label="Title"
+        help="The problem and its cause in one line, as someone would search for it."
+        error={errors.title}
       >
-        <SelectField
-          id={`${formId}-incidentId`}
-          name="incidentId"
-          defaultValue={value("incidentId")}
-          invalid={Boolean(errors.incidentId)}
-          className="w-full"
-          options={[
-            { value: "", label: "No incident" },
-            ...incidents.map(({ id, title }) => ({ value: id, label: title })),
-          ]}
-        />
+        {(id) => (
+          <Input
+            {...field(id, "title")}
+            placeholder="Checkout 500s: connection pool too small after v2.14"
+          />
+        )}
       </Field>
-
       <Field
-        formId={formId}
-        name="symptoms"
-        label="Symptoms: what it looked like (quote the exact errors)"
+        label="Symptoms"
+        help="What it looked like. Paste the exact error: the next person will search for it."
         error={errors.symptoms}
       >
-        <textarea
-          id={`${formId}-symptoms`}
-          name="symptoms"
-          rows={4}
-          defaultValue={value("symptoms")}
-          aria-invalid={Boolean(errors.symptoms)}
-          className={`${fieldClass} font-mono`}
-        />
+        {(id) => (
+          <textarea
+            {...field(id, "symptoms")}
+            rows={3}
+            className={`${area} min-h-20 font-mono`}
+          />
+        )}
       </Field>
-
       <Field
-        formId={formId}
-        name="rootCause"
-        label="Root cause (optional)"
-        error={errors.rootCause}
-      >
-        <textarea
-          id={`${formId}-rootCause`}
-          name="rootCause"
-          rows={3}
-          defaultValue={value("rootCause")}
-          aria-invalid={Boolean(errors.rootCause)}
-          className={fieldClass}
-        />
-      </Field>
-
-      <Field
-        formId={formId}
-        name="fix"
-        label="Fix: what fixed it, specific enough to repeat"
+        label="Fix"
+        help="What to do, specific enough to repeat: the command, the setting, the value."
         error={errors.fix}
       >
-        <textarea
-          id={`${formId}-fix`}
-          name="fix"
-          rows={4}
-          defaultValue={value("fix")}
-          aria-invalid={Boolean(errors.fix)}
-          className={fieldClass}
-        />
+        {(id) => (
+          <textarea
+            {...field(id, "fix")}
+            rows={3}
+            className={`${area} min-h-20`}
+          />
+        )}
       </Field>
-
       <Field
-        formId={formId}
-        name="link"
-        label="Commit or pull request link (optional)"
-        error={errors.link}
+        label="Root cause"
+        hint="optional"
+        help="Why it happened. Leave it empty if nobody knows yet."
+        error={errors.rootCause}
       >
-        <input
-          id={`${formId}-link`}
-          name="link"
-          type="url"
-          defaultValue={value("link")}
-          placeholder="https://github.com/acme/api/pull/42"
-          aria-invalid={Boolean(errors.link)}
-          className={fieldClass}
-        />
+        {(id) => (
+          <textarea
+            {...field(id, "rootCause")}
+            rows={2}
+            className={`${area} min-h-16`}
+          />
+        )}
       </Field>
-
       <Field
-        formId={formId}
-        name="tags"
-        label="Tags, separated by commas (optional)"
-        error={errors.tags}
+        label="Incident"
+        hint="optional"
+        help="The one it solved. The solution then shows on its page."
+        error={errors.incidentId}
       >
-        <input
-          id={`${formId}-tags`}
-          name="tags"
-          defaultValue={value("tags")}
-          placeholder="postgres, connection-pool"
-          aria-invalid={Boolean(errors.tags)}
-          className={fieldClass}
-        />
+        {(id) => (
+          <IncidentPicker
+            id={id}
+            slug={slug}
+            initial={incident}
+            invalid={Boolean(errors.incidentId)}
+            describedBy={helpId(id)}
+          />
+        )}
       </Field>
-
-      <div className="flex items-center gap-3">
-        <Button type="submit" disabled={pending}>
-          {editing
-            ? pending
-              ? "Saving…"
-              : "Save"
-            : pending
-              ? "Recording…"
-              : "Record solution"}
-        </Button>
-        <FormMessage
-          state={{
-            ...state,
-            error: state.fieldErrors ? undefined : state.error,
-          }}
-        />
+      <div className="grid items-start gap-5 @xl:grid-cols-2">
+        <Field
+          label="Link"
+          hint="optional"
+          help="The commit or pull request."
+          error={errors.link}
+        >
+          {(id) => (
+            <Input
+              {...field(id, "link")}
+              // Not type="url": the browser's own message would keep the form from being sent.
+              inputMode="url"
+              placeholder="https://github.com/acme/api/pull/42"
+            />
+          )}
+        </Field>
+        <Field
+          label="Tags"
+          hint="optional"
+          help="Up to ten, with commas between."
+          error={errors.tags}
+        >
+          {(id) => (
+            <Input
+              {...field(id, "tags")}
+              placeholder="postgres, connection-pool"
+            />
+          )}
+        </Field>
       </div>
-    </form>
+    </div>
   );
 }
 
-function Field({
-  formId,
-  name,
-  label,
-  error,
-  children,
+/** Records a new solution. */
+export function RecordSolution({
+  slug,
+  incident,
 }: {
-  formId: string;
-  name: string;
-  label: string;
-  error?: string;
-  children: React.ReactNode;
+  slug: string;
+  /** Chosen at the start: the page came from this incident. */
+  incident?: IncidentOption;
 }) {
+  const [state, action, pending] = useActionState(
+    reachable(recordSolutionAction),
+    {},
+  );
   return (
-    <div className="flex flex-col gap-1 text-sm">
-      <label htmlFor={`${formId}-${name}`} className="font-medium">
-        {label}
-      </label>
-      {children}
-      {error && (
-        <span className="text-xs text-destructive-foreground">{error}</span>
-      )}
-    </div>
+    <QueryProvider>
+      <form
+        action={action}
+        noValidate
+        className="flex flex-col gap-5 rounded-xl border bg-card p-5"
+      >
+        <input type="hidden" name="slug" value={slug} />
+        <SolutionFields
+          slug={slug}
+          state={state}
+          defaults={{}}
+          incident={incident}
+        />
+        <div className="flex flex-wrap items-center gap-3">
+          <Button type="submit" disabled={pending}>
+            {pending ? "Recording…" : "Record solution"}
+          </Button>
+          <Link
+            href={
+              incident
+                ? `/w/${slug}/incidents/${incident.id}?tab=fixes`
+                : `/w/${slug}/solutions`
+            }
+            className={buttonVariants({ variant: "outline" })}
+          >
+            Cancel
+          </Link>
+          <FormMessage state={state} />
+        </div>
+      </form>
+    </QueryProvider>
   );
 }

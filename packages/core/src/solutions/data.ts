@@ -1,7 +1,27 @@
 // Solution queries (CLAUDE.md rule 8): SQL only, no actor, no permission checks. Every
 // function filters by workspace_id.
 import { type Executor, incidents, solutions, solutionUses } from "@incidex/db";
-import { and, asc, desc, eq, inArray, lt, type SQL, sql } from "drizzle-orm";
+import {
+  type SolutionSort,
+  type SortOrder,
+  searchWords,
+} from "@incidex/shared";
+import {
+  type AnyColumn,
+  and,
+  arrayOverlaps,
+  asc,
+  count,
+  desc,
+  eq,
+  inArray,
+  isNotNull,
+  isNull,
+  lt,
+  or,
+  type SQL,
+  sql,
+} from "drizzle-orm";
 import type { PgColumn } from "drizzle-orm/pg-core";
 import type { AuthorColumns, EditorColumns } from "../actor";
 import {
@@ -151,6 +171,177 @@ export function listSolutions(
     )
     .orderBy(desc(solutions.id))
     .limit(limit);
+}
+
+export interface PageFilters {
+  q?: string;
+  /** Any of these. */
+  tags: string[];
+  writers: ("human" | "agent")[];
+}
+
+const authorName = sql`coalesce(${author.user.name}, ${author.agent.name})`;
+const incidentTitle = sql`coalesce(${incidents.title}, '')`;
+const contains = (text: SQL | AnyColumn, word: string) =>
+  sql`strpos(lower(${text}), lower(${word})) > 0`;
+
+/** What a row of the web list shows, so a match there needs no excerpt. */
+const shownText = sql`(${solutions.title} || ' ' || solutions_tags_text(${solutions.tags}) || ' ' || ${incidentTitle} || ' ' || ${authorName})`;
+/** The rest of a solution. chr(10): a word is never found across two fields. */
+const hiddenText = sql`(${solutions.fix} || chr(10) || ${solutions.symptoms} || chr(10) || ${solutions.rootCause})`;
+
+/**
+ * The rows of the web list (step U.8). Like the incident list's: it runs while someone types, so
+ * parts of words count, and it reads every solution of the workspace, which a few thousand allow.
+ */
+function matchingPage(
+  workspaceId: string,
+  { q = "", tags, writers }: PageFilters,
+): SQL | undefined {
+  const { words, plain } = searchWords(q);
+  const query = keywords(q);
+  const fullText = sql`${solutions.search} @@ ${query}`;
+  return and(
+    eq(solutions.workspaceId, workspaceId),
+    tags.length > 0 ? arrayOverlaps(solutions.tags, tags) : undefined,
+    writers.length === 1
+      ? writers[0] === "agent"
+        ? isNotNull(solutions.createdByAgentId)
+        : isNull(solutions.createdByAgentId)
+      : undefined,
+    words.length === 0
+      ? undefined
+      : plain
+        ? or(
+            and(
+              ...words.map((word) =>
+                contains(sql`(${shownText} || chr(10) || ${hiddenText})`, word),
+              ),
+            ),
+            // For other forms of a word: "failing" finds "fails".
+            fullText,
+          )
+        : fullText,
+  );
+}
+
+/** Joined like selectSolutions: the search reads the incident's title and the author's name. */
+export async function countPage(
+  db: Executor,
+  workspaceId: string,
+  filters: PageFilters,
+): Promise<number> {
+  const [row] = await db
+    .select({ total: count() })
+    .from(solutions)
+    .leftJoin(
+      incidents,
+      and(
+        eq(incidents.workspaceId, solutions.workspaceId),
+        eq(incidents.id, solutions.incidentId),
+      ),
+    )
+    .leftJoin(author.user, authorOn.user)
+    .leftJoin(author.agent, authorOn.agent)
+    .where(matchingPage(workspaceId, filters));
+  return row?.total ?? 0;
+}
+
+const SORT_BY: Record<SolutionSort, SQL | AnyColumn> = {
+  created: solutions.createdAt,
+  title: sql`lower(${solutions.title})`,
+  incident: sql`lower(${incidents.title})`,
+  used: solutions.usageCount,
+  author: sql`lower(${authorName})`,
+};
+
+/** One numbered page of the web list. `excerpt`: where the text matches, if no column shows it. */
+export function listPage(
+  db: Executor,
+  workspaceId: string,
+  filters: PageFilters & {
+    sort: SolutionSort;
+    order: SortOrder;
+    offset: number;
+    limit: number;
+  },
+) {
+  const excerpts = searchWords(filters.q ?? "").words.map(
+    (word) =>
+      sql`CASE WHEN NOT ${contains(shownText, word)} AND ${contains(hiddenText, word)} THEN substring(${hiddenText} from greatest(strpos(lower(${hiddenText}), lower(${word})) - 40, 1) for 160) END`,
+  );
+  const direction = filters.order === "asc" ? sql`ASC` : sql`DESC`;
+  return db
+    .select({
+      id: solutions.id,
+      title: solutions.title,
+      tags: solutions.tags,
+      incidentTitle: incidents.title,
+      usageCount: solutions.usageCount,
+      ...authorFields(
+        author,
+        solutions.createdByUserId,
+        solutions.createdByAgentId,
+      ),
+      createdAt: solutions.createdAt,
+      excerpt: sql<
+        string | null
+      >`coalesce(${sql.join([...excerpts, sql`NULL::text`, sql`NULL::text`], sql`, `)})`,
+    })
+    .from(solutions)
+    .leftJoin(
+      incidents,
+      and(
+        eq(incidents.workspaceId, solutions.workspaceId),
+        eq(incidents.id, solutions.incidentId),
+      ),
+    )
+    .leftJoin(author.user, authorOn.user)
+    .leftJoin(author.agent, authorOn.agent)
+    .where(matchingPage(workspaceId, filters))
+    .orderBy(
+      // Without an incident: last, whichever way the titles go.
+      sql`${SORT_BY[filters.sort]} ${direction} NULLS LAST`,
+      desc(solutions.id),
+    )
+    .limit(filters.limit)
+    .offset(filters.offset);
+}
+
+/** Of these solutions, the ones the list finds with these filters. */
+export async function findOnPages(
+  db: Executor,
+  workspaceId: string,
+  ids: string[],
+  filters: PageFilters,
+): Promise<Set<string>> {
+  if (ids.length === 0) return new Set();
+  const rows = await db
+    .select({ id: solutions.id })
+    .from(solutions)
+    .leftJoin(
+      incidents,
+      and(
+        eq(incidents.workspaceId, solutions.workspaceId),
+        eq(incidents.id, solutions.incidentId),
+      ),
+    )
+    .leftJoin(author.user, authorOn.user)
+    .leftJoin(author.agent, authorOn.agent)
+    .where(and(inArray(solutions.id, ids), matchingPage(workspaceId, filters)));
+  return new Set(rows.map(({ id }) => id));
+}
+
+/** The workspace's tags, the most used first. */
+export async function listTags(
+  db: Executor,
+  workspaceId: string,
+  limit: number,
+): Promise<{ tag: string; count: number }[]> {
+  const { rows } = await db.execute<{ tag: string; count: number }>(
+    sql`SELECT tag, count(*)::int AS count FROM ${solutions}, unnest(${solutions.tags}) AS tag WHERE ${solutions.workspaceId} = ${workspaceId} GROUP BY tag ORDER BY count(*) DESC, tag LIMIT ${limit}`,
+  );
+  return rows;
 }
 
 /** The tsquery for words someone typed (web search syntax; never a syntax error). */

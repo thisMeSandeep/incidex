@@ -1,9 +1,13 @@
 import { type ReactNode, useId } from "react";
 
-/** A form field: its name above it, and what is wrong with it below. */
+/**
+ * A form field: its name above it, and what is wrong with it below. With `help`, give the field
+ * `aria-describedby={helpId(id)}`.
+ */
 export function Field({
   label,
   hint,
+  help,
   error,
   className = "",
   children,
@@ -11,6 +15,8 @@ export function Field({
   label: string;
   /** Beside the name: "optional". */
   hint?: string;
+  /** Under the name: what to write. */
+  help?: ReactNode;
   error?: string;
   className?: string;
   children: (id: string) => ReactNode;
@@ -24,6 +30,14 @@ export function Field({
         </label>
         {hint && <span className="text-muted-foreground">{hint}</span>}
       </div>
+      {help && (
+        <p
+          id={helpId(id)}
+          className="-mt-1 text-[13px] text-pretty text-muted-foreground"
+        >
+          {help}
+        </p>
+      )}
       {children(id)}
       {error && (
         <span className="text-xs text-destructive-foreground">{error}</span>
@@ -31,3 +45,5 @@ export function Field({
     </div>
   );
 }
+
+export const helpId = (id: string) => `${id}-help`;

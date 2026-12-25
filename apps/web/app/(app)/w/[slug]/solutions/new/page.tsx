@@ -2,9 +2,9 @@ import { can } from "@incidex/core";
 import Link from "next/link";
 import { Suspense } from "react";
 import { FormSkeleton } from "@/components/skeleton";
-import { incidentChoices } from "@/lib/incident-choices";
+import { linkedIncident } from "@/lib/incident-choices";
 import { requireWorkspace } from "@/lib/session";
-import { SolutionForm } from "../solution-form";
+import { RecordSolution } from "../solution-form";
 
 export default function NewSolutionPage({
   params,
@@ -47,30 +47,27 @@ async function NewSolution({
   const wanted = Array.isArray(query.incident)
     ? query.incident[0]
     : query.incident;
-  const { incidents, linked, missing } = await incidentChoices(actor, wanted);
+  const { linked, missing } = await linkedIncident(actor, wanted);
 
   return (
-    <main className="flex flex-col gap-4">
-      <h1 className="text-2xl font-semibold">Record a solution</h1>
+    <main className="@container flex flex-col gap-5">
+      <header className="flex flex-col gap-1">
+        <h1 className="text-2xl font-semibold">Record a solution</h1>
+        <p className="text-sm text-pretty text-muted-foreground">
+          What fixed it, for whoever meets this next. It is suggested on similar
+          incidents, to people and agents.
+        </p>
+      </header>
       {missing && (
-        <p role="alert" className="text-sm text-warning-foreground">
+        <p
+          role="alert"
+          className="rounded-md bg-warning-tint px-3 py-2 text-sm text-warning-foreground"
+        >
           The incident in this link cannot be found (it may have been deleted).
           Choose another below, or record the solution without one.
         </p>
       )}
-      <SolutionForm
-        slug={slug}
-        incidents={incidents}
-        defaults={{
-          incidentId: linked ?? "",
-          title: "",
-          symptoms: "",
-          rootCause: "",
-          fix: "",
-          link: "",
-          tags: "",
-        }}
-      />
+      <RecordSolution slug={slug} incident={linked} />
     </main>
   );
 }

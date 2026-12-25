@@ -11,7 +11,9 @@ import {
 import { useRef } from "react";
 import { deleteFindingAction, updateFindingAction } from "@/actions/findings";
 import { Avatar } from "@/components/avatar";
+import { Card, NoMatch, Nothing } from "@/components/card";
 import { Chip, ChipGroup } from "@/components/chip";
+import { EditForm, useRowEditing } from "@/components/edit-form";
 import { Highlight } from "@/components/highlight";
 import { LongText } from "@/components/long-text";
 import { SearchField } from "@/components/search-field";
@@ -27,8 +29,6 @@ import {
 import { toggled } from "@/lib/matches";
 import { useAddressState } from "@/lib/use-address-state";
 import { useArrivals } from "@/lib/use-arrivals";
-import { Card, NoMatch, Nothing } from "./card";
-import { EditForm, useRowEditing } from "./edit-form";
 import { AddFinding, FindingFields } from "./finding-forms";
 import { ListProblem } from "./live-incident";
 import { useTabRows } from "./panels";

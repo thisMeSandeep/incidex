@@ -4,6 +4,7 @@ import {
   addFinding,
   addTimelineEvent,
   createActionItem,
+  createAgentToken,
   createIncident,
   inviteMember,
   recordAgentActivity,
@@ -61,7 +62,16 @@ for (let n = 1; n <= 62; n++) {
     startedAt: new Date(Date.now() - (63 - n) * 3_600_000).toISOString(),
   });
 }
-for (const user of [ana, bo, dee, cleo, fay, gus, hana, ivo, jo, kim])
+// Lea's workspace has solutions, members and agents with long names (step U.8).
+const lea = await makeUser("Lea");
+const { workspace: crew, actor: leaActor } = await makeWorkspace(lea);
+await addMember(
+  crew,
+  "Maximiliane Schwarzenberger-Oppenheimer von Hohenstein",
+  "responder",
+);
+const { user: oz } = await addMember(crew, "Oz", "viewer");
+for (const user of [ana, bo, dee, cleo, fay, gus, hana, ivo, jo, kim, lea, oz])
   await givePassword(user.id, password);
 
 const incident = await createIncident(actor, {
@@ -259,6 +269,62 @@ await suggestPostmortemSection(helper, {
   text: "The rollback took four minutes.\n\n- The alert fired within a minute.\n- One person led.",
 });
 
+const { actor: crewAgent, agent: crewAgentRow } = await makeAgent(
+  crew,
+  lea.id,
+  "Claude Code",
+);
+await makeAgent(crew, lea.id, "Nightly bot");
+await createAgentToken(leaActor, {
+  agentId: crewAgentRow.id,
+  scope: "read_write",
+});
+const leas = async (title: string, daysAgo: number) =>
+  (
+    await createIncident(leaActor, {
+      title,
+      severity: "SEV2",
+      startedAt: new Date(Date.now() - daysAgo * 24 * HOUR).toISOString(),
+    })
+  ).id;
+await leas("Kafka consumers stopped after the upgrade", 400);
+for (let i = 1; i <= 30; i++) await leas(`Slow page number ${i}`, 40 - i);
+const refunds = await leas(
+  "Checkout returns 502 for card payments while the refund batch runs, in Europe and Asia",
+  1,
+);
+const recorded = async (
+  title: string,
+  more: { tags?: string; fix?: string; symptoms?: string } = {},
+) =>
+  (
+    await recordSolution(leaActor, {
+      title,
+      symptoms: "Requests are slow.",
+      fix: "Restart it.",
+      ...more,
+    })
+  ).id;
+for (let i = 1; i <= 26; i++) {
+  await recorded(`Warm the cache of page ${i}`, { tags: "cache" });
+}
+const edited = await recorded("Renew the certificate by hand", {
+  tags: "tls, nginx",
+  symptoms: "SSL_ERROR_EXPIRED_CERT_ALERT",
+  fix: "certbot renew --force-renewal\nsystemctl reload nginx",
+});
+const removed = await recorded("Clear the print queue");
+await recordSolution(crewAgent, {
+  incidentId: refunds,
+  title:
+    "Checkout 502s: the refund batch takes every connection of the pool, so card payments wait until they time out",
+  symptoms: `ERROR: remaining connection slots are reserved for non-replication superuser connections\n${"at PoolClient.connect (/srv/checkout/node_modules/pg-pool/index.js:45:11)\n".repeat(12)}`,
+  rootCause: "Refunds hold a connection for the whole call to the provider.",
+  fix: "Set DB_POOL_SIZE=50 in checkout and give refunds a pool of their own.",
+  link: `https://github.com/acme/checkout/pull/4182/files#diff-${"a1b2c3".repeat(12)}`,
+  tags: ["postgres", "connection-pool", "checkout", "refunds"],
+});
+
 // The token exists only in the email: the database has its hash.
 const invited = "someone@example.test";
 await inviteMember(actor, { email: invited, role: "responder" });
@@ -284,6 +350,11 @@ console.log(
     shared: shared.slug,
     kim: kim.email,
     long: long.slug,
+    lea: lea.email,
+    oz: oz.email,
+    crew: crew.slug,
+    edited,
+    removed,
     worked,
     fresh,
     written,

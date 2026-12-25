@@ -30,6 +30,7 @@ export function SelectField<T extends string>({
   disabled,
   invalid,
   label,
+  describedBy,
   className,
 }: {
   options: readonly SelectOption<T>[];
@@ -48,6 +49,8 @@ export function SelectField<T extends string>({
   invalid?: boolean;
   /** Its name, for screen readers, where no visible label names it. */
   label?: string;
+  /** The id of the text that explains it. */
+  describedBy?: string;
   className?: string;
 }) {
   // Only what the person chose, so a new default shows as soon as there is no choice.
@@ -79,6 +82,7 @@ export function SelectField<T extends string>({
         ref={trigger}
         id={id}
         aria-label={label}
+        aria-describedby={describedBy}
         aria-invalid={invalid}
         className={className}
       >

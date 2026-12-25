@@ -44,7 +44,7 @@ test("a role is saved only when picked from the open list", async ({
     .getByRole("listitem")
     .filter({ hasText: jo })
     .getByRole("combobox", { name: "Role" });
-  await expect(role).toHaveText("viewer");
+  await expect(role).toHaveText("Viewer");
   let saves = 0;
   page.on("request", (request) => {
     if (request.method() === "POST") saves++;
@@ -58,18 +58,6 @@ test("a role is saved only when picked from the open list", async ({
   await page.keyboard.press("ArrowUp");
   await page.keyboard.press("Escape");
   await expect(page.getByRole("listbox")).toBeHidden();
-  await expect(role).toHaveText("viewer");
+  await expect(role).toHaveText("Viewer");
   expect(saves).toBe(0);
-});
-
-test("a dropdown is named by its label and can choose nothing", async ({
-  page,
-}) => {
-  const { shared, worked } = seeded();
-  await page.goto(`/w/${shared}/solutions/new?incident=${worked}`);
-  const incident = page.getByRole("combobox", { name: "Incident" });
-  await expect(incident).not.toHaveText("No incident");
-  await pick(incident, "No incident");
-  await expect(incident).toHaveText("No incident");
-  await expect(page.locator('input[name="incidentId"]')).toHaveValue("");
 });

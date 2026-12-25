@@ -26,7 +26,7 @@ test("a responder made a viewer can no longer type in the open notes", async ({
 
   await anaPage.goto(members);
   const row = anaPage.getByRole("listitem").filter({ hasText: bo });
-  await pick(row.getByRole("combobox", { name: "Role" }), "viewer");
+  await pick(row.getByRole("combobox", { name: "Role" }), "Viewer");
 
   // Without a reload, and saying why.
   await expect(notes).toHaveAttribute("contenteditable", "false");

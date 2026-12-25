@@ -18,7 +18,7 @@ export async function createAgentAction(
   try {
     const { name } = await createAgent(actor, { name: formData.get("name") });
     refresh();
-    return { ok: `"${name}" is set up. Create a token for it above.` };
+    return { ok: `${name} is added. Create a token, so that it can connect.` };
   } catch (error) {
     return { ...toActionState(error), values: formValues(formData) };
   }

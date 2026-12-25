@@ -24,6 +24,7 @@ import {
   unmarkSolutionUsedAction,
 } from "@/actions/solutions";
 import { Age } from "@/components/age";
+import { Card, Nothing } from "@/components/card";
 import { SeverityBadge, StatusGlyph } from "@/components/incident-look";
 import { LongText } from "@/components/long-text";
 import { Button } from "@/components/ui/button";
@@ -31,7 +32,6 @@ import { ago } from "@/lib/duration";
 import { STATUS_CONFIG } from "@/lib/incident-config";
 import { sendAction } from "@/lib/send-action";
 import { useNow } from "@/lib/use-now";
-import { Card, Nothing } from "./card";
 import { useLive } from "./live-connection";
 import { ListProblem } from "./live-incident";
 import { RefetchFailed } from "./use-live-rows";

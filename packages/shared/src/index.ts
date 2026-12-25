@@ -839,6 +839,41 @@ export const listSolutionsSchema = z.object({
 
 export type ListSolutionsInput = z.input<typeof listSolutionsSchema>;
 
+export const SOLUTION_SORTS = [
+  "created",
+  "title",
+  "incident",
+  "used",
+  "author",
+] as const;
+export type SolutionSort = (typeof SOLUTION_SORTS)[number];
+
+const solutionFilters = {
+  q: z.string().trim().max(200, "Search for at most 200 characters").optional(),
+  /** Any of these. */
+  tags: z.array(z.string().max(SOLUTION_TAG_MAX)).max(20).default([]),
+  writers: z
+    .array(z.enum(["human", "agent"]))
+    .max(2)
+    .default([]),
+};
+
+/** The web list (step U.8): numbered pages, any order, and a search that finds parts of words. */
+export const solutionPageSchema = z.object({
+  ...solutionFilters,
+  sort: z.enum(SOLUTION_SORTS).default("created"),
+  order: z.enum(["asc", "desc"]).default("desc"),
+  page: z.coerce.number().int().min(1).default(1),
+  limit: z.coerce.number().int().min(1).max(100).default(25),
+});
+export type SolutionPageInput = z.input<typeof solutionPageSchema>;
+
+/** What the list's search does not find by its words, but by its meaning. */
+export const similarSolutionsSchema = z.object({
+  ...solutionFilters,
+  q: z.string().trim().min(1).max(200),
+});
+
 export const SOLUTION_SEARCH_MAX = 500;
 export const SOLUTION_SEARCH_LIMIT_MAX = 50;
 
