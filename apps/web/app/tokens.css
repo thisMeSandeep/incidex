@@ -27,6 +27,9 @@
   /* Hairlines are translucent, so they work on every surface. */
   --border: rgb(18 18 24 / 0.08);
   --input: rgb(18 18 24 / 0.14);
+  /* Scrollbars, at rest and under the pointer. */
+  --scrollbar: rgb(18 18 24 / 0.2);
+  --scrollbar-hover: rgb(18 18 24 / 0.42);
   /* Keyboard focus on buttons and links: a thin line in the text colour. */
   --ring: #18181b;
 
@@ -77,6 +80,8 @@
   --primary-foreground: #0a0a0b;
   --border: rgb(255 255 255 / 0.08);
   --input: rgb(255 255 255 / 0.14);
+  --scrollbar: rgb(255 255 255 / 0.18);
+  --scrollbar-hover: rgb(255 255 255 / 0.38);
   --ring: #f4f4f5;
   --link: #93b4fb;
   --success: #22c55e;
