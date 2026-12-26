@@ -40,7 +40,7 @@ test("a link that looks like an outline button has its border", async ({
   page,
 }) => {
   await page.goto("/");
-  const link = page.getByRole("link", { name: "Log in" });
+  const link = page.getByRole("banner").getByRole("link", { name: "Log in" });
   await expect(link).toHaveCSS("border-top-width", "1px");
   await expect(link).not.toHaveCSS("border-top-color", "rgba(0, 0, 0, 0)");
 });

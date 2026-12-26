@@ -20,9 +20,9 @@ export default function GlobalError(props: {
       theme = localStorage.getItem("theme"); // Written by next-themes.
     } catch {}
     const dark =
-      theme === "dark" ||
-      (theme !== "light" &&
-        window.matchMedia("(prefers-color-scheme: dark)").matches);
+      theme === "system"
+        ? window.matchMedia("(prefers-color-scheme: dark)").matches
+        : theme !== "light"; // Dark is the default, as in components/theme.tsx.
     document.documentElement.classList.toggle("dark", dark);
   }, []);
   return (

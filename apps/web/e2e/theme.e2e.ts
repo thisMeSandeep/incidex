@@ -12,23 +12,25 @@ async function choose(page: Page, name: "System" | "Light" | "Dark") {
   await page.getByRole("menuitemradio", { name }).click();
 }
 
-test("follows the computer until the person chooses", async ({ page }) => {
-  await page.emulateMedia({ colorScheme: "dark" });
+test("is dark until the person chooses, also to follow the computer", async ({
+  page,
+}) => {
+  await page.emulateMedia({ colorScheme: "light" });
   await page.goto(seeded().members);
   await expectTheme(page, "dark");
-  await page.emulateMedia({ colorScheme: "light" });
-  await expectTheme(page, "light");
 
-  await choose(page, "Dark");
-  await expectTheme(page, "dark");
+  await choose(page, "Light");
+  await expectTheme(page, "light");
   await page.reload();
-  await expectTheme(page, "dark");
+  await expectTheme(page, "light");
 
   await choose(page, "System");
   await expectTheme(page, "light");
+  await page.emulateMedia({ colorScheme: "dark" });
+  await expectTheme(page, "dark");
 });
 
-test("a saved dark theme is there before anything is drawn, without hydration errors", async ({
+test("a saved light theme is there before anything is drawn, without hydration errors", async ({
   page,
 }) => {
   const problems: string[] = [];
@@ -36,9 +38,9 @@ test("a saved dark theme is there before anything is drawn, without hydration er
     if (message.type() === "error") problems.push(message.text());
   });
   page.on("pageerror", (error) => problems.push(error.message));
-  await page.emulateMedia({ colorScheme: "light" });
+  await page.emulateMedia({ colorScheme: "dark" });
   await page.addInitScript(() => {
-    localStorage.setItem("theme", "dark");
+    localStorage.setItem("theme", "light");
     // The class at the moment the body's first content exists, long before React starts.
     new MutationObserver((_, observer) => {
       if (!document.body?.querySelector("header, main")) return;
@@ -51,8 +53,8 @@ test("a saved dark theme is there before anything is drawn, without hydration er
   await expect(page.getByRole("button", { name: "Account" })).toBeVisible();
   expect(
     await page.evaluate(() => (window as { firstClass?: string }).firstClass),
-  ).toMatch(/\bdark\b/);
-  await expectTheme(page, "dark");
+  ).toMatch(/\blight\b/);
+  await expectTheme(page, "light");
   expect(problems).toEqual([]);
 });
 
@@ -60,8 +62,8 @@ test("another open tab changes with it", async ({ context, page }) => {
   const other = await context.newPage();
   await page.goto(seeded().members);
   await other.goto(seeded().members);
-  await choose(page, "Dark");
-  await expectTheme(other, "dark");
+  await choose(page, "Light");
+  await expectTheme(other, "light");
 });
 
 test("works when the browser blocks storage", async ({ page }) => {
@@ -76,4 +78,28 @@ test("works when the browser blocks storage", async ({ page }) => {
   await page.goto(seeded().members);
   await choose(page, "Light");
   await expectTheme(page, "light");
+});
+
+test("the landing page is dark, and switches with one press", async ({
+  page,
+}) => {
+  await page.emulateMedia({ colorScheme: "light" });
+  await page.goto("/");
+  await expectTheme(page, "dark");
+  const toggle = page.getByRole("button", {
+    name: "Switch between light and dark",
+  });
+  // Pressed until it answers: the page may not be ready yet.
+  await expect(async () => {
+    await toggle.click();
+    await expect(page.locator("html")).toHaveClass(/light/, { timeout: 500 });
+  }).toPass();
+  await expectTheme(page, "light");
+  await page.reload();
+  await expectTheme(page, "light");
+  await expect(async () => {
+    await toggle.click();
+    await expect(page.locator("html")).toHaveClass(/dark/, { timeout: 500 });
+  }).toPass();
+  await expectTheme(page, "dark");
 });

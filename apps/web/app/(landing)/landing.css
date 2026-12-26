@@ -1,0 +1,420 @@
+/* How the landing page moves as someone scrolls. Tied to the scroll position itself, without
+   JavaScript, so it follows the hand and never runs ahead of it. Where a browser cannot do that,
+   or someone wants less motion, none of it applies and the page is complete and still. */
+
+/* A tile's corners, stronger than the rest of its hairline. */
+.tile::after {
+  position: absolute;
+  inset: -1px;
+  border: 1px solid var(--color-foreground);
+  border-radius: inherit;
+  content: "";
+  opacity: 0.45;
+  pointer-events: none;
+  --corner: linear-gradient(#000 0 0) no-repeat;
+  mask:
+    var(--corner) 0 0 / 20px 20px,
+    var(--corner) 100% 0 / 20px 20px,
+    var(--corner) 0 100% / 20px 20px,
+    var(--corner) 100% 100% / 20px 20px;
+}
+
+/* Only the 1px edge of the card shows, and behind it goes a soft round light. */
+.glint {
+  display: none;
+  position: absolute;
+  inset: 0;
+  padding: 1px;
+  pointer-events: none;
+  mask:
+    linear-gradient(#000 0 0) content-box exclude,
+    linear-gradient(#000 0 0);
+}
+
+@media screen and (prefers-reduced-motion: no-preference) {
+  @supports (offset-path: inset(0 round 20px)) {
+    .glint {
+      display: block;
+    }
+    .glint::before {
+      position: absolute;
+      width: 11rem;
+      aspect-ratio: 1;
+      background: radial-gradient(closest-side, var(--glint), transparent);
+      content: "";
+      offset-path: inset(0 round 20px);
+      animation: glint 10s linear infinite;
+    }
+  }
+
+  /* The links in the header glide to their part. Next.js keeps a page that was left in the
+     document, hidden: the page after it must not scroll like this one. */
+  html:has([data-landing]:not([style*="display: none"])) {
+    scroll-behavior: smooth;
+  }
+
+  /* The tools' drawings, while their tile plays (tool-tile.tsx). Each does what its tool does,
+     once, and starts and ends as the drawing at rest. */
+  .tile[data-playing] {
+    :is(
+        .lens,
+        .wave,
+        .beat,
+        .write,
+        .drop,
+        .travel,
+        .gather,
+        .pop,
+        .full-circle,
+        .set,
+        .offer,
+        .quarter
+      ) {
+      /* In full: the build turns a shorthand without a name into 0s. */
+      animation-duration: 1.3s;
+      animation-timing-function: cubic-bezier(0.4, 0, 0.2, 1);
+      animation-timeline: auto;
+      animation-range: normal;
+    }
+    :is(.beat, .wave, .gather, .pop, .quarter) {
+      transform-box: fill-box;
+      transform-origin: center;
+    }
+    /* The lens looks along the row and stops at the fix. */
+    .lens {
+      animation-name: play-lens;
+    }
+    .pop {
+      animation-name: play-pop;
+    }
+    .beat {
+      animation-name: play-beat;
+    }
+    .wave {
+      vector-effect: non-scaling-stroke;
+      animation-name: play-wave;
+    }
+    /* A new event comes down the line, then its text. */
+    .drop {
+      animation-name: play-drop;
+    }
+    .write {
+      stroke-dasharray: 1;
+      animation-name: play-write;
+    }
+    .travel {
+      animation-name: play-travel;
+    }
+    .gather {
+      animation-name: play-gather;
+    }
+    /* The square lifts, the ring goes round, and the square sets into its gap. */
+    .full-circle {
+      transform-origin: 80px 50px;
+      animation-name: play-full-circle;
+    }
+    .set {
+      animation-name: play-set;
+    }
+    .offer {
+      animation-name: play-offer;
+    }
+    .quarter {
+      animation-name: play-quarter;
+    }
+  }
+
+  @supports (animation-timeline: view()) {
+    /* Comes up into its place over the same distance, however tall it is. */
+    .rise {
+      animation: rise cubic-bezier(0.2, 0, 0, 1) both;
+      animation-timeline: view();
+      animation-range: entry 0 entry 16rem;
+    }
+
+    /* The bar has no edge until something goes under it. */
+    .bar {
+      animation: bar linear both;
+      animation-timeline: scroll(root);
+      animation-range: 0 4rem;
+    }
+
+    /* The hero's ring is further away than its text. Down only: away from the buttons. */
+    .drift {
+      animation: drift linear both;
+      animation-timeline: scroll(root);
+      animation-range: 0 100vh;
+    }
+
+    /* The last ring turns until its gap is where the card is: full circle. */
+    .closing {
+      view-timeline: --closing;
+    }
+
+    /* The light moves over the folds behind the terminal. */
+    .stage {
+      view-timeline: --stage;
+    }
+    .sway {
+      animation: sway linear both;
+      animation-timeline: --stage;
+    }
+
+    /* The drawings of the tools are drawn. */
+    .tile {
+      view-timeline: --tile;
+    }
+    .tile .line {
+      stroke-dasharray: 1;
+      animation: draw cubic-bezier(0.3, 0, 0.2, 1) both;
+      animation-timeline: --tile;
+      animation-range: entry 40% cover 45%;
+    }
+
+    @media (width >= 64rem) {
+      .turn {
+        animation: turn cubic-bezier(0.3, 0, 0.2, 1) both;
+        animation-timeline: --closing;
+        animation-range: entry 15% entry 100%;
+        will-change: rotate;
+      }
+
+      /* The story: its line fills down to the middle of the screen, where the text of each
+         moment waits while its picture goes by. */
+      .story {
+        view-timeline: --story;
+      }
+      .story-line {
+        transform-origin: top;
+        animation: fill linear both;
+        animation-timeline: --story;
+        animation-range: cover 50vh cover calc(100% - 50vh);
+      }
+      .moment {
+        view-timeline: --moment;
+      }
+      .moment-text {
+        animation:
+          moment-in linear both,
+          moment-out linear forwards;
+        animation-timeline: --moment;
+        animation-range:
+          cover 18% cover 30%,
+          cover 65% cover 76%;
+      }
+      /* Nothing comes before the first or after the last. */
+      .moment:first-of-type .moment-text {
+        animation-name: none, moment-out;
+      }
+      .moment:last-of-type .moment-text {
+        animation-name: moment-in, none;
+      }
+    }
+  }
+}
+
+@keyframes glint {
+  to {
+    offset-distance: 100%;
+  }
+}
+@keyframes rise {
+  from {
+    opacity: 0;
+    translate: 0 3rem;
+  }
+}
+@keyframes bar {
+  from {
+    border-color: transparent;
+    background-color: transparent;
+  }
+}
+@keyframes drift {
+  to {
+    translate: 0 2.5rem;
+  }
+}
+@keyframes turn {
+  from {
+    rotate: -150deg;
+  }
+}
+@keyframes sway {
+  from {
+    rotate: 95deg;
+  }
+  to {
+    rotate: 170deg;
+  }
+}
+@keyframes draw {
+  from {
+    stroke-dashoffset: 1;
+  }
+}
+@keyframes fill {
+  from {
+    scale: 1 0;
+  }
+}
+/* One text is gone before the next is clear, so two are never read at once. */
+@keyframes moment-in {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes moment-out {
+  to {
+    opacity: 0;
+  }
+}
+
+@keyframes play-lens {
+  30% {
+    translate: -44px 0;
+  }
+  75%,
+  100% {
+    translate: 0 0;
+  }
+}
+@keyframes play-pop {
+  0%,
+  68% {
+    scale: 1;
+  }
+  82% {
+    scale: 1.35;
+  }
+}
+@keyframes play-beat {
+  12% {
+    scale: 0.75;
+  }
+  28% {
+    scale: 1.35;
+  }
+  50% {
+    scale: 1;
+  }
+}
+@keyframes play-wave {
+  0%,
+  14% {
+    opacity: 0;
+    scale: 1;
+  }
+  20% {
+    opacity: 1;
+  }
+  90%,
+  100% {
+    opacity: 0;
+    scale: 7.5;
+  }
+}
+@keyframes play-drop {
+  14% {
+    opacity: 0;
+    translate: 0 0;
+  }
+  15% {
+    opacity: 0;
+    translate: 0 -32px;
+  }
+  22% {
+    opacity: 1;
+  }
+  55%,
+  100% {
+    translate: 0 0;
+  }
+}
+@keyframes play-write {
+  0% {
+    opacity: 1;
+    stroke-dashoffset: 0;
+  }
+  14% {
+    opacity: 0;
+    stroke-dashoffset: 0;
+  }
+  15%,
+  52% {
+    opacity: 0;
+    stroke-dashoffset: 1;
+  }
+  53% {
+    opacity: 1;
+  }
+  95%,
+  100% {
+    stroke-dashoffset: 0;
+  }
+}
+@keyframes play-travel {
+  0% {
+    opacity: 0;
+    stroke-dashoffset: 0;
+  }
+  10% {
+    opacity: 1;
+  }
+  60% {
+    opacity: 1;
+  }
+  64%,
+  100% {
+    opacity: 0;
+    stroke-dashoffset: -1;
+  }
+}
+@keyframes play-gather {
+  0%,
+  55% {
+    scale: 1;
+  }
+  68% {
+    scale: 1.3;
+  }
+}
+@keyframes play-full-circle {
+  0%,
+  10% {
+    rotate: 0deg;
+  }
+  75%,
+  100% {
+    rotate: 360deg;
+  }
+}
+@keyframes play-set {
+  18%,
+  68% {
+    translate: 13px -13px;
+  }
+  90%,
+  100% {
+    translate: 0 0;
+  }
+}
+@keyframes play-offer {
+  35% {
+    translate: 30px 0;
+  }
+  80%,
+  100% {
+    translate: 0 0;
+  }
+}
+@keyframes play-quarter {
+  0%,
+  35% {
+    rotate: 0deg;
+  }
+  90%,
+  100% {
+    rotate: 90deg;
+  }
+}

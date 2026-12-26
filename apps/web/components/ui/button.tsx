@@ -23,6 +23,8 @@ const variants = cva(
       size: {
         default: "h-9 px-3.5 text-sm",
         sm: "h-7.5 px-3 text-[13px]",
+        // The landing page's one or two main actions.
+        lg: "h-11 px-5 text-[15px]",
         icon: "size-9 pointer-coarse:min-w-11",
         "icon-sm": "size-7.5 pointer-coarse:min-w-11",
         "icon-xs":

@@ -1,6 +1,7 @@
 import Link from "next/link";
-import { type ReactNode, useId } from "react";
+import type { ReactNode } from "react";
 import { Logo } from "@/components/logo";
+import { Ring } from "@/components/ring";
 import { Loading, Skeleton } from "@/components/skeleton";
 
 /**
@@ -11,7 +12,11 @@ import { Loading, Skeleton } from "@/components/skeleton";
 export function AuthFrame({ children }: { children: ReactNode }) {
   return (
     <main className="relative isolate flex flex-1 flex-col overflow-clip">
-      <Ring />
+      {/* From 768px its gap is where the logo has it, three units from the card. It is placed by
+          the page, not by the card, so it stays still when an error makes the card taller. On
+          phones only its lower left part shows, above the card, and it scales with the screen to
+          stay clear of the logo. */}
+      <Ring className="[--u:4.3vw] max-md:top-[calc(-17*var(--u))] max-md:right-[calc(-17*var(--u))] md:top-[calc(50%-8.5*var(--u))] md:left-[calc(var(--card-x)-12.5rem-19*var(--u))] md:[--card-x:66%] md:[--u:34px] lg:[--card-x:62%] lg:[--u:44px]" />
       <Link href="/" className="m-5 self-start md:mx-10 md:my-8">
         <Logo className="h-6" />
       </Link>
@@ -22,61 +27,6 @@ export function AuthFrame({ children }: { children: ReactNode }) {
         </div>
       </div>
     </main>
-  );
-}
-
-/**
- * The ring, in the logo's own units (32 wide; --u is the size of one). From 768px its gap is
- * where the logo has it, three units from the card. It is placed by the page, not by the card,
- * so it stays still when an error makes the card taller. On phones only its lower left part
- * shows, above the card, and it scales with the screen to stay clear of the logo.
- */
-function Ring() {
-  // Next.js keeps the page you came from in the document, so fixed ids could appear twice.
-  const id = useId();
-  return (
-    <svg
-      viewBox="0 0 32 32"
-      aria-hidden="true"
-      className="pointer-events-none absolute -z-10 size-[calc(32*var(--u))] max-w-none [--u:4.3vw] max-md:top-[calc(-17*var(--u))] max-md:right-[calc(-17*var(--u))] md:top-[calc(50%-8.5*var(--u))] md:left-[calc(var(--card-x)-12.5rem-19*var(--u))] md:[--card-x:66%] md:[--u:34px] lg:[--card-x:62%] lg:[--u:44px]"
-    >
-      <defs>
-        {/* Three folds: light under each edge, deepest just inside the next. The last stop
-            softens that edge over about a pixel. */}
-        <radialGradient
-          id={`${id}folds`}
-          gradientUnits="userSpaceOnUse"
-          cx="16"
-          cy="16"
-          r="2.1667"
-          spreadMethod="repeat"
-        >
-          <stop offset="0.1" stopColor="var(--fold-light)" />
-          <stop offset="0.985" stopColor="var(--fold-deep)" />
-          <stop offset="1" stopColor="var(--fold-light)" />
-        </radialGradient>
-        {/* Strong at the gap, fading into the page at the far end. */}
-        <linearGradient
-          id={`${id}fade`}
-          gradientUnits="userSpaceOnUse"
-          x1="16"
-          y1="6"
-          x2="5"
-          y2="25"
-        >
-          <stop offset="0.25" stopColor="white" />
-          <stop offset="1" stopColor="white" stopOpacity="0.15" />
-        </linearGradient>
-        <mask id={`${id}mask`}>
-          <rect width="32" height="32" fill={`url(#${id}fade)`} />
-        </mask>
-      </defs>
-      <path
-        mask={`url(#${id}mask)`}
-        fill={`url(#${id}folds)`}
-        d="M16 3.03A12.97 12.97 0 1 0 28.97 16H22.5A6.5 6.5 0 1 1 16 9.5Z"
-      />
-    </svg>
   );
 }
 

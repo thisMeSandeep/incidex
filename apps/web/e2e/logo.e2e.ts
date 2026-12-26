@@ -20,6 +20,6 @@ test("logged out: the logo leads back to the landing page, and the icons load", 
   await page.getByRole("link", { name: "Incidex" }).click();
   await expect(page).toHaveURL("/");
   await expect(
-    page.getByRole("heading", { level: 1, name: "Incidex" }),
+    page.getByRole("heading", { level: 1, name: "Your team and its agents" }),
   ).toBeVisible();
 });
