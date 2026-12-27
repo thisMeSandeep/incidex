@@ -22,8 +22,8 @@ const port = z.coerce
   .safeParse(process.env.REALTIME_PORT || 3004);
 if (!port.success) stop("REALTIME_PORT must be a port number, like 3004.");
 
-// Loopback by default: plain ws:// would show notes and tokens to the network. Step 4.9 puts
-// it behind Caddy (wss://).
+// Loopback by default: plain ws:// would show notes and tokens to the network. In production
+// (step 4.9) nginx on the VM is in front of it (wss://).
 const address = z
   .union([z.ipv4(), z.ipv6()])
   .safeParse(process.env.REALTIME_LISTEN_ADDRESS || "127.0.0.1");

@@ -72,7 +72,7 @@ packages/db       Drizzle schema, migrations, client, seed and test helpers (onl
 demo/quotes       Tiny project with a deliberate bug, for running agents against Incidex; not a workspace (demo/README.md)
 docker/postgres   Init scripts for local Postgres (creates incidex_test)
 docker-compose.yml  Local Postgres (pgvector image) and Redis, ports 5432 and 6379 on localhost only
-docker-compose.prod.yml  Production stack (web on 127.0.0.1:3001, mcp on 127.0.0.1:3003, postgres, migrate); deploy.yml copies it to the VM. Caddy runs on the VM, not here. Run locally only with `-p <other name>`: its project name is the dev one's.
+docker-compose.prod.yml  Production stack (web on 127.0.0.1:3001, mcp on 127.0.0.1:3003, realtime on 127.0.0.1:3005, postgres, redis, migrate); deploy.yml copies it to the VM. nginx runs on the VM, not here. Run locally only with `-p <other name>`: its project name is the dev one's.
 .env.production.example  Production settings for ~/incidex/.env on the VM
 ```
 
@@ -80,7 +80,7 @@ Server actions: every export of a `"use server"` file is a public HTTP endpoint,
 
 Look (step U.2, `docs/UIUX.md`): colours, radii and fonts come from the tokens in `apps/web/app/tokens.css`; never a raw palette class (`zinc-500`) and no `dark:` colours, because the tokens change with the theme. Fields have no focus ring: their 1px border darkens. Buttons and links show a thin outline for the keyboard only. No shadows on cards, fields or buttons. Links that look like buttons use `buttonVariants()`. A form that is rebuilt after saving wraps its action in `savedToast()`. Pages are a 768px column; one that needs the room puts `data-wide` on its root.
 
-Images: `apps/web/Dockerfile` (web), `apps/mcp/Dockerfile` (mcp) and `packages/db/Dockerfile` (migrate); deploy guide in `learning/deploy/LEARN.md`. `BETTER_AUTH_URL` in production is the public `https://` URL, never the internal port. Internal packages are named `@incidex/<name>` and export TypeScript source directly (no build step); Next.js compiles them through `transpilePackages`.
+Images: `apps/web/Dockerfile` (web), `apps/mcp/Dockerfile` (mcp), `apps/realtime/Dockerfile` (realtime) and `packages/db/Dockerfile` (migrate); deploy guide in `learning/deploy/DEPLOY-GUIDE.md` (nginx; `LEARN.md` next to it has the ideas, with Caddy). `BETTER_AUTH_URL` in production is the public `https://` URL, never the internal port. Internal packages are named `@incidex/<name>` and export TypeScript source directly (no build step); Next.js compiles them through `transpilePackages`.
 
 ## Commands
 
@@ -112,6 +112,7 @@ docker compose down           # stop Postgres, keep data
 docker compose down -v        # stop and DELETE data (re-runs docker/postgres/init on next start)
 docker build -f apps/web/Dockerfile -t incidex-web .        # production web image (from the repo root)
 docker build -f apps/mcp/Dockerfile -t incidex-mcp .        # production MCP image
+docker build -f apps/realtime/Dockerfile -t incidex-realtime .  # production realtime image
 docker build -f packages/db/Dockerfile -t incidex-migrate .  # one-off migration image
 ```
 

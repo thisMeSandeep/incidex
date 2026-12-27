@@ -2,7 +2,7 @@
 // Node (its WebSocket adapter refuses Bun), so this file does what that class does: hand each
 // socket to Hocuspocus, pass on its messages, closes and pongs, and save before stopping.
 import { Hocuspocus } from "@hocuspocus/server";
-import type { OpenDraft } from "@incidex/core";
+import { checkHealth, type OpenDraft } from "@incidex/core";
 import { AgentPresence } from "./agents";
 import { Authorization } from "./authorization";
 import { openDraftDocument } from "./draft-document";
@@ -63,7 +63,16 @@ export function startRealtime({
   const server = Bun.serve<SocketData>({
     port,
     hostname: address,
-    fetch(request, server) {
+    async fetch(request, server) {
+      // For Docker's health check and the deploy workflow. Public, so it never says why. Redis
+      // does not count: without it, documents still work.
+      if (new URL(request.url).pathname === "/health") {
+        const { ok } = await checkHealth();
+        return Response.json(
+          { status: ok ? "ok" : "unavailable" },
+          { status: ok ? 200 : 503, headers: { "Cache-Control": "no-store" } },
+        );
+      }
       // A browser always sends Origin with a WebSocket, and it cannot be faked by a page. Each
       // document also needs a token (authorization.ts), which another site cannot get: this
       // is a second wall, and it turns such sockets away before any work. Programs (tests,

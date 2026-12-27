@@ -861,6 +861,29 @@ describe("presence", () => {
   });
 });
 
+describe("health", () => {
+  test("is ok while Postgres answers, and says only 'unavailable' when it does not", async () => {
+    const healthy = await start();
+    const broken = await start(undefined, {
+      DATABASE_URL: `postgres://nobody:secret@127.0.0.1:${await freePort()}/none`,
+    });
+    const ok = await fetch(`http://127.0.0.1:${healthy.port}/health`);
+    expect(ok.status).toBe(200);
+    expect(await ok.json()).toEqual({ status: "ok" });
+    const down = await fetch(`http://127.0.0.1:${broken.port}/health`);
+    expect(down.status).toBe(503);
+    expect(await down.json()).toEqual({ status: "unavailable" });
+  });
+
+  test("does not count Redis: documents work without it", async () => {
+    const server = await start(undefined, {
+      REDIS_URL: `redis://127.0.0.1:${await freePort()}`,
+    });
+    const response = await fetch(`http://127.0.0.1:${server.port}/health`);
+    expect(response.status).toBe(200);
+  });
+});
+
 describe("starting", () => {
   test.each([
     [{ REALTIME_PORT: "abc" }, /REALTIME_PORT must be a port number/],

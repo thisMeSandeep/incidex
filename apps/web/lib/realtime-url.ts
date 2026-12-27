@@ -1,7 +1,10 @@
 /**
- * Where browsers open shared documents (the same settings as apps/realtime/src/main.ts). The
- * public wss:// address comes with the deploy in step 4.9.
+ * Where browsers open shared documents: the public host in production, this machine in
+ * development (the same settings as apps/realtime/src/main.ts).
  */
 export function realtimeUrl(): string {
-  return `ws://127.0.0.1:${process.env.REALTIME_PORT || 3004}`;
+  const host = process.env.REALTIME_PUBLIC_HOST;
+  return host
+    ? `wss://${host}`
+    : `ws://127.0.0.1:${process.env.REALTIME_PORT || 3004}`;
 }

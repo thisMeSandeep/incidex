@@ -12,16 +12,22 @@ services:
     restart: unless-stopped
     init: true # a tiny PID 1 that passes on stop signals
     ports:
-      # VM port 3001 → container port 3000, on 127.0.0.1 only: Caddy on the VM can connect,
+      # VM port 3001 → container port 3000, on 127.0.0.1 only: nginx on the VM can connect,
       # the internet cannot. Without "127.0.0.1:", Docker would also open 3001 on the public
       # IP, ignoring ufw. Each app on the VM gets its own port (3001, 3002, ...).
       - "127.0.0.1:3001:3000"
     env_file: .env
     environment:
       DATABASE_URL: postgres://incidex:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@postgres:5432/incidex
+      REDIS_URL: redis://redis:6379
+      # Browsers connect to wss://<this>. Required: without it, notes would silently never load.
+      REALTIME_PUBLIC_HOST: ${REALTIME_PUBLIC_HOST:?set REALTIME_PUBLIC_HOST in .env}
     depends_on:
       postgres:
         condition: service_healthy
+      # Started, not healthy: the app works without Redis, only not live.
+      redis:
+        condition: service_started
     # `docker compose up --wait` waits until this passes.
     healthcheck:
       # Quoted: unquoted, YAML would read the ": " in "? 0 : 1" as a key-value separator.
@@ -49,6 +55,7 @@ services:
     # No env_file: this server needs no auth secret and no email key, so it does not get them.
     environment:
       DATABASE_URL: postgres://incidex:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@postgres:5432/incidex
+      REDIS_URL: redis://redis:6379
       # Required: without it every agent would get 403 while the health check stays green.
       MCP_PUBLIC_HOST: ${MCP_PUBLIC_HOST:?set MCP_PUBLIC_HOST in .env}
       # Search by meaning (step 5.4): search_solutions and search_similar_incidents embed the
@@ -72,6 +79,69 @@ services:
       retries: 3
       start_period: 60s
       start_interval: 2s
+
+  # Live notes and rows, and the background jobs (embeddings, postmortem drafts). One instance:
+  # two would each hold their own copy of a document (step 4.8).
+  realtime:
+    image: ghcr.io/thismesandeep/incidex-realtime:${IMAGE_TAG:?set IMAGE_TAG in .env}
+    restart: unless-stopped
+    init: true
+    # It saves open documents for up to 8 s when stopped.
+    stop_grace_period: 15s
+    ports:
+      # 127.0.0.1 only, as for web. 3005, because `bun run dev` uses 3004.
+      - "127.0.0.1:3005:3004"
+    # No env_file: it needs no auth secret and no email key, so it does not get them.
+    environment:
+      DATABASE_URL: postgres://incidex:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@postgres:5432/incidex
+      REDIS_URL: redis://redis:6379
+      # Only pages of this origin may connect.
+      BETTER_AUTH_URL: ${BETTER_AUTH_URL:?set BETTER_AUTH_URL in .env}
+      REALTIME_TOKEN_SECRET: ${REALTIME_TOKEN_SECRET:?set REALTIME_TOKEN_SECRET in .env}
+      # Optional: without a key there are no embeddings and no AI drafts.
+      OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
+      EMBEDDING_MODEL: ${EMBEDDING_MODEL:-}
+      CHAT_MODEL: ${CHAT_MODEL:-}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_started
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "bun",
+          "-e",
+          "fetch('http://127.0.0.1:3004/health').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))",
+        ]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 60s
+      start_interval: 2s
+
+  # Live updates, agent presence, rate limits and the job queues. All of it can be lost, so
+  # nothing is written to disk. noeviction: when full, refuse new writes; never drop queued jobs.
+  redis:
+    image: redis:7.4.12-alpine
+    restart: unless-stopped
+    command:
+      [
+        "redis-server",
+        "--save",
+        "",
+        "--maxmemory",
+        "256mb",
+        "--maxmemory-policy",
+        "noeviction",
+      ]
+    # No `ports`: only the containers in this file can reach it.
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
 
   postgres:
     image: pgvector/pgvector:0.8.7-pg17-bookworm
