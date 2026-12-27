@@ -64,9 +64,18 @@ jobs:
           KNOWN_HOSTS: ${{ secrets.VM_KNOWN_HOSTS }}
         run: |
           mkdir -p ~/.ssh
-          echo "$SSH_KEY" > ~/.ssh/id_ed25519
-          chmod 600 ~/.ssh/id_ed25519
-          echo "$KNOWN_HOSTS" > ~/.ssh/known_hosts
+          # tr: a key pasted with Windows line endings cannot be read ("error in libcrypto").
+          (umask 077; printf '%s\n' "$SSH_KEY" | tr -d '\r' > ~/.ssh/id_ed25519)
+          printf '%s\n' "$KNOWN_HOSTS" | tr -d '\r' > ~/.ssh/known_hosts
+          # Fail here with a reason, not later inside scp. Prints nothing of the key itself.
+          if ! ssh-keygen -y -P "" -f ~/.ssh/id_ed25519 > ~/.ssh/id_ed25519.pub; then
+            echo "::error::VM_SSH_KEY is not a readable private key without a passphrase."
+            echo "Lines: $(wc -l < ~/.ssh/id_ed25519), characters: $(wc -c < ~/.ssh/id_ed25519)"
+            echo "BEGIN lines: $(grep -c -e '^-----BEGIN .*PRIVATE KEY-----$' ~/.ssh/id_ed25519 || true)"
+            echo "END lines: $(grep -c -e '^-----END .*PRIVATE KEY-----$' ~/.ssh/id_ed25519 || true)"
+            exit 1
+          fi
+          echo "Deploy key: $(ssh-keygen -lf ~/.ssh/id_ed25519.pub)"
 
       # On the VM: record the new release in .env, pull it, migrate, start it and wait until
       # its health check passes. Migrating first means the old code briefly runs on the new
