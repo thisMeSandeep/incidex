@@ -1,19 +1,16 @@
 name: Deploy
 
-# CD: deploys a commit to the VM. Setup: learning/deploy/LEARN.md.
-# "Run workflow" on the Actions page (workflow_dispatch) deploys the current main by hand.
+# CD: deploys a commit to the VM. Setup: learning/deploy/DEPLOY-GUIDE.md.
+# Starts when CI finishes on main; the job's `if:` below deploys only if CI passed, so a
+# failing commit never reaches the VM.
+# "Run workflow" on the Actions page (workflow_dispatch) deploys the current main by hand,
+# without looking at CI.
 # Re-running an older Deploy run deploys that older commit again (going back to a release).
-#
-# Paused (2026-11-28): deploying is deferred, and the VM and its secrets do not exist yet, so
-# the automatic trigger is off (each green push would otherwise end in a red Deploy run).
-# To turn it back on, add this under `on:` — it starts when CI finishes on main, and the job's
-# `if:` below deploys only if CI passed, so a failing commit never reaches the VM:
-#
-#   workflow_run:
-#     workflows: [CI]
-#     types: [completed]
-#     branches: [main]
 on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
   workflow_dispatch:
 
 # One deploy at a time, never cancelled half-way (it could stop between migrate and start).
@@ -85,12 +82,14 @@ jobs:
           cd ~/incidex
           sed -i "s/^IMAGE_TAG=.*/IMAGE_TAG=$1/" .env
           docker compose pull web
-          docker compose run --rm migrate
+          # This script arrives on stdin, and `compose run` reads stdin too: without
+          # </dev/null it could swallow the lines below, and the new version never start.
+          docker compose run --rm migrate </dev/null
           docker compose up -d --wait web
           docker image prune --all --force --filter "until=240h"
           EOF
 
-      # The whole path a browser takes: DNS, firewall, Caddy and its certificate, the app.
+      # The whole path a browser takes: DNS, firewall, nginx and its certificate, the app.
       - name: Check the site
         env:
           APP_HOST: ${{ vars.APP_HOST }}
