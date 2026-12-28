@@ -15,7 +15,7 @@ if (!port.success) stop("MCP_PORT must be a port number, like 3002.");
 
 // Loopback by default: plain HTTP would show tokens to the network. Only the image sets another
 // address, because a container's loopback cannot be reached from outside it; there the published
-// port stays on the machine's loopback, behind Caddy and its HTTPS (docker-compose.prod.yml).
+// port stays on the machine's loopback, behind nginx and its HTTPS (docker-compose.prod.yml).
 const address = z
   .union([z.ipv4(), z.ipv6()])
   .safeParse(process.env.MCP_LISTEN_ADDRESS || "127.0.0.1");

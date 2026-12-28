@@ -54,9 +54,11 @@ jobs:
           docker build -f apps/web/Dockerfile -t "$IMAGE-web:$SHA" .
           docker build -f packages/db/Dockerfile -t "$IMAGE-migrate:$SHA" .
           docker build -f apps/realtime/Dockerfile -t "$IMAGE-realtime:$SHA" .
+          docker build -f apps/mcp/Dockerfile -t "$IMAGE-mcp:$SHA" .
           docker push "$IMAGE-web:$SHA"
           docker push "$IMAGE-migrate:$SHA"
           docker push "$IMAGE-realtime:$SHA"
+          docker push "$IMAGE-mcp:$SHA"
 
       # The VM's host key comes from a secret checked by hand once (not ssh-keyscan here,
       # which would trust whatever machine answers at that address).
@@ -92,11 +94,11 @@ jobs:
           set -euo pipefail
           cd ~/incidex
           sed -i "s/^IMAGE_TAG=.*/IMAGE_TAG=$1/" .env
-          docker compose pull web realtime
+          docker compose pull web realtime mcp
           # This script arrives on stdin, and `compose run` reads stdin too: without
           # </dev/null it could swallow the lines below, and the new version never start.
           docker compose run --rm migrate </dev/null
-          docker compose up -d --wait web realtime
+          docker compose up -d --wait web realtime mcp
           docker image prune --all --force --filter "until=240h"
           EOF
 
@@ -105,8 +107,9 @@ jobs:
         env:
           APP_HOST: ${{ vars.APP_HOST }}
           REALTIME_HOST: ${{ vars.REALTIME_HOST }}
+          MCP_HOST: ${{ vars.MCP_HOST }}
         run: |
-          for url in "https://$APP_HOST/api/health" "https://$REALTIME_HOST/health"; do
+          for url in "https://$APP_HOST/api/health" "https://$REALTIME_HOST/health" "https://$MCP_HOST/health"; do
             curl --fail --silent --show-error --max-time 10 \
               --retry 5 --retry-delay 5 --retry-all-errors "$url"
           done
