@@ -1,13 +1,15 @@
 // The schema: phase 1, agents and authors (step 2.1), timeline events and findings (2.2),
 // agent tokens (3.2), idempotency keys (3.3), shared documents (4.1), solutions (5.1), their
 // keyword search (5.2), embeddings on solutions and incidents (5.3) and their HNSW indexes (5.4),
-// postmortem suggestions (6.5), approvals (7.1).
+// postmortem suggestions (6.5), approvals (7.1), the audit log (7.2).
 // Every table, column and index here is explained in docs/06-data-model.md.
 import { randomUUIDv7 } from "node:crypto";
 import {
   AGENT_TOKEN_SCOPES,
   APPROVAL_ACTIONS,
   APPROVAL_STATUSES,
+  AUDIT_KINDS,
+  AUDIT_OUTCOMES,
   DOCUMENT_KINDS,
   FINDING_CONFIDENCES,
   FINDING_KINDS,
@@ -92,6 +94,8 @@ export const postmortemSuggestionStatus = pgEnum(
 
 export const approvalAction = pgEnum("approval_action", APPROVAL_ACTIONS);
 export const approvalStatus = pgEnum("approval_status", APPROVAL_STATUSES);
+export const auditKind = pgEnum("audit_kind", AUDIT_KINDS);
+export const auditOutcome = pgEnum("audit_outcome", AUDIT_OUTCOMES);
 
 // --- Authors and editors: a human or an agent (docs/06-data-model.md §4.5) ------------------
 // Two nullable keys, one per kind of writer. The agent key includes workspace_id, so a row can
@@ -854,5 +858,48 @@ export const approvals = pgTable(
     ),
     // The approvals page: the latest decisions of a workspace.
     index("approvals_decided_idx").on(t.workspaceId, t.decidedAt),
+  ],
+);
+
+/**
+ * Every call an agent made (step 7.2, docs/06-data-model.md §4.16). Append-only: a trigger in the
+ * migration refuses UPDATE, and DELETE unless the whole workspace goes.
+ */
+export const auditLog = pgTable(
+  "audit_log",
+  {
+    // UUID v7: in the order the calls ended, which is the order they are listed in.
+    id: id(),
+    workspaceId: uuid("workspace_id")
+      .notNull()
+      .references(() => workspaces.id, { onDelete: "cascade" }),
+    agentId: uuid("agent_id").notNull(),
+    // A copy, unlike everywhere else: what it was called at the time.
+    agentName: text("agent_name").notNull(),
+    // No keys on these two: what they point at may be deleted, the entry stays.
+    tokenId: uuid("token_id").notNull(),
+    incidentId: uuid("incident_id"),
+    kind: auditKind("kind").notNull(),
+    name: text("name").notNull(),
+    // Masked and shortened. json, not jsonb: arguments stay in the order they were sent.
+    input: json("input").notNull(),
+    outcome: auditOutcome("outcome").notNull(),
+    // What the agent was told, when it failed.
+    error: text("error"),
+    durationMs: integer("duration_ms").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (t) => [
+    foreignKey({
+      name: "audit_log_agent_fkey",
+      columns: [t.workspaceId, t.agentId],
+      foreignColumns: [agents.workspaceId, agents.id],
+    }),
+    // The page, newest first: all, one agent's, one tool's.
+    index("audit_log_workspace_idx").on(t.workspaceId, t.id),
+    index("audit_log_agent_idx").on(t.workspaceId, t.agentId, t.id),
+    index("audit_log_name_idx").on(t.workspaceId, t.name, t.id),
   ],
 );

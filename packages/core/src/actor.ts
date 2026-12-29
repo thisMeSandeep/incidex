@@ -89,6 +89,8 @@ const PERMISSIONS = {
   // Create agents; create, list and revoke their tokens. People only (PEOPLE_ONLY), and no
   // token can do more than a responder, so a responder gains nothing by making one.
   "agents.manage": ["admin", "responder"],
+  // Read what agents called, with which arguments (step 7.2). People only.
+  "audit.read": ["admin", "responder"],
   "members.read": ["admin", "responder", "viewer"],
   "members.manage": ["admin"], // invite, revoke invites, change roles, remove members
   "workspace.leave": ["admin", "responder", "viewer"],
@@ -98,9 +100,10 @@ export type Action = keyof typeof PERMISSIONS;
 
 /**
  * What no agent may do, although its role could: a read_write token acts as a responder, and an
- * agent that made tokens could keep its access after its own was revoked.
+ * agent that made tokens could keep its access after its own was revoked. The audit log holds
+ * other agents' input, and is there to watch agents.
  */
-const PEOPLE_ONLY: readonly Action[] = ["agents.manage"];
+const PEOPLE_ONLY: readonly Action[] = ["agents.manage", "audit.read"];
 
 export function can(actor: Actor, action: Action): boolean {
   if (actor.type === "agent" && PEOPLE_ONLY.includes(action)) return false;

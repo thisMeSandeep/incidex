@@ -348,6 +348,28 @@ export const updateIncidentSchema = z
 
 export type UpdateIncidentInput = z.input<typeof updateIncidentSchema>;
 
+// --- Audit log (step 7.2) -----------------------------------------------------------------------
+// Every call an agent makes to the MCP server: a tool, a resource it read, a prompt.
+
+export const AUDIT_KINDS = ["tool", "resource", "prompt"] as const;
+export type AuditKind = (typeof AUDIT_KINDS)[number];
+
+/**
+ * replayed: an idempotency key used before, so nothing new was written. limited: over the rate
+ * limit, recorded once a minute at most.
+ */
+export const AUDIT_OUTCOMES = ["ok", "replayed", "error", "limited"] as const;
+export type AuditOutcome = (typeof AUDIT_OUTCOMES)[number];
+
+export const auditLogSchema = z.object({
+  agentId: z.preprocess(blankToUndefined, z.uuid("Unknown agent").optional()),
+  name: z.preprocess(blankToUndefined, z.string().max(100).optional()),
+  outcome: z.preprocess(blankToUndefined, z.enum(AUDIT_OUTCOMES).optional()),
+  // The last entry of the page before: only older ones.
+  before: z.preprocess(blankToUndefined, z.uuid("Unknown entry").optional()),
+  limit: z.coerce.number().int().min(1).max(100).default(50),
+});
+
 // --- Approvals (step 7.1) -----------------------------------------------------------------------
 // What an agent may ask for but not do. A person approves it, and core then does it.
 

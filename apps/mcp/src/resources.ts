@@ -32,41 +32,48 @@ export function registerResources(
       // passes admit() once, so it costs one call of the token's rate limit, not one per kind.
       list: async () => {
         try {
-          const { actor } = await admit(context);
-          const [{ items: open }, { items: known }, { items: resolved }] =
-            await Promise.all([
-              listIncidents(actor, {
-                status: ["investigating", "identified", "mitigated"],
-                limit: 100,
-              }),
-              // The newest; finding one by meaning is search_solutions (5.2 to 5.4).
-              listSolutions(actor, { limit: 100 }),
-              listIncidents(actor, { status: ["resolved"], limit: 50 }),
-            ]);
-          return {
-            resources: [
-              ...open.map(({ id, title, severity, status }) => ({
-                uri: address(id),
-                name: title,
-                title,
-                description: `${severity}, ${status}`,
-                mimeType: "application/json",
-              })),
-              ...known.map(({ id, title, tags }) => ({
-                uri: solutionAddress(id),
-                name: title,
-                title,
-                ...(tags.length > 0 ? { description: tags.join(", ") } : {}),
-                mimeType: "application/json",
-              })),
-              ...resolved.map(({ id, title }) => ({
-                uri: postmortemAddress(id),
-                name: `Postmortem: ${title}`,
-                title: `Postmortem: ${title}`,
-                mimeType: "application/json",
-              })),
-            ],
-          };
+          return await admit(
+            context,
+            { kind: "resource", name: "list", input: {} },
+            async ({ actor }) => {
+              const [{ items: open }, { items: known }, { items: resolved }] =
+                await Promise.all([
+                  listIncidents(actor, {
+                    status: ["investigating", "identified", "mitigated"],
+                    limit: 100,
+                  }),
+                  // The newest; finding one by meaning is search_solutions (5.2 to 5.4).
+                  listSolutions(actor, { limit: 100 }),
+                  listIncidents(actor, { status: ["resolved"], limit: 50 }),
+                ]);
+              return {
+                resources: [
+                  ...open.map(({ id, title, severity, status }) => ({
+                    uri: address(id),
+                    name: title,
+                    title,
+                    description: `${severity}, ${status}`,
+                    mimeType: "application/json",
+                  })),
+                  ...known.map(({ id, title, tags }) => ({
+                    uri: solutionAddress(id),
+                    name: title,
+                    title,
+                    ...(tags.length > 0
+                      ? { description: tags.join(", ") }
+                      : {}),
+                    mimeType: "application/json",
+                  })),
+                  ...resolved.map(({ id, title }) => ({
+                    uri: postmortemAddress(id),
+                    name: `Postmortem: ${title}`,
+                    title: `Postmortem: ${title}`,
+                    mimeType: "application/json",
+                  })),
+                ],
+              };
+            },
+          );
         } catch (error) {
           throw protocolFailure(error);
         }
@@ -80,26 +87,36 @@ export function registerResources(
     },
     async (uri, { id }) => {
       try {
-        const { actor } = await admit(context);
-        // core checks the id: one that is malformed gets the same answer as an unknown one.
-        const incident = await readIncident(actor, String(id), 1);
-        // Read without error, so the id is this workspace's incident (step 4.6).
-        void recordAgentActivity(actor, String(id));
-        const more =
-          incident.parts > 1
-            ? {
-                more: `This is part 1 of ${incident.parts}. For the older entries call get_incident with this incident's id and part 2, 3, ...`,
-              }
-            : {};
-        return {
-          contents: [
-            {
-              uri: uri.href,
-              mimeType: "application/json",
-              text: JSON.stringify({ notice: NOTICE, ...more, ...incident }),
-            },
-          ],
-        };
+        return await admit(
+          context,
+          { kind: "resource", name: "incident", input: { uri: uri.href } },
+          async ({ actor }, audit) => {
+            // core checks the id: one that is malformed gets the same answer as an unknown one.
+            const incident = await readIncident(actor, String(id), 1);
+            // Read without error, so the id is this workspace's incident (step 4.6).
+            void recordAgentActivity(actor, String(id));
+            audit.incidentId = String(id);
+            const more =
+              incident.parts > 1
+                ? {
+                    more: `This is part 1 of ${incident.parts}. For the older entries call get_incident with this incident's id and part 2, 3, ...`,
+                  }
+                : {};
+            return {
+              contents: [
+                {
+                  uri: uri.href,
+                  mimeType: "application/json",
+                  text: JSON.stringify({
+                    notice: NOTICE,
+                    ...more,
+                    ...incident,
+                  }),
+                },
+              ],
+            };
+          },
+        );
       } catch (error) {
         throw protocolFailure(error, uri.href);
       }
@@ -118,17 +135,27 @@ export function registerResources(
     },
     async (uri, { id }) => {
       try {
-        const { actor } = await admit(context);
-        const solution = await getSolution(actor, { solutionId: String(id) });
-        return {
-          contents: [
-            {
-              uri: uri.href,
-              mimeType: "application/json",
-              text: JSON.stringify({ notice: SOLUTION_NOTICE, ...solution }),
-            },
-          ],
-        };
+        return await admit(
+          context,
+          { kind: "resource", name: "solution", input: { uri: uri.href } },
+          async ({ actor }) => {
+            const solution = await getSolution(actor, {
+              solutionId: String(id),
+            });
+            return {
+              contents: [
+                {
+                  uri: uri.href,
+                  mimeType: "application/json",
+                  text: JSON.stringify({
+                    notice: SOLUTION_NOTICE,
+                    ...solution,
+                  }),
+                },
+              ],
+            };
+          },
+        );
       } catch (error) {
         throw protocolFailure(error, uri.href);
       }
@@ -146,23 +173,29 @@ export function registerResources(
     },
     async (uri, { id }) => {
       try {
-        const { actor } = await admit(context);
-        const postmortem = await readPostmortem(actor, {
-          incidentId: String(id),
-        });
-        void recordAgentActivity(actor, postmortem.incidentId);
-        return {
-          contents: [
-            {
-              uri: uri.href,
-              mimeType: "application/json",
-              text: JSON.stringify({
-                notice: POSTMORTEM_NOTICE,
-                ...postmortem,
-              }),
-            },
-          ],
-        };
+        return await admit(
+          context,
+          { kind: "resource", name: "postmortem", input: { uri: uri.href } },
+          async ({ actor }, audit) => {
+            const postmortem = await readPostmortem(actor, {
+              incidentId: String(id),
+            });
+            void recordAgentActivity(actor, postmortem.incidentId);
+            audit.incidentId = postmortem.incidentId;
+            return {
+              contents: [
+                {
+                  uri: uri.href,
+                  mimeType: "application/json",
+                  text: JSON.stringify({
+                    notice: POSTMORTEM_NOTICE,
+                    ...postmortem,
+                  }),
+                },
+              ],
+            };
+          },
+        );
       } catch (error) {
         throw protocolFailure(error, uri.href);
       }

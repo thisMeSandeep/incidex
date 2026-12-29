@@ -12,6 +12,7 @@ import {
   LogOutIcon,
   MenuIcon,
   PanelLeftIcon,
+  ScrollTextIcon,
   SearchIcon,
   UsersIcon,
 } from "lucide-react";
@@ -53,6 +54,8 @@ interface SidebarProps {
   role: MemberRole;
   /** The page itself checks too; this only hides a link that would lead to a refusal. */
   showAgents: boolean;
+  /** As showAgents. */
+  showAudit: boolean;
   /** Viewers can read the page, but there is nothing on it for them to do. */
   showApprovals: boolean;
 }
@@ -128,6 +131,7 @@ function SidebarContent({
   role,
   showAgents,
   showApprovals,
+  showAudit,
   collapsible = false,
   onNavigate,
 }: SidebarProps & {
@@ -232,6 +236,14 @@ function SidebarContent({
               href={`${base}/agents`}
               icon={<BotIcon aria-hidden="true" />}
               label="Agents"
+              onNavigate={onNavigate}
+            />
+          )}
+          {showAudit && (
+            <NavLink
+              href={`${base}/audit`}
+              icon={<ScrollTextIcon aria-hidden="true" />}
+              label="Audit log"
               onNavigate={onNavigate}
             />
           )}

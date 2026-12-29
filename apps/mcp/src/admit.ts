@@ -1,6 +1,7 @@
-// The first steps of every tool call, resource read and prompt: who is calling, rate limit,
-// arguments. Nothing may be answered from the database without them.
-import type { Actor } from "@incidex/core";
+// Around every tool call, resource read and prompt: who is calling, the rate limit, and the audit
+// log (step 7.2). Nothing may be answered from the database without it.
+import { type Actor, CoreError, recordAgentCall } from "@incidex/core";
+import type { AuditKind, AuditOutcome } from "@incidex/shared";
 import type { z } from "zod";
 import type { RateLimiter } from "./rate-limit";
 import { invalidArguments, TooManyCalls } from "./result";
@@ -18,15 +19,57 @@ export interface McpContext {
   limiter: RateLimiter;
 }
 
-/** The caller, if they may make another call now. */
-export async function admit({
-  getCaller,
-  limiter,
-}: McpContext): Promise<Caller> {
+/** What the work can add to the call's entry in the audit log. */
+export interface CallNotes {
+  incidentId?: string;
+  /** An earlier call's result was returned, and nothing written. */
+  replayed?: boolean;
+}
+
+/**
+ * Runs a call if the caller may make one now, and records how it ended, also when it failed. The
+ * only way to learn who is calling, so no call can skip the limit or the log. An invalid token is
+ * not recorded: it belongs to no workspace.
+ */
+export async function admit<T>(
+  { getCaller, limiter }: McpContext,
+  call: { kind: AuditKind; name: string; input: unknown },
+  run: (caller: Caller, notes: CallNotes) => Promise<T>,
+): Promise<T> {
+  const started = performance.now();
   const caller = await getCaller();
-  const { allowed, retryAfterSeconds } = await limiter.take(caller.tokenId);
-  if (!allowed) throw new TooManyCalls(limiter.description, retryAfterSeconds);
-  return caller;
+  const notes: CallNotes = {};
+  // Waited for: over stdio the process may end as soon as the answer is out.
+  const record = (
+    outcome: AuditOutcome,
+    more: { error?: string; incidentId?: string },
+  ) =>
+    recordAgentCall(caller.actor, {
+      ...call,
+      ...more,
+      tokenId: caller.tokenId,
+      outcome,
+      durationMs: performance.now() - started,
+    });
+  try {
+    const { allowed, retryAfterSeconds } = await limiter.take(caller.tokenId);
+    if (!allowed) {
+      throw new TooManyCalls(limiter.description, retryAfterSeconds);
+    }
+    const result = await run(caller, notes);
+    await record(notes.replayed ? "replayed" : "ok", {
+      incidentId: notes.incidentId,
+    });
+    return result;
+  } catch (error) {
+    const expected =
+      error instanceof CoreError || error instanceof TooManyCalls;
+    await record(error instanceof TooManyCalls ? "limited" : "error", {
+      // Anything else can hold SQL. It goes to the server's log (result.ts).
+      error: expected ? error.message : "A problem on Incidex's side.",
+    });
+    throw error;
+  }
 }
 
 export function parseArguments<S extends z.ZodObject>(

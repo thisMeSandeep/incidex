@@ -29,6 +29,11 @@ export {
   listApprovals,
   listPendingApprovals,
 } from "./approvals/service";
+export {
+  type AgentCall,
+  listAuditLog,
+  recordAgentCall,
+} from "./audit/service";
 export { getAuth, getSessionUser, type SessionUser } from "./auth";
 export {
   checkDocumentAccess,

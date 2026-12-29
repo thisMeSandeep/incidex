@@ -48,6 +48,7 @@ async function Sidebar({ params }: { params: Promise<{ slug: string }> }) {
       user={{ id: user.id, name: user.name, email: user.email }}
       role={actor.role}
       showApprovals={can(actor, "incidents.write")}
+      showAudit={can(actor, "audit.read")}
       showAgents={can(actor, "agents.manage")}
     />
   );

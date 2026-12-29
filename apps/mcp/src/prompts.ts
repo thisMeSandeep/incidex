@@ -34,18 +34,27 @@ export function registerPrompts(server: McpServer, context: McpContext): void {
     },
     async (args: unknown) => {
       try {
-        const { actor } = await admit(context);
-        const { incident } = parseArguments(investigateInput, args);
-        // A mistyped id fails here, in front of the person, not halfway into the work.
-        if (incident) await getIncident(actor, { incidentId: incident });
-        return {
-          messages: [
-            {
-              role: "user" as const,
-              content: { type: "text" as const, text: investigate(incident) },
-            },
-          ],
-        };
+        return await admit(
+          context,
+          { kind: "prompt", name: "investigate_incident", input: args },
+          async ({ actor }, audit) => {
+            const { incident } = parseArguments(investigateInput, args);
+            // A mistyped id fails here, in front of the person, not halfway into the work.
+            if (incident) await getIncident(actor, { incidentId: incident });
+            audit.incidentId = incident;
+            return {
+              messages: [
+                {
+                  role: "user" as const,
+                  content: {
+                    type: "text" as const,
+                    text: investigate(incident),
+                  },
+                },
+              ],
+            };
+          },
+        );
       } catch (error) {
         throw protocolFailure(error);
       }
@@ -62,28 +71,36 @@ export function registerPrompts(server: McpServer, context: McpContext): void {
     },
     async (args: unknown) => {
       try {
-        const { actor } = await admit(context);
-        const { incident } = parseArguments(postmortemInput, args);
-        if (incident) {
-          const { status } = await getIncident(actor, { incidentId: incident });
-          if (status !== "resolved") {
-            throw new Conflict(
-              "incident_not_resolved",
-              "This incident is not resolved yet. Its postmortem opens when a person resolves it.",
-            );
-          }
-        }
-        return {
-          messages: [
-            {
-              role: "user" as const,
-              content: {
-                type: "text" as const,
-                text: writePostmortem(incident),
-              },
-            },
-          ],
-        };
+        return await admit(
+          context,
+          { kind: "prompt", name: "write_postmortem", input: args },
+          async ({ actor }, audit) => {
+            const { incident } = parseArguments(postmortemInput, args);
+            if (incident) {
+              const { status } = await getIncident(actor, {
+                incidentId: incident,
+              });
+              if (status !== "resolved") {
+                throw new Conflict(
+                  "incident_not_resolved",
+                  "This incident is not resolved yet. Its postmortem opens when a person resolves it.",
+                );
+              }
+            }
+            audit.incidentId = incident;
+            return {
+              messages: [
+                {
+                  role: "user" as const,
+                  content: {
+                    type: "text" as const,
+                    text: writePostmortem(incident),
+                  },
+                },
+              ],
+            };
+          },
+        );
       } catch (error) {
         throw protocolFailure(error);
       }

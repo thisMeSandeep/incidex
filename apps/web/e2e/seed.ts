@@ -9,6 +9,7 @@ import {
   createIncident,
   inviteMember,
   recordAgentActivity,
+  recordAgentCall,
   recordSolution,
   suggestPostmortemSection,
   updateIncident,
@@ -347,6 +348,31 @@ await inviteMember(actor, { email: invited, role: "responder" });
 const invite = devOutbox.at(-1)?.text.match(/\/invite\/[\w-]+/)?.[0];
 if (!invite) throw new Error("No invite link in the email.");
 await inviteMember(actor, { email: cleo.email, role: "responder" });
+
+// What the agent of the shared workspace called (step 7.2): 60 reads, then a failed write.
+const called = { tokenId: helper.id, kind: "tool", durationMs: 14 } as const;
+for (let i = 1; i <= 60; i++) {
+  await recordAgentCall(helper, {
+    ...called,
+    name: "get_incident",
+    input: { incidentId: worked, part: 1 },
+    incidentId: worked,
+    outcome: "ok",
+  });
+}
+await recordAgentCall(helper, {
+  ...called,
+  name: "add_finding",
+  input: {
+    incidentId: worked,
+    kind: "guess",
+    statement: `The pool is too small. ${"Seen in the log of every pod. ".repeat(30)}`,
+    evidence: "DATABASE_PASSWORD=hunter2hunter2",
+  },
+  outcome: "error",
+  error:
+    "kind must be one of hypothesis, root_cause; confidence: must be one of low, medium, high",
+});
 
 console.log(
   JSON.stringify({
