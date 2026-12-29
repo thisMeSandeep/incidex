@@ -62,14 +62,14 @@ export async function countOpenIncidents(actor: Actor) {
 
 /**
  * What waits for this person: open incidents without a commander, their own open action items on
- * any incident, and postmortem suggestions to decide on. Nothing for agents and viewers, who can
+ * any incident, agents' requests (7.1) and postmortem suggestions to decide on. Nothing for agents and viewers, who can
  * do none of it.
  */
 async function waitingFor(actor: Actor, leadId = NO_INCIDENT) {
   const db = getDb();
   const { workspaceId } = actor;
   const person = actor.type === "human";
-  const [incidents, tasks, suggestions] = await Promise.all([
+  const [incidents, tasks, suggestions, approvals] = await Promise.all([
     person && can(actor, "incidents.command")
       ? overviewData.listWithoutCommander(db, workspaceId, leadId, MAX_WAITING)
       : [],
@@ -84,6 +84,9 @@ async function waitingFor(actor: Actor, leadId = NO_INCIDENT) {
     person && can(actor, "incidents.write")
       ? overviewData.listSuggestionsToReview(db, workspaceId)
       : [],
+    person && can(actor, "incidents.write")
+      ? overviewData.listApprovalsToDecide(db, workspaceId)
+      : [],
   ]);
   return {
     incidents: incidents.map(({ total: _, ...incident }) => incident),
@@ -92,8 +95,12 @@ async function waitingFor(actor: Actor, leadId = NO_INCIDENT) {
       ...row,
       agentNames: row.agentNames ?? [],
     })),
+    approvals,
     total:
-      (incidents[0]?.total ?? 0) + (tasks[0]?.total ?? 0) + suggestions.length,
+      (incidents[0]?.total ?? 0) +
+      (tasks[0]?.total ?? 0) +
+      suggestions.length +
+      approvals.length,
   };
 }
 

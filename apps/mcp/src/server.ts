@@ -17,6 +17,7 @@ Keep the incident up to date while you work, not afterwards, so that anyone who 
 2. While you investigate, add each thing when you learn it: add_timeline_event for what you saw or did, add_finding for a possible cause, also when it turns out wrong.
 3. When evidence shows the cause, add it with add_finding (root_cause) and call update_status.
 4. Once the fix is verified, call record_solution, so that whoever meets this problem next finds it. If the fix was one search_solutions found, call mark_solution_used instead, so the next agent knows it works.
+5. When the problem is fixed and over, ask to resolve the incident: update_status with resolved and a reason. A person approves it. If they say no, their note says why.
 
 People write an incident's postmortem once it is resolved. If you are asked to help with it, propose text with suggest_postmortem_section: a person decides what goes in.
 

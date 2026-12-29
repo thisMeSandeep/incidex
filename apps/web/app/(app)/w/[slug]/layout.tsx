@@ -47,6 +47,7 @@ async function Sidebar({ params }: { params: Promise<{ slug: string }> }) {
       workspaces={workspaces.map((w) => ({ slug: w.slug, name: w.name }))}
       user={{ id: user.id, name: user.name, email: user.email }}
       role={actor.role}
+      showApprovals={can(actor, "incidents.write")}
       showAgents={can(actor, "agents.manage")}
     />
   );

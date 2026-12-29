@@ -11,7 +11,7 @@ type Waiting = Awaited<ReturnType<typeof overview>>["waiting"];
 const FIRST = 6;
 const HEADING = "waiting-heading";
 
-/** What this person can move on: incidents nobody leads, their tasks, suggestions to decide on. */
+/** What this person can move on: incidents nobody leads, their tasks, what agents ask or suggest. */
 export function WaitingForYou({
   slug,
   waiting,
@@ -21,7 +21,7 @@ export function WaitingForYou({
   waiting: Waiting;
   now: number;
 }) {
-  const { incidents, tasks, suggestions, total } = waiting;
+  const { incidents, tasks, suggestions, approvals, total } = waiting;
   const today = new Date(now).toISOString().slice(0, 10);
   // Not simply by kind: many small incidents would push an overdue task out of sight.
   const urgent = incidents.filter((i) => i.severity <= "SEV2");
@@ -80,6 +80,23 @@ export function WaitingForYou({
     />
   );
   const rows = [
+    // First: an agent stopped here, and the answer takes a moment.
+    ...approvals.map((a) => (
+      <Row
+        key={a.id}
+        title={`${a.agentName} asks to ${a.action === "resolve_incident" ? "resolve" : "reopen"} an incident`}
+        meta={<span className="min-w-0 truncate">{a.incidentTitle}</span>}
+        action={
+          <Link
+            href={`/w/${slug}/incidents/${a.incidentId}`}
+            aria-label={`Review the request: ${a.incidentTitle}`}
+            className={buttonVariants({ variant: "outline", size: "sm" })}
+          >
+            Review
+          </Link>
+        }
+      />
+    )),
     ...urgent.map(incident),
     ...due.map(task),
     ...suggestions.map((s) => (
@@ -120,8 +137,8 @@ export function WaitingForYou({
       </h2>
       {total === 0 ? (
         <p className="border-t px-4 py-4 text-sm text-muted-foreground">
-          Nothing. Incidents without a commander, your tasks and postmortem
-          suggestions show up here.
+          Nothing. Incidents without a commander, your tasks, and what agents
+          ask or suggest show up here.
         </p>
       ) : (
         <ul>{rows.slice(0, FIRST)}</ul>

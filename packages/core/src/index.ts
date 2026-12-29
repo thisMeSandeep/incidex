@@ -21,6 +21,14 @@ export {
   listAgentTokens,
   revokeAgentToken,
 } from "./agents/service";
+export {
+  type Approval,
+  changeIncidentStatus,
+  decideApproval,
+  latestApproval,
+  listApprovals,
+  listPendingApprovals,
+} from "./approvals/service";
 export { getAuth, getSessionUser, type SessionUser } from "./auth";
 export {
   checkDocumentAccess,

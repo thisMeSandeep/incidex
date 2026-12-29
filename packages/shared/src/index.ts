@@ -348,6 +348,67 @@ export const updateIncidentSchema = z
 
 export type UpdateIncidentInput = z.input<typeof updateIncidentSchema>;
 
+// --- Approvals (step 7.1) -----------------------------------------------------------------------
+// What an agent may ask for but not do. A person approves it, and core then does it.
+
+export const APPROVAL_ACTIONS = [
+  "resolve_incident",
+  "reopen_incident",
+] as const;
+export type ApprovalAction = (typeof APPROVAL_ACTIONS)[number];
+
+/** The status each action leads to. */
+export const APPROVAL_TARGET: Record<ApprovalAction, IncidentStatus> = {
+  resolve_incident: "resolved",
+  reopen_incident: "investigating",
+};
+
+/** superseded: nobody decided, but the incident was resolved or reopened meanwhile. */
+export const APPROVAL_STATUSES = [
+  "pending",
+  "approved",
+  "rejected",
+  "superseded",
+] as const;
+export type ApprovalStatus = (typeof APPROVAL_STATUSES)[number];
+
+export const APPROVAL_REASON_MAX = 1_000;
+export const APPROVAL_NOTE_MAX = 1_000;
+
+/** An agent's status change. `reason` is for the person who decides, when one has to. */
+export const changeStatusSchema = z.object({
+  incidentId: z.uuid("Unknown incident"),
+  status: incidentStatusSchema,
+  reason: z.preprocess(
+    blankToUndefined,
+    z
+      .string("reason must be text")
+      .trim()
+      .max(
+        APPROVAL_REASON_MAX,
+        `reason must be at most ${APPROVAL_REASON_MAX} characters`,
+      )
+      .optional(),
+  ),
+});
+
+export const decideApprovalSchema = z.object({
+  approvalId: z.uuid("Unknown request"),
+  decision: z.enum(["approved", "rejected"]),
+  // Why not, for the agent. Only kept with a rejection.
+  note: z.preprocess(
+    blankToUndefined,
+    z
+      .string()
+      .trim()
+      .max(
+        APPROVAL_NOTE_MAX,
+        `The note must be at most ${APPROVAL_NOTE_MAX} characters`,
+      )
+      .optional(),
+  ),
+});
+
 /** One value or several: `?status=a` and `?status=a&status=b` both work. */
 const oneOrMany = <T extends z.ZodType>(item: T) =>
   z.preprocess(
@@ -1326,6 +1387,8 @@ export const ROW_ENTITIES = [
   "solution",
   // An agent's text for a postmortem section (step 6.5).
   "postmortemSuggestion",
+  // An agent's request that a person has to decide on (step 7.1). Pending ones only.
+  "approval",
 ] as const;
 
 export type RowEntity = (typeof ROW_ENTITIES)[number];

@@ -113,7 +113,13 @@ describe("the lead", () => {
       open: 0,
       lead: undefined,
       resolved: [],
-      waiting: { incidents: [], tasks: [], suggestions: [], total: 0 },
+      waiting: {
+        incidents: [],
+        tasks: [],
+        suggestions: [],
+        approvals: [],
+        total: 0,
+      },
       activity: [],
     });
     const old = await open("long ago", "SEV1", "resolved");

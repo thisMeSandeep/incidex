@@ -17,8 +17,8 @@ export function assertStatusChange(
   // Sending the current status again (a double click, an agent retrying) changes nothing.
   if (from === to) return;
 
-  // People decide when an incident is over, and when it is not over after all. Step 7.1
-  // turns these two refusals into approval requests.
+  // People decide when an incident is over, and when it is not over after all. An agent asks
+  // for it through changeIncidentStatus (approvals/service.ts, step 7.1), which never gets here.
   if (actor.type === "agent" && to === "resolved") {
     throw new Forbidden(
       "Agents can't resolve incidents. Set the status to mitigated and ask a person to resolve it.",

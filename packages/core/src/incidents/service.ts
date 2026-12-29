@@ -2,6 +2,7 @@ import type { Executor } from "@incidex/db";
 import { incidents } from "@incidex/db";
 import {
   createIncidentSchema,
+  type IncidentStatus,
   incidentIdSchema,
   incidentPageSchema,
   listIncidentsSchema,
@@ -21,11 +22,15 @@ import { type Idempotency, once } from "../idempotency/service";
 import { lockAssignee } from "../members/service";
 import * as solutionsData from "../solutions/data";
 import { keywordText } from "../solutions/keywords";
-import * as timelineData from "../timeline-events/data";
 import { parse } from "../validate";
 import { decodeCursor, encodeCursor } from "./cursor";
 import * as incidentsData from "./data";
 import { assertStatusChange } from "./status";
+import {
+  publishStatusChange,
+  recordStatusChange,
+  type StatusChange,
+} from "./status-change";
 
 /** Opens an incident. It starts as `investigating`, with no commander. */
 export async function createIncident(
@@ -161,7 +166,7 @@ export async function updateIncident(
   if (commanderId !== undefined) assertCan(actor, "incidents.command");
 
   // Set only when this call (not a replay of it) recorded a status change on the timeline.
-  let statusEventId: string | undefined;
+  let recorded: StatusChange | undefined;
   const incident = await once(
     actor,
     idempotency,
@@ -174,7 +179,9 @@ export async function updateIncident(
         await lockAssignee(tx, actor.workspaceId, commanderId, "commanderId");
       }
 
-      let statusChange: { from: string; to: string } | undefined;
+      let statusChange:
+        | { from: IncidentStatus; to: IncidentStatus }
+        | undefined;
       if (fields.status !== undefined) {
         const from = await incidentsData.lockIncidentStatus(
           tx,
@@ -195,14 +202,12 @@ export async function updateIncident(
       if (!updated) throw new NotFound("Incident");
 
       if (statusChange) {
-        ({ id: statusEventId } = await timelineData.insertTimelineEvent(tx, {
-          workspaceId: actor.workspaceId,
+        recorded = await recordStatusChange(
+          tx,
+          actor,
           incidentId,
-          occurredAt: new Date(),
-          eventType: "action",
-          body: `Status changed from ${statusChange.from} to ${statusChange.to}.`,
-          ...authorColumns(actor),
-        }));
+          statusChange,
+        );
       }
       return mustFind(tx, actor, incidentId);
     },
@@ -220,19 +225,7 @@ export async function updateIncident(
       id: incidentId,
     });
   }
-  if (statusEventId) {
-    const event = await timelineData.findTimelineEvent(
-      getDb(),
-      actor.workspaceId,
-      statusEventId,
-    );
-    if (event) {
-      await publishRowEvent(actor.workspaceId, incidentId, "timelineEvent", {
-        op: "upsert",
-        row: event,
-      });
-    }
-  }
+  if (recorded) await publishStatusChange(actor, incidentId, recorded);
   return incident;
 }
 

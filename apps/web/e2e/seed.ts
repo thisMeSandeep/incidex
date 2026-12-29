@@ -3,6 +3,7 @@
 import {
   addFinding,
   addTimelineEvent,
+  changeIncidentStatus,
   createActionItem,
   createAgentToken,
   createIncident,
@@ -269,6 +270,21 @@ await suggestPostmortemSection(helper, {
   text: "The rollback took four minutes.\n\n- The alert fired within a minute.\n- One person led.",
 });
 
+// An agent asks to resolve two of them (step 7.1); one test decides each.
+const asked: string[] = [];
+for (const title of [
+  "Emails to customers in Japan arrive in the wrong encoding since the template change",
+  "Image uploads fail for files over 10 MB",
+]) {
+  const incidentId = await together(title);
+  asked.push(incidentId);
+  await changeIncidentStatus(helper, {
+    incidentId,
+    status: "resolved",
+    reason: `The fix is live since 14:10 and no error was logged after that. ${"I ran the failing request again against production and it works. ".repeat(6)}`,
+  });
+}
+
 const { actor: crewAgent, agent: crewAgentRow } = await makeAgent(
   crew,
   lea.id,
@@ -361,6 +377,7 @@ console.log(
     bare,
     doomed: await together("Opened twice"),
     poolFix,
+    asked,
     deesWorkspaces: [own, other].map(({ slug, name }) => ({ slug, name })),
     invited,
     invite,

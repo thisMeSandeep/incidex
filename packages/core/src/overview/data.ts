@@ -4,6 +4,7 @@
 import {
   actionItems,
   agents,
+  approvals,
   type Executor,
   findings,
   incidents,
@@ -241,6 +242,28 @@ export function listSuggestionsToReview(db: Executor, workspaceId: string) {
     )
     .groupBy(incidents.id, incidents.title)
     .orderBy(asc(min(postmortemSuggestions.createdAt)), asc(incidents.id));
+}
+
+/** What agents asked for and a person has to decide (step 7.1), the longest waiting first. */
+export function listApprovalsToDecide(db: Executor, workspaceId: string) {
+  return db
+    .select({
+      id: approvals.id,
+      action: approvals.action,
+      agentName: agents.name,
+      incidentId: incidents.id,
+      incidentTitle: incidents.title,
+    })
+    .from(approvals)
+    .innerJoin(incidents, eq(incidents.id, approvals.incidentId))
+    .innerJoin(agents, eq(agents.id, approvals.requestedByAgentId))
+    .where(
+      and(
+        eq(approvals.workspaceId, workspaceId),
+        eq(approvals.status, "pending"),
+      ),
+    )
+    .orderBy(asc(approvals.createdAt), asc(approvals.id));
 }
 
 // The latest rows of each kind. `exceptId`: an incident shown elsewhere on the page. IS DISTINCT

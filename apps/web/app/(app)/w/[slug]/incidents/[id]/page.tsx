@@ -6,6 +6,7 @@ import {
   listFindings,
   listIncidentSolutions,
   listMembers,
+  listPendingApprovals,
   listTimelineEvents,
   NotFound,
   postmortemState,
@@ -19,10 +20,12 @@ import { QueryProvider } from "@/components/query-provider";
 import { IncidentSkeleton } from "@/components/skeleton";
 import { realtimeUrl } from "@/lib/realtime-url";
 import { requireWorkspace } from "@/lib/session";
+import type { ApprovalRow } from "../../approval-request";
 import { Fixes } from "./fixes";
 import { IncidentHeader } from "./header";
 import { IncidentBar } from "./incident-bar";
 import { type ActionItemRow, LiveActionItems } from "./live-action-items";
+import { LiveApprovals } from "./live-approvals";
 import { LiveConnection } from "./live-connection";
 import { type FindingRow, LiveFindings } from "./live-findings";
 import { type IncidentRow, LiveIncident } from "./live-incident";
@@ -61,16 +64,25 @@ async function Incident({
   const canWrite = can(actor, "incidents.write");
   const canCommand = can(actor, "incidents.command");
   const canEditItems = can(actor, "actionItems.write");
-  const [items, events, findings, solutions, suggestions, postmortem, members] =
-    await Promise.all([
-      listActionItems(actor, { incidentId: incident.id }),
-      listTimelineEvents(actor, { incidentId: incident.id }),
-      listFindings(actor, { incidentId: incident.id }),
-      listIncidentSolutions(actor, { incidentId: incident.id }),
-      incidentSuggestions(actor, { incidentId: incident.id }),
-      postmortemState(actor, { incidentId: incident.id }),
-      canCommand || canEditItems ? listMembers(actor) : Promise.resolve([]),
-    ]);
+  const [
+    approvals,
+    items,
+    events,
+    findings,
+    solutions,
+    suggestions,
+    postmortem,
+    members,
+  ] = await Promise.all([
+    listPendingApprovals(actor, { incidentId: incident.id }),
+    listActionItems(actor, { incidentId: incident.id }),
+    listTimelineEvents(actor, { incidentId: incident.id }),
+    listFindings(actor, { incidentId: incident.id }),
+    listIncidentSolutions(actor, { incidentId: incident.id }),
+    incidentSuggestions(actor, { incidentId: incident.id }),
+    postmortemState(actor, { incidentId: incident.id }),
+    canCommand || canEditItems ? listMembers(actor) : Promise.resolve([]),
+  ]);
   // Who can be given work: commanders and action-item owners (06-data-model.md §7.2).
   const people = members
     .filter((member) => member.role !== "viewer")
@@ -103,6 +115,11 @@ async function Incident({
                 canDelete={can(actor, "incidents.delete")}
                 postmortem={postmortem}
                 now={now}
+              />
+              <LiveApprovals
+                {...ids}
+                initial={toWire<ApprovalRow[]>(approvals)}
+                canDecide={canWrite}
               />
               <div className="h-4" />
               <IncidentBar

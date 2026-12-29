@@ -8,6 +8,8 @@ import {
   createActionItem,
   createAgentToken,
   createIncident,
+  decideApproval,
+  listPendingApprovals,
   NotFound,
   recordSolution,
   revokeAgentToken,
@@ -366,18 +368,52 @@ describe("write tools", () => {
     expect(texts[0]).toMatch(/use a new one/);
   });
 
-  test("the agent cannot resolve; the message says what to do instead", async () => {
+  test("resolving asks a person: nothing changes until one approves, and the agent can read the answer", async () => {
     const { id: incidentId } = await writeJson("create_incident", {
       title: "Not mine to close",
       severity: "SEV4",
     });
-    const { texts, isError } = await write("update_status", {
+    // Without a reason nobody could decide.
+    const bare = await write("update_status", {
       incidentId,
       status: "resolved",
       idempotencyKey: newKey(),
     });
-    expect(isError).toBe(true);
-    expect(texts[0]).toMatch(/ask a person/);
+    expect(bare.isError).toBe(true);
+    expect(bare.texts[0]).toMatch(/reason: A person has to approve/);
+
+    const args = {
+      incidentId,
+      status: "resolved",
+      reason: "No errors for an hour.",
+      idempotencyKey: newKey(),
+    };
+    const asked = await write("update_status", args);
+    expect(asked.isError, asked.texts[0]).toBe(false);
+    expect(JSON.parse(asked.texts[0] ?? "")).toMatchObject({
+      id: incidentId,
+      status: "investigating",
+      statusRequest: { action: "resolve_incident", status: "pending" },
+      note: expect.stringMatching(/has not changed/),
+    });
+    const again = await write("update_status", args);
+    expect(again.texts[0]).toBe(asked.texts[0]);
+
+    const [waiting] = await listPendingApprovals(responder, { incidentId });
+    await decideApproval(responder, {
+      approvalId: waiting?.id,
+      decision: "rejected",
+      note: "Watch it overnight.",
+    });
+    const { incident } = await callJson("get_incident", { incidentId });
+    expect(incident).toMatchObject({
+      status: "investigating",
+      statusRequest: {
+        status: "rejected",
+        decidedBy: "Bo",
+        note: "Watch it overnight.",
+      },
+    });
   });
 
   test("another workspace's incident cannot be written to", async () => {

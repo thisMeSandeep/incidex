@@ -6,6 +6,7 @@ import {
   BotIcon,
   CheckIcon,
   ChevronsUpDownIcon,
+  ClipboardCheckIcon,
   LayoutDashboardIcon,
   LightbulbIcon,
   LogOutIcon,
@@ -52,6 +53,8 @@ interface SidebarProps {
   role: MemberRole;
   /** The page itself checks too; this only hides a link that would lead to a refusal. */
   showAgents: boolean;
+  /** Viewers can read the page, but there is nothing on it for them to do. */
+  showApprovals: boolean;
 }
 
 /** From this width the sidebar is always there (Tailwind's md). Below, it is a drawer. */
@@ -124,6 +127,7 @@ function SidebarContent({
   user,
   role,
   showAgents,
+  showApprovals,
   collapsible = false,
   onNavigate,
 }: SidebarProps & {
@@ -203,6 +207,14 @@ function SidebarContent({
             label="Incidents"
             onNavigate={onNavigate}
           />
+          {showApprovals && (
+            <NavLink
+              href={`${base}/approvals`}
+              icon={<ClipboardCheckIcon aria-hidden="true" />}
+              label="Approvals"
+              onNavigate={onNavigate}
+            />
+          )}
           <NavLink
             href={`${base}/solutions`}
             icon={<LightbulbIcon aria-hidden="true" />}

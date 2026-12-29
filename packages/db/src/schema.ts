@@ -1,10 +1,13 @@
 // The schema: phase 1, agents and authors (step 2.1), timeline events and findings (2.2),
 // agent tokens (3.2), idempotency keys (3.3), shared documents (4.1), solutions (5.1), their
-// keyword search (5.2), embeddings on solutions and incidents (5.3) and their HNSW indexes (5.4).
+// keyword search (5.2), embeddings on solutions and incidents (5.3) and their HNSW indexes (5.4),
+// postmortem suggestions (6.5), approvals (7.1).
 // Every table, column and index here is explained in docs/06-data-model.md.
 import { randomUUIDv7 } from "node:crypto";
 import {
   AGENT_TOKEN_SCOPES,
+  APPROVAL_ACTIONS,
+  APPROVAL_STATUSES,
   DOCUMENT_KINDS,
   FINDING_CONFIDENCES,
   FINDING_KINDS,
@@ -86,6 +89,9 @@ export const postmortemSuggestionStatus = pgEnum(
   "postmortem_suggestion_status",
   POSTMORTEM_SUGGESTION_STATUSES,
 );
+
+export const approvalAction = pgEnum("approval_action", APPROVAL_ACTIONS);
+export const approvalStatus = pgEnum("approval_status", APPROVAL_STATUSES);
 
 // --- Authors and editors: a human or an agent (docs/06-data-model.md §4.5) ------------------
 // Two nullable keys, one per kind of writer. The agent key includes workspace_id, so a row can
@@ -789,5 +795,64 @@ export const postmortemSuggestions = pgTable(
       t.incidentId,
       t.createdAt,
     ),
+  ],
+);
+
+/**
+ * Something an agent asked for and may not do itself (step 7.1, docs/06-data-model.md §4.15): a
+ * person approves or rejects it. The row stays, as the record of who decided what.
+ */
+export const approvals = pgTable(
+  "approvals",
+  {
+    id: id(),
+    workspaceId: uuid("workspace_id").notNull(),
+    incidentId: uuid("incident_id").notNull(),
+    action: approvalAction("action").notNull(),
+    // Why, in the agent's words, for whoever decides.
+    reason: text("reason").notNull(),
+    status: approvalStatus("status").notNull().default("pending"),
+    // Only agents ask: people act.
+    requestedByAgentId: uuid("requested_by_agent_id").notNull(),
+    // Only people decide. Nobody did when it was superseded.
+    decidedByUserId: uuid("decided_by_user_id").references(() => users.id),
+    decidedAt: timestamp("decided_at", { withTimezone: true }),
+    decisionNote: text("decision_note"),
+    ...timestamps,
+  },
+  (t) => [
+    foreignKey({
+      name: "approvals_incident_fkey",
+      columns: [t.workspaceId, t.incidentId],
+      foreignColumns: [incidents.workspaceId, incidents.id],
+    }).onDelete("cascade"),
+    foreignKey({
+      name: "approvals_requested_by_agent_fkey",
+      columns: [t.workspaceId, t.requestedByAgentId],
+      foreignColumns: [agents.workspaceId, agents.id],
+    }),
+    check(
+      "approvals_reason_check",
+      sql`char_length(${t.reason}) BETWEEN 1 AND 1000`,
+    ),
+    check(
+      "approvals_note_check",
+      sql`${t.decisionNote} IS NULL OR (${t.status} = 'rejected' AND char_length(${t.decisionNote}) BETWEEN 1 AND 1000)`,
+    ),
+    check(
+      "approvals_decided_check",
+      sql`(${t.status} = 'pending') = (${t.decidedAt} IS NULL) AND (${t.status} IN ('approved', 'rejected')) = (${t.decidedByUserId} IS NOT NULL)`,
+    ),
+    // One question at a time per incident, whoever asks.
+    uniqueIndex("approvals_one_pending_key")
+      .on(t.workspaceId, t.incidentId)
+      .where(sql`${t.status} = 'pending'`),
+    index("approvals_incident_idx").on(
+      t.workspaceId,
+      t.incidentId,
+      t.createdAt,
+    ),
+    // The approvals page: the latest decisions of a workspace.
+    index("approvals_decided_idx").on(t.workspaceId, t.decidedAt),
   ],
 );

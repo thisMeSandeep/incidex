@@ -33,6 +33,8 @@ export interface Seed {
   bare: string;
   /** One for a test to delete. */
   doomed: string;
+  /** Two that an agent asks to resolve (step 7.1). */
+  asked: string[];
   /** A solution in the same workspace, recorded on no incident. */
   poolFix: string;
   /** Admin and viewer in the workspace `crew`: solutions, members and agents (step U.8). */

@@ -1,15 +1,18 @@
 import {
   type Actor,
+  type Approval,
+  changeIncidentStatus,
   createIncident,
   getIncident,
+  latestApproval,
   listActionItems,
   listFindings,
   listIncidents,
   listTimelineEvents,
   searchSimilarIncidents,
-  updateIncident,
 } from "@incidex/core";
 import {
+  changeStatusSchema,
   createIncidentSchema,
   incidentPartSchema,
   incidentStatusSchema,
@@ -91,7 +94,10 @@ const createInput = z.strictObject({
 const updateStatusInput = z.strictObject({
   incidentId,
   status: incidentStatusSchema.describe(
-    "investigating: the cause is unknown. identified: the cause is known. mitigated: users are no longer affected. Agents can't set resolved, or change a resolved incident.",
+    "investigating: the cause is unknown. identified: the cause is known. mitigated: users are no longer affected. resolved: fixed, and over; a person has to approve it. A resolved incident can only go back to investigating, which a person has to approve too.",
+  ),
+  reason: changeStatusSchema.shape.reason.describe(
+    "Needed to resolve or reopen, and used only then: why, and how you checked it. The person who decides reads it. Leave out secrets and personal data.",
   ),
   idempotencyKey,
 });
@@ -102,13 +108,33 @@ export async function readIncident(
   incidentId: string,
   part: number,
 ) {
-  const [incident, timeline, findings, actionItems] = await Promise.all([
-    getIncident(actor, { incidentId }),
-    listTimelineEvents(actor, { incidentId }),
-    listFindings(actor, { incidentId }),
-    listActionItems(actor, { incidentId }),
-  ]);
-  return incidentPart(incident, { timeline, findings, actionItems }, part);
+  const [incident, approval, timeline, findings, actionItems] =
+    await Promise.all([
+      getIncident(actor, { incidentId }),
+      latestApproval(actor, { incidentId }),
+      listTimelineEvents(actor, { incidentId }),
+      listFindings(actor, { incidentId }),
+      listActionItems(actor, { incidentId }),
+    ]);
+  // Only when there is one: most incidents have none.
+  const shown = approval
+    ? { ...incident, statusRequest: statusRequest(approval) }
+    : incident;
+  return incidentPart(shown, { timeline, findings, actionItems }, part);
+}
+
+/** A request as an agent reads it: what was asked, and what a person said to it. */
+function statusRequest(approval: Approval) {
+  return {
+    action: approval.action,
+    reason: approval.reason,
+    status: approval.status,
+    requestedBy: approval.agentName,
+    requestedAt: approval.createdAt,
+    decidedBy: approval.decidedByName,
+    decidedAt: approval.decidedAt,
+    note: approval.decisionNote,
+  };
 }
 
 export function registerIncidentTools(
@@ -167,7 +193,7 @@ export function registerIncidentTools(
       name: "get_incident",
       title: "Get incident",
       description:
-        "Read one incident in full. Returns JSON: the incident (description, severity, status, commander), its timeline (oldest first), findings (hypotheses and root causes with confidence and evidence) and action items. Each entry says who wrote it: a human or an agent. A long incident comes in parts: if parts is more than 1, call again with part 2, 3, ... for the older entries.",
+        "Read one incident in full. Returns JSON: the incident (description, severity, status, commander), its timeline (oldest first), findings (hypotheses and root causes with confidence and evidence) and action items. Each entry says who wrote it: a human or an agent. statusRequest is the last request to resolve or reopen it, with what a person decided. A long incident comes in parts: if parts is more than 1, call again with part 2, 3, ... for the older entries.",
       input: getInput,
     },
     (actor, { incidentId, part }) => readIncident(actor, incidentId, part),
@@ -195,9 +221,21 @@ export function registerIncidentTools(
       name: "update_status",
       title: "Update status",
       description:
-        "Change an incident's status as the work moves on: investigating, identified or mitigated. The change is added to the timeline. To have it resolved or reopened, ask a person. Returns the incident as JSON.",
+        "Change an incident's status as the work moves on: investigating, identified or mitigated. The change is added to the timeline. Setting resolved, or investigating on a resolved incident, asks a person instead: give a reason, and the status stays as it is until they approve. Returns the incident as JSON, with statusRequest and a note if it now waits for a person.",
       input: updateStatusInput,
     },
-    updateIncident,
+    async (actor, input, idempotency) => {
+      const { incident, approval } = await changeIncidentStatus(
+        actor,
+        input,
+        idempotency,
+      );
+      if (!approval) return incident;
+      return {
+        ...incident,
+        statusRequest: statusRequest(approval),
+        note: "The status has not changed: a person has to approve this request first. Tell the person you are working with. Don't ask again or wait for it; get_incident shows the decision in statusRequest.",
+      };
+    },
   );
 }
