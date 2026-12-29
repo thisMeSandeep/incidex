@@ -60,10 +60,13 @@ export async function endSession(sessionId: string) {
 let counter = 0;
 
 /** A new workspace with `admin` as its first admin; returns the admin's actor. */
-export async function makeWorkspace(admin: SessionUser) {
+export async function makeWorkspace(admin: SessionUser, name?: string) {
   counter += 1;
   const slug = `ws-${counter}-${randomUUIDv7().slice(-6)}`;
-  await createWorkspace(admin, { name: `Workspace ${counter}`, slug });
+  await createWorkspace(admin, {
+    name: name ?? `Workspace ${counter}`,
+    slug,
+  });
   return getWorkspaceContext(admin, slug);
 }
 

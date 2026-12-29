@@ -90,6 +90,7 @@ describe("the stdio server", () => {
     });
 
     const client = await connect({ INCIDEX_AGENT_TOKEN: token });
+    expect(client.getInstructions()).toContain(JSON.stringify(agent.name));
     const list = await client.callTool({
       name: "list_incidents",
       arguments: {},
@@ -119,6 +120,7 @@ describe("the stdio server", () => {
     });
     expect(result.isError).toBe(true);
     expect(JSON.stringify(result.content)).toMatch(/token is not valid/);
+    expect(client.getInstructions()).toMatch(/^Incidex records incidents/);
     await client.close();
   });
 

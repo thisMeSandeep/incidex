@@ -11,12 +11,14 @@ export function RevokeToken({
   slug,
   tokenId,
   agentName,
+  label,
   createdAt,
   lastUsedAt,
 }: {
   slug: string;
   tokenId: string;
   agentName: string;
+  label: string | null;
   createdAt: string;
   lastUsedAt?: string;
 }) {
@@ -29,7 +31,9 @@ export function RevokeToken({
   const question = (): Question => {
     const at = (iso: string) => new Date(iso).toLocaleString();
     return {
-      title: `Revoke this token of ${agentName}?`,
+      title: label
+        ? `Revoke the token "${label}" of ${agentName}?`
+        : `Revoke this token of ${agentName}?`,
       description: `It was created ${at(createdAt)} and ${
         lastUsedAt ? `last used ${at(lastUsedAt)}` : "never used"
       }. Whatever uses it stops working at once. This can't be undone.`,
@@ -54,7 +58,9 @@ export function RevokeToken({
           size="sm"
         >
           {pending ? "Revoking…" : "Revoke"}
-          <span className="sr-only"> this token of {agentName}</span>
+          <span className="sr-only">
+            {label ? ` the token "${label}"` : " this token"} of {agentName}
+          </span>
         </Button>
         <FormMessage state={state} />
       </form>

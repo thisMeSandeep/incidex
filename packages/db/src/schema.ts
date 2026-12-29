@@ -350,6 +350,8 @@ export const agents = pgTable(
       .notNull()
       .references(() => users.id),
     createdAt: timestamps.createdAt,
+    // While set, none of its tokens work. Disabled, not deleted: its history keeps its author.
+    disabledAt: timestamp("disabled_at", { withTimezone: true }),
   },
   (t) => [
     // Adds no rule (id is already unique); it is the target of the composite author keys.
@@ -386,6 +388,10 @@ export const agentTokens = pgTable(
     // To the nearest minute, so reading does not cost a write per request.
     lastUsedAt: timestamp("last_used_at", { withTimezone: true }),
     revokedAt: timestamp("revoked_at", { withTimezone: true }),
+    // Where it is used, in a person's words.
+    label: text("label"),
+    // Refused from then on. Null: it works until it is revoked.
+    expiresAt: timestamp("expires_at", { withTimezone: true }),
   },
   (t) => [
     foreignKey({
@@ -394,6 +400,10 @@ export const agentTokens = pgTable(
       foreignColumns: [agents.workspaceId, agents.id],
     }).onDelete("cascade"),
     // Refuses anything that is not a SHA-256 hex digest, such as the token itself.
+    check(
+      "agent_tokens_label_check",
+      sql`char_length(${t.label}) BETWEEN 1 AND 60`,
+    ),
     check("agent_tokens_hash_check", sql`${t.tokenHash} ~ '^[0-9a-f]{64}$'`),
     // Adds no rule (id is already unique); it is the target of the composite key below.
     unique("agent_tokens_workspace_id_id_key").on(t.workspaceId, t.id),

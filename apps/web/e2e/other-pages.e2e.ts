@@ -400,6 +400,36 @@ test.describe("agents", () => {
     await expect(card(page, "Codex")).toContainText("Can't connect");
   });
 
+  test("a labelled token with an end; disabling the agent and back", async ({
+    page,
+  }) => {
+    await page.goto(at("agents"));
+    const agent = card(page, "Claude Code");
+    await agent.getByRole("button", { name: "Create token" }).click();
+    const form = modal(page, "Create a token for Claude Code");
+    await form.getByRole("radio", { name: /Read only/ }).check();
+    await form.getByLabel("Label (optional)").fill("Build server");
+    await pick(form.getByLabel("Expires"), "In 30 days");
+    await form.getByRole("button", { name: "Create token" }).click();
+    const shown = modal(page, "Token for Claude Code");
+    await expect(shown).toContainText("It works until");
+    await shown.getByRole("button", { name: "I have saved it" }).click();
+    await expect(agent).toContainText("Build server · Read only");
+    await expect(agent).toContainText("expires in 30 days");
+
+    await agent.getByRole("button", { name: "Disable Claude Code" }).click();
+    await page
+      .getByRole("alertdialog", { name: "Disable Claude Code?" })
+      .getByRole("button", { name: "Disable" })
+      .click();
+    await expect(agent).toContainText("its tokens don't work");
+    await expect(
+      agent.getByRole("button", { name: "Create token" }),
+    ).toHaveCount(0);
+    await agent.getByRole("button", { name: "Enable Claude Code" }).click();
+    await expect(agent).toContainText("Can connect");
+  });
+
   test("a browser that refuses to copy selects the token", async ({ page }) => {
     await blockClipboard(page);
     await page.goto(at("agents"));

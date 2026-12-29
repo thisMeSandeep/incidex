@@ -151,12 +151,40 @@ export const agentTokenScopeSchema = z.enum(AGENT_TOKEN_SCOPES, {
 
 export type AgentTokenScope = z.infer<typeof agentTokenScopeSchema>;
 
+export const AGENT_TOKEN_LABEL_MAX = 60;
+
 export const createAgentTokenSchema = z.object({
   agentId: z.uuid("Unknown agent"),
   scope: agentTokenScopeSchema,
+  /** Where it is used ("laptop", "CI"), to tell an agent's tokens apart. */
+  label: z.preprocess(
+    (value) =>
+      typeof value === "string"
+        ? value.trim().replace(/\s+/g, " ") || undefined
+        : (value ?? undefined),
+    z
+      .string()
+      .max(
+        AGENT_TOKEN_LABEL_MAX,
+        `Label must be at most ${AGENT_TOKEN_LABEL_MAX} characters`,
+      )
+      .optional(),
+  ),
+  /** Not given: it works until it is revoked. */
+  expiresInDays: z.preprocess(
+    (value) => (value === "" || value === null ? undefined : value),
+    z.coerce
+      .number("Choose how long it works")
+      .int()
+      .min(1)
+      .max(365, "A token works for a year at most, or without an end")
+      .optional(),
+  ),
 });
 
 export type CreateAgentTokenInput = z.infer<typeof createAgentTokenSchema>;
+
+export const agentIdSchema = z.object({ agentId: z.uuid("Unknown agent") });
 
 export const agentTokenIdSchema = z.object({
   tokenId: z.uuid("Unknown token"),

@@ -18,7 +18,12 @@ export interface ActionState {
 
 /** What creating an agent token returns. The one time the token itself is sent anywhere. */
 export interface AgentTokenState extends ActionState {
-  created?: { id: string; token: string; scope: AgentTokenScope };
+  created?: {
+    id: string;
+    token: string;
+    scope: AgentTokenScope;
+    expiresAt: Date | null;
+  };
 }
 
 /**

@@ -16,7 +16,7 @@ import express, {
   type Request,
   type Response,
 } from "express";
-import type { Caller } from "./admit";
+import type { Caller, Identity } from "./admit";
 import { type RateLimiter, SharedRateLimiter } from "./rate-limit";
 import { createServer } from "./server";
 
@@ -37,8 +37,10 @@ export function createApp({
   publicHost,
 }: AppOptions = {}) {
   const handler = createMcpHandler(
-    ({ authInfo }) =>
-      createServer({ getCaller: async () => callerOf(authInfo), limiter }),
+    ({ authInfo }) => {
+      const caller = callerOf(authInfo);
+      return createServer({ getCaller: async () => caller, limiter }, caller);
+    },
     // Streams a client keeps open for news about the tool list, which never changes here.
     { onerror: logError, maxSubscriptions: 100 },
   );
@@ -102,14 +104,13 @@ async function authenticate(
   // Only the header: a token in the URL would end up in logs.
   const token = /^Bearer +(\S+) *$/i.exec(req.headers.authorization ?? "")?.[1];
   try {
-    const { tokenId, scope, agent, actor } =
-      await authenticateAgentToken(token);
+    const caller: Caller & Identity = await authenticateAgentToken(token);
     return {
       // The token's id, not the secret: nothing after this point needs the secret.
-      token: tokenId,
-      clientId: agent.id,
-      scopes: [scope],
-      extra: { caller: { actor, tokenId } satisfies Caller },
+      token: caller.tokenId,
+      clientId: caller.actor.id,
+      scopes: [caller.scope],
+      extra: { caller },
     };
   } catch (error) {
     if (error instanceof Unauthenticated) {
@@ -133,9 +134,9 @@ async function authenticate(
   }
 }
 
-function callerOf(authInfo: AuthInfo | undefined): Caller {
+function callerOf(authInfo: AuthInfo | undefined): Caller & Identity {
   const caller = authInfo?.extra?.caller;
   // Unreachable: /mcp never gets here without authenticate(). Fail closed if that changes.
   if (!caller) throw new Unauthenticated("This request has no agent token.");
-  return caller as Caller;
+  return caller as Caller & Identity;
 }

@@ -19,7 +19,7 @@ requireIncidexFolder("stdio.ts");
 const parsed = agentTokenSchema.safeParse(process.env.INCIDEX_AGENT_TOKEN);
 if (!parsed.success) {
   stop(
-    "Set INCIDEX_AGENT_TOKEN, in the MCP client's configuration for this server, to an agent token (inx_...). Create one with: bun run agent:create-token",
+    "Set INCIDEX_AGENT_TOKEN, in the MCP client's configuration for this server, to an agent token (inx_...). Create one on the Agents page of your workspace.",
   );
 }
 const token = parsed.data;
@@ -33,7 +33,13 @@ const context = {
   getCaller: () => authenticateAgentToken(token),
   limiter: new SharedRateLimiter(),
 };
-serveStdio(() => createServer(context), {
+// A token that is not valid, or no database: it starts all the same, and every call says why.
+const connect = async () =>
+  createServer(
+    context,
+    await authenticateAgentToken(token).catch(() => undefined),
+  );
+serveStdio(connect, {
   onerror: (error) => console.error("MCP connection error", error),
 });
 console.error("Incidex MCP server running on stdio");

@@ -1,16 +1,24 @@
 "use client";
 
-import { AGENT_TOKEN_SCOPES, type AgentTokenScope } from "@incidex/shared";
+import {
+  AGENT_TOKEN_LABEL_MAX,
+  AGENT_TOKEN_SCOPES,
+  type AgentTokenScope,
+} from "@incidex/shared";
 import { PlusIcon } from "lucide-react";
 import { useActionState, useEffect, useRef, useState } from "react";
 import { createAgentTokenAction } from "@/actions/agents";
 import { FormMessage } from "@/components/action-form";
 import { useConfirm } from "@/components/confirm";
 import { CopyButton } from "@/components/copy-button";
+import { Field, helpId } from "@/components/field";
 import { Modal } from "@/components/modal";
+import { SelectField } from "@/components/select-field";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import type { AgentTokenState } from "@/lib/action-state";
 import { SCOPES } from "@/lib/agent-scopes";
+import { EXPIRY_CHOICES } from "@/lib/agent-tokens";
 import { reachable } from "@/lib/reachable";
 import { SetupText } from "./setup-text";
 
@@ -89,6 +97,7 @@ export function CreateToken({
         <NewToken
           token={created.token}
           scope={created.scope}
+          expiresAt={created.expiresAt}
           url={url}
           onCopied={() => setCopiedId(created.id)}
           onDone={close}
@@ -111,6 +120,7 @@ export function CreateToken({
                   type="radio"
                   name="scope"
                   value={scope}
+                  defaultChecked={state.values?.scope === scope}
                   required
                   className="mt-0.5 size-4 accent-link"
                 />
@@ -128,6 +138,39 @@ export function CreateToken({
           {state.fieldErrors?.scope && (
             <p className="text-xs text-destructive-foreground">Choose one.</p>
           )}
+          <Field
+            label="Label (optional)"
+            help="Where it is used, to tell its tokens apart."
+            error={state.fieldErrors?.label}
+          >
+            {(id) => (
+              <Input
+                id={id}
+                name="label"
+                placeholder="laptop"
+                maxLength={AGENT_TOKEN_LABEL_MAX}
+                autoComplete="off"
+                defaultValue={state.values?.label}
+                aria-invalid={Boolean(state.fieldErrors?.label)}
+                aria-describedby={helpId(id)}
+              />
+            )}
+          </Field>
+          <Field
+            label="Expires"
+            help="After that the agent can't connect until it gets a new token."
+            error={state.fieldErrors?.expiresInDays}
+          >
+            {(id) => (
+              <SelectField
+                id={id}
+                name="expiresInDays"
+                options={EXPIRY_CHOICES}
+                defaultValue={state.values?.expiresInDays}
+                describedBy={helpId(id)}
+              />
+            )}
+          </Field>
           <div className="flex flex-wrap items-center justify-end gap-3">
             <FormMessage
               state={{ error: state.fieldErrors ? undefined : state.error }}
@@ -146,12 +189,14 @@ export function CreateToken({
 function NewToken({
   token,
   scope,
+  expiresAt,
   url,
   onCopied,
   onDone,
 }: {
   token: string;
   scope: AgentTokenScope;
+  expiresAt: Date | null;
   url: string;
   onCopied: () => void;
   onDone: () => void;
@@ -192,8 +237,10 @@ function NewToken({
           onCopied={onCopied}
         />
         <p className="text-[13px] text-pretty text-warning-foreground">
-          {SCOPES[scope].label}: {SCOPES[scope].means}. Keep it like a password.
-          If you lose it, revoke it and create another.
+          {SCOPES[scope].label}: {SCOPES[scope].means}.{" "}
+          {expiresAt &&
+            `It works until ${expiresAt.toLocaleDateString(undefined, { dateStyle: "medium" })}. `}
+          Keep it like a password. If you lose it, revoke it and create another.
         </p>
       </div>
       <div>

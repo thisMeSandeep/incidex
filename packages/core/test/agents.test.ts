@@ -1,5 +1,5 @@
 import { randomUUIDv7 } from "node:crypto";
-import { agentTokens } from "@incidex/db";
+import { agents, agentTokens } from "@incidex/db";
 import { eq, sql } from "drizzle-orm";
 import { afterEach, beforeAll, describe, expect, test, vi } from "vitest";
 import type { Actor } from "../src/actor";
@@ -8,6 +8,8 @@ import {
   authenticateAgentToken,
   createAgent,
   createAgentToken,
+  disableAgent,
+  enableAgent,
   listAgents,
   listAgentTokens,
   revokeAgentToken,
@@ -114,6 +116,8 @@ describe("who may manage agents and tokens", () => {
         createAgentToken(actor, { agentId, scope: "read" }),
         listAgentTokens(actor),
         revokeAgentToken(actor, { tokenId }),
+        disableAgent(actor, { agentId }),
+        enableAgent(actor, { agentId }),
       ];
       for (const attempt of attempts) {
         await expect(attempt).rejects.toThrow(Forbidden);
@@ -130,6 +134,9 @@ describe("who may manage agents and tokens", () => {
     await expect(revokeAgentToken(otherAdmin, { tokenId })).rejects.toThrow(
       NotFound,
     );
+    for (const change of [disableAgent, enableAgent]) {
+      await expect(change(otherAdmin, { agentId })).rejects.toThrow(NotFound);
+    }
     expect((await tokenRow(tokenId)).revokedAt).toBeNull();
     expect(await listAgentTokens(otherAdmin)).toEqual([]);
     expect((await listAgents(otherAdmin)).map((a) => a.id)).not.toContain(
@@ -337,5 +344,129 @@ describe("revokeAgentToken", () => {
     await expect(
       revokeAgentToken(admin, { tokenId: randomUUIDv7() }),
     ).rejects.toThrow(NotFound);
+  });
+});
+
+describe("disabling an agent", () => {
+  async function made() {
+    const name = `Off ${randomUUIDv7().slice(-6)}`;
+    const agent = await createAgent(admin, { name });
+    const token = () =>
+      createAgentToken(admin, { agentId: agent.id, scope: "read" });
+    return { agentId: agent.id, name, token };
+  }
+
+  test("stops every token on the next use, and enabling brings back only those that worked", async () => {
+    const { agentId, token } = await made();
+    const [kept, second, revoked] = [
+      await token(),
+      await token(),
+      await token(),
+    ];
+    await revokeAgentToken(admin, { tokenId: revoked.id });
+    await authenticateAgentToken(kept.token);
+
+    await disableAgent(responder, { agentId });
+    for (const { token } of [kept, second]) {
+      await expect(authenticateAgentToken(token)).rejects.toThrow(
+        /agent is disabled/,
+      );
+    }
+    // A revoked token learns nothing about its agent.
+    await expect(authenticateAgentToken(revoked.token)).rejects.toThrow(
+      /not valid/,
+    );
+    expect((await tokenRow(second.id)).lastUsedAt).toBeNull();
+
+    await enableAgent(responder, { agentId });
+    await authenticateAgentToken(kept.token);
+    await expect(authenticateAgentToken(revoked.token)).rejects.toThrow(
+      Unauthenticated,
+    );
+  });
+
+  test("two people at once, and again later: the first time is kept", async () => {
+    const { agentId } = await made();
+    const both = await Promise.all([
+      disableAgent(admin, { agentId }),
+      disableAgent(responder, { agentId }),
+    ]);
+    const again = await disableAgent(admin, { agentId });
+    for (const { disabledAt } of both) {
+      expect(disabledAt).toEqual(again.disabledAt);
+    }
+    await enableAgent(admin, { agentId });
+    expect((await enableAgent(admin, { agentId })).disabledAt).toBeNull();
+  });
+
+  test("it gets no new token, and its name stays taken", async () => {
+    const { agentId, name, token } = await made();
+    await disableAgent(admin, { agentId });
+    await expect(token()).rejects.toThrow(/Enable it first/);
+    await expect(createAgent(admin, { name })).rejects.toThrow(Conflict);
+    const listed = (await listAgents(admin)).find((a) => a.id === agentId);
+    expect(listed?.disabledAt).toBeInstanceOf(Date);
+    const [row] = await getDb()
+      .select()
+      .from(agents)
+      .where(eq(agents.id, agentId));
+    expect(row?.name).toBe(name);
+  });
+});
+
+describe("a token's end and label", () => {
+  test("works until it expires, and then says so", async () => {
+    const { id, token, expiresAt } = await createAgentToken(admin, {
+      agentId,
+      scope: "read",
+      expiresInDays: "30", // as a form sends it
+    });
+    const days = ((expiresAt?.getTime() ?? 0) - Date.now()) / 86_400_000;
+    expect(days).toBeGreaterThan(29.9);
+    expect(days).toBeLessThan(30.1);
+    await authenticateAgentToken(token);
+
+    const expire = getDb().update(agentTokens).set({ expiresAt: sql`now()` });
+    await expire.where(eq(agentTokens.id, id));
+    await expect(authenticateAgentToken(token)).rejects.toThrow(/has expired/);
+    // Once revoked it is like any other token that never was.
+    await revokeAgentToken(admin, { tokenId: id });
+    await expect(authenticateAgentToken(token)).rejects.toThrow(/not valid/);
+  });
+
+  test("both can be left out, as an empty form field too", async () => {
+    for (const empty of [{}, { label: "  ", expiresInDays: "" }]) {
+      const { id } = await createAgentToken(admin, {
+        agentId,
+        scope: "read",
+        ...empty,
+      });
+      expect(await tokenRow(id)).toMatchObject({
+        label: null,
+        expiresAt: null,
+      });
+    }
+  });
+
+  test("a label is one line, and listed", async () => {
+    const { id } = await createAgentToken(admin, {
+      agentId,
+      scope: "read",
+      label: " build\n server ",
+    });
+    const listed = (await listAgentTokens(admin)).find((t) => t.id === id);
+    expect(listed?.label).toBe("build server");
+  });
+
+  test.each([
+    { label: "x".repeat(61) },
+    { expiresInDays: 0 },
+    { expiresInDays: 1.5 },
+    { expiresInDays: 366 },
+    { expiresInDays: "soon" },
+  ])("refuses %j", async (more) => {
+    await expect(
+      createAgentToken(admin, { agentId, scope: "read", ...more }),
+    ).rejects.toThrow(ValidationFailed);
   });
 });

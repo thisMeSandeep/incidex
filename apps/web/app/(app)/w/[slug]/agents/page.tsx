@@ -8,11 +8,13 @@ import { ListSkeleton } from "@/components/skeleton";
 import { Badge } from "@/components/ui/badge";
 import { SCOPES } from "@/lib/agent-scopes";
 import { TOKEN_PLACEHOLDER } from "@/lib/agent-setup";
+import { tokenState, until } from "@/lib/agent-tokens";
 import { ago } from "@/lib/duration";
 import { mcpUrl } from "@/lib/mcp-url";
 import { requireWorkspace } from "@/lib/session";
 import { AddAgent } from "./add-agent";
 import { CreateToken } from "./create-token";
+import { DisableAgent } from "./disable-agent";
 import { RevokeToken } from "./revoke-token";
 import { SetupText } from "./setup-text";
 
@@ -73,8 +75,10 @@ async function Agents({ params }: { params: Promise<{ slug: string }> }) {
       ) : (
         agents.map((agent) => {
           const own = tokens.filter((token) => token.agentId === agent.id);
-          const active = own.filter((token) => !token.revokedAt);
-          const revoked = own.filter((token) => token.revokedAt);
+          const active = own.filter((token) => tokenState(token, now).works);
+          const ended = own.filter((token) => !tokenState(token, now).works);
+          const expired = ended.some((token) => !token.revokedAt);
+          const disabled = agent.disabledAt !== null;
           const used = own
             .map((token) => token.lastUsedAt)
             .filter((at) => at !== null)
@@ -96,13 +100,28 @@ async function Agents({ params }: { params: Promise<{ slug: string }> }) {
                       >
                         {agent.name}
                       </h2>
-                      {active.length > 0 ? (
+                      {disabled ? (
+                        <Badge variant="outline">Disabled</Badge>
+                      ) : active.length > 0 ? (
                         <Badge variant="success">Can connect</Badge>
                       ) : (
-                        <Badge variant="warning">Can't connect: no token</Badge>
+                        <Badge variant="warning">
+                          Can't connect:{" "}
+                          {expired ? "token expired" : "no token"}
+                        </Badge>
                       )}
                     </div>
                     <p className="text-[13px] text-muted-foreground">
+                      {agent.disabledAt && (
+                        <>
+                          Disabled{" "}
+                          <Age
+                            value={agent.disabledAt}
+                            text={ago(agent.disabledAt, now)}
+                          />
+                          : its tokens don't work ·{" "}
+                        </>
+                      )}
                       {used ? (
                         <>
                           Last used <Age value={used} text={ago(used, now)} />
@@ -113,12 +132,22 @@ async function Agents({ params }: { params: Promise<{ slug: string }> }) {
                     </p>
                   </div>
                 </div>
-                <CreateToken
-                  slug={slug}
-                  agentId={agent.id}
-                  agentName={agent.name}
-                  url={url}
-                />
+                <div className="flex items-center gap-2">
+                  <DisableAgent
+                    slug={slug}
+                    agentId={agent.id}
+                    agentName={agent.name}
+                    disabled={disabled}
+                  />
+                  {!disabled && (
+                    <CreateToken
+                      slug={slug}
+                      agentId={agent.id}
+                      agentName={agent.name}
+                      url={url}
+                    />
+                  )}
+                </div>
               </div>
               {active.length > 0 && (
                 <ul aria-label={`Tokens of ${agent.name}`}>
@@ -132,6 +161,7 @@ async function Agents({ params }: { params: Promise<{ slug: string }> }) {
                         slug={slug}
                         tokenId={token.id}
                         agentName={agent.name}
+                        label={token.label}
                         createdAt={token.createdAt.toISOString()}
                         lastUsedAt={token.lastUsedAt?.toISOString()}
                       />
@@ -139,13 +169,14 @@ async function Agents({ params }: { params: Promise<{ slug: string }> }) {
                   ))}
                 </ul>
               )}
-              {revoked.length > 0 && (
+              {ended.length > 0 && (
                 <details className="border-t px-4 py-3 text-[13px] text-muted-foreground">
                   <summary className="w-fit cursor-pointer">
-                    Revoked tokens ({revoked.length})
+                    {expired ? "Revoked and expired" : "Revoked"} tokens (
+                    {ended.length})
                   </summary>
                   <ul className="mt-2 flex flex-col gap-2">
-                    {revoked.map((token) => (
+                    {ended.map((token) => (
                       <li key={token.id}>
                         <TokenLine token={token} now={now} />
                       </li>
@@ -172,10 +203,20 @@ async function Agents({ params }: { params: Promise<{ slug: string }> }) {
 }
 
 function TokenLine({ token, now }: { token: Token; now: number }) {
-  const { createdAt, lastUsedAt, revokedAt } = token;
+  const { label, createdAt, lastUsedAt, revokedAt, expiresAt } = token;
+  const { expired, expiresSoon, unused } = tokenState(token, now);
   return (
     <div className="min-w-0 flex-[1_1_16rem]">
-      <p>{SCOPES[token.scope].label}</p>
+      <p className="flex flex-wrap items-center gap-x-2 gap-y-1">
+        <span className="wrap-anywhere">
+          {label && <span className="font-medium">{label} · </span>}
+          {SCOPES[token.scope].label}
+        </span>
+        {expiresSoon && <Badge variant="warning">Expires soon</Badge>}
+        {unused && (
+          <Badge variant="warning">Not used for 90 days: still needed?</Badge>
+        )}
+      </p>
       <p className="text-[13px] text-muted-foreground">
         Created <Age value={createdAt} text={ago(createdAt, now)} /> ·{" "}
         {lastUsedAt ? (
@@ -184,6 +225,16 @@ function TokenLine({ token, now }: { token: Token; now: number }) {
           </>
         ) : (
           "never used"
+        )}
+        {expiresAt && !revokedAt && (
+          <>
+            {" "}
+            · {expired ? "expired" : "expires"}{" "}
+            <Age
+              value={expiresAt}
+              text={expired ? ago(expiresAt, now) : until(expiresAt, now)}
+            />
+          </>
         )}
         {revokedAt && (
           <>

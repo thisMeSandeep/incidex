@@ -1,7 +1,7 @@
 // Around every tool call, resource read and prompt: who is calling, the rate limit, and the audit
 // log (step 7.2). Nothing may be answered from the database without it.
 import { type Actor, CoreError, recordAgentCall } from "@incidex/core";
-import type { AuditKind, AuditOutcome } from "@incidex/shared";
+import type { AgentTokenScope, AuditKind, AuditOutcome } from "@incidex/shared";
 import type { z } from "zod";
 import type { RateLimiter } from "./rate-limit";
 import { invalidArguments, TooManyCalls } from "./result";
@@ -10,6 +10,13 @@ import { invalidArguments, TooManyCalls } from "./result";
 export interface Caller {
   actor: Actor;
   tokenId: string;
+}
+
+/** Who is connected, by name: for the instructions an agent reads when it connects. */
+export interface Identity {
+  scope: AgentTokenScope;
+  agent: { name: string };
+  workspace: { name: string };
 }
 
 export interface McpContext {

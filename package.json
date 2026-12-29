@@ -21,8 +21,6 @@
     "db:migrate": "bun run --filter @incidex/db db:migrate",
     "db:seed": "bun run --filter @incidex/db db:seed",
     "db:seed:large": "bun packages/core/scripts/seed-large.ts",
-    "agent:create-token": "bun packages/core/scripts/agent-tokens.ts create",
-    "agent:revoke-token": "bun packages/core/scripts/agent-tokens.ts revoke",
     "db:studio": "bun run --filter @incidex/db db:studio"
   },
   "devDependencies": {

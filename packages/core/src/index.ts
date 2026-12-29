@@ -17,6 +17,8 @@ export {
   authenticateAgentToken,
   createAgent,
   createAgentToken,
+  disableAgent,
+  enableAgent,
   listAgents,
   listAgentTokens,
   revokeAgentToken,
