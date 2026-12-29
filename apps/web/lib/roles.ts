@@ -6,12 +6,12 @@ export const ROLE_CONFIG: Record<MemberRole, { label: string; means: string }> =
     admin: {
       label: "Admin",
       means:
-        "Everything a responder can do. Also invites people, changes roles, manages agents and deletes incidents.",
+        "Everything a responder can do. Also invites people, changes roles and deletes incidents.",
     },
     responder: {
       label: "Responder",
       means:
-        "Opens and leads incidents, and writes in them: timeline, findings, action items, solutions and postmortems.",
+        "Opens and leads incidents, and writes in them: timeline, findings, action items, solutions and postmortems. Also manages agents.",
     },
     viewer: {
       label: "Viewer",

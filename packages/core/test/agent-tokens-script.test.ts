@@ -25,15 +25,15 @@ function run(...args: string[]) {
 
 let admin: Awaited<ReturnType<typeof makeWorkspace>>["actor"];
 let who: string[];
-let asResponder: string[];
+let asViewer: string[];
 
 beforeAll(async () => {
   const ana = await makeUser("Ana");
   const made = await makeWorkspace(ana);
   admin = made.actor;
-  const bo = await addMember(made.workspace, "Bo", "responder");
+  const cy = await addMember(made.workspace, "Cy", "viewer");
   who = ["--workspace", made.workspace.slug, "--as", ana.email.toUpperCase()];
-  asResponder = ["--workspace", made.workspace.slug, "--as", bo.user.email];
+  asViewer = ["--workspace", made.workspace.slug, "--as", cy.user.email];
 });
 
 describe("agent-tokens", () => {
@@ -87,7 +87,7 @@ describe("agent-tokens", () => {
         ["create", ...who.slice(0, 2), "--as", "nobody@test.local", ...agent],
         /not a member/,
       ],
-      [["create", ...asResponder, ...agent], /role \(responder\) cannot/],
+      [["create", ...asViewer, ...agent], /role \(viewer\) cannot/],
       [["revoke", ...who, "--token", "junk"], /Unknown token/],
     ];
     for (const [args, message] of cases) {

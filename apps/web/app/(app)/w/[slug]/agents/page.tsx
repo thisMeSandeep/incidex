@@ -35,8 +35,8 @@ async function Agents({ params }: { params: Promise<{ slug: string }> }) {
       <main className="flex flex-col gap-3">
         <h1 className="text-2xl font-semibold">Agents</h1>
         <p className="text-sm text-muted-foreground">
-          Only admins of this workspace manage its agents. Ask one of them for a
-          token.
+          Only admins and responders of this workspace manage its agents. Ask
+          one of them for a token.
         </p>
       </main>
     );

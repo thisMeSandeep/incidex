@@ -56,8 +56,11 @@ export function RoleSelect({
       role === "admin" &&
       !(await ask({
         title: `Make yourself a ${next}?`,
-        description:
-          "You can no longer invite people, change roles or manage agents. Only another admin can make you an admin again.",
+        description: `You can no longer ${
+          next === "viewer"
+            ? "invite people, change roles, manage agents or work on incidents"
+            : "invite people, change roles or delete incidents"
+        }. Only another admin can make you an admin again.`,
         action: `Become a ${next}`,
       }))
     ) {

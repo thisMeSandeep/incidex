@@ -86,7 +86,9 @@ const PERMISSIONS = {
   // Record, edit and delete solutions (step 5.1); reading them is incidents.read. Agents only
   // record, on an incident, and edit their own (assertMayEdit); they never delete.
   "solutions.write": ["admin", "responder"],
-  "agents.manage": ["admin"], // create agents; create, list and revoke their tokens
+  // Create agents; create, list and revoke their tokens. People only (PEOPLE_ONLY), and no
+  // token can do more than a responder, so a responder gains nothing by making one.
+  "agents.manage": ["admin", "responder"],
   "members.read": ["admin", "responder", "viewer"],
   "members.manage": ["admin"], // invite, revoke invites, change roles, remove members
   "workspace.leave": ["admin", "responder", "viewer"],
@@ -94,7 +96,14 @@ const PERMISSIONS = {
 
 export type Action = keyof typeof PERMISSIONS;
 
+/**
+ * What no agent may do, although its role could: a read_write token acts as a responder, and an
+ * agent that made tokens could keep its access after its own was revoked.
+ */
+const PEOPLE_ONLY: readonly Action[] = ["agents.manage"];
+
 export function can(actor: Actor, action: Action): boolean {
+  if (actor.type === "agent" && PEOPLE_ONLY.includes(action)) return false;
   return (PERMISSIONS[action] as readonly MemberRole[]).includes(actor.role);
 }
 
@@ -102,7 +111,7 @@ export function assertCan(actor: Actor, action: Action): void {
   if (can(actor, action)) return;
   if (actor.type === "agent" && action.endsWith(".write")) {
     throw new Forbidden(
-      "This agent token is read-only (scope read), so it can't write. Ask a workspace admin for a token with scope read_write.",
+      "This agent token is read-only (scope read), so it can't write. Ask an admin or a responder of the workspace for a token with scope read_write.",
     );
   }
   throw new Forbidden(

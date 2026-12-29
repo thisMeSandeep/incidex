@@ -14,7 +14,7 @@ const MATRIX: Record<Action, MemberRole[]> = {
   "timelineEvents.write": ["admin", "responder"],
   "findings.write": ["admin", "responder"],
   "solutions.write": ["admin", "responder"],
-  "agents.manage": ["admin"],
+  "agents.manage": ["admin", "responder"],
   "members.read": ["admin", "responder", "viewer"],
   "members.manage": ["admin"],
   "workspace.leave": ["admin", "responder", "viewer"],
@@ -51,6 +51,7 @@ describe("what a refused agent is told", () => {
   it("something no token allows: ask a person, not for another token", () => {
     const writer: Actor = { ...agent, role: "responder" };
     for (const actor of [agent, writer]) {
+      expect(can(actor, "agents.manage")).toBe(false);
       expect(() => assertCan(actor, "agents.manage")).toThrow(/Ask a person/);
     }
   });

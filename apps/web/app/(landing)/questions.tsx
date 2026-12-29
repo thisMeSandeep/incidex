@@ -17,7 +17,7 @@ const QUESTIONS = [
   {
     asked: "Can someone follow along without changing anything?",
     answer:
-      "Yes. A viewer sees everything live and can edit nothing. Responders work on incidents, and admins also manage members and agents.",
+      "Yes. A viewer sees everything live and can edit nothing. Responders work on incidents and manage agents, and admins also manage members.",
   },
   {
     asked: "What if my connection drops in the middle?",

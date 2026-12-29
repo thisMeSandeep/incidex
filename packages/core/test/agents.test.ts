@@ -88,9 +88,26 @@ describe("createAgent", () => {
 });
 
 describe("who may manage agents and tokens", () => {
-  test("only admins: not responders, viewers or agents", async () => {
+  test("a responder does all of it, also with a token someone else made", async () => {
     const { id: tokenId } = await newToken();
-    for (const actor of [responder, viewer, agentActor]) {
+    const agent = await createAgent(responder, { name: "Bo's agent" });
+    expect((await listAgents(responder)).map((a) => a.id)).toContain(agent.id);
+    const { id, token } = await createAgentToken(responder, {
+      agentId: agent.id,
+      scope: "read_write",
+    });
+    expect((await authenticateAgentToken(token)).actor.role).toBe("responder");
+    expect((await listAgentTokens(responder)).map((t) => t.id)).toEqual(
+      expect.arrayContaining([id, tokenId]),
+    );
+    await revokeAgentToken(responder, { tokenId });
+    expect((await tokenRow(tokenId)).revokedAt).not.toBeNull();
+  });
+
+  test("not viewers, and not agents, also with a read_write token", async () => {
+    const { id: tokenId } = await newToken();
+    expect(agentActor.role).toBe("responder");
+    for (const actor of [viewer, agentActor]) {
       const attempts = [
         createAgent(actor, { name: "Mine" }),
         listAgents(actor),

@@ -322,8 +322,8 @@ export const invitations = pgTable(
 );
 
 /**
- * A coding agent that works in one workspace (step 2.1). Not a user and not a member: an admin
- * creates it and names it (3.2 script, 7.3 page), and it authenticates with a token (3.2).
+ * A coding agent that works in one workspace (step 2.1). Not a user and not a member: a person
+ * (admin or responder) creates it and names it (3.2 script, 7.3 page), and it authenticates with a token (3.2).
  * Rows it writes point at it through created_by_agent_id (docs/06-data-model.md §4.4).
  */
 export const agents = pgTable(
@@ -333,9 +333,9 @@ export const agents = pgTable(
     workspaceId: uuid("workspace_id")
       .notNull()
       .references(() => workspaces.id, { onDelete: "cascade" }),
-    // Given by the admin, never by the agent itself; shown as author, in presence and audit.
+    // Given by a person, never by the agent itself; shown as author, in presence and audit.
     name: text("name").notNull(),
-    // The admin who set it up. No cascade, like incident authors.
+    // Who set it up. No cascade, like incident authors.
     createdByUserId: uuid("created_by_user_id")
       .notNull()
       .references(() => users.id),

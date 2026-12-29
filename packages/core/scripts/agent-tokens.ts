@@ -3,8 +3,8 @@
 //   bun run agent:create-token --workspace acme --as ana@acme.test --agent "Claude Code" --scope read_write
 //   bun run agent:revoke-token --workspace acme --as ana@acme.test [--token <token id>]
 //
-// Not a security boundary: whoever runs it already holds DATABASE_URL. `--as` names the admin
-// who is accountable for the token, and that admin's permissions are checked like anyone's.
+// Not a security boundary: whoever runs it already holds DATABASE_URL. `--as` names the member
+// (admin or responder) who is accountable for the token, and that member's permissions are checked like anyone's.
 import { parseArgs } from "node:util";
 import type { Actor } from "../src/actor";
 import {
@@ -20,8 +20,8 @@ import * as membersData from "../src/members/data";
 import * as workspacesData from "../src/workspaces/data";
 
 const USAGE = `Usage:
-  bun run agent:create-token --workspace <slug> --as <admin email> --agent <name> --scope read|read_write
-  bun run agent:revoke-token --workspace <slug> --as <admin email> [--token <token id>]
+  bun run agent:create-token --workspace <slug> --as <member email> --agent <name> --scope read|read_write
+  bun run agent:revoke-token --workspace <slug> --as <member email> [--token <token id>]
       without --token: lists the workspace's tokens and their ids`;
 
 /** A mistake by the person running this: shown without a stack trace. */

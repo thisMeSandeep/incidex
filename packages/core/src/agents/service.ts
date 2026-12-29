@@ -13,8 +13,8 @@ import { hashToken, newToken } from "../secrets";
 import { parse } from "../validate";
 import * as agentsData from "./data";
 
-// Admins create agents and their tokens (docs/06-data-model.md §4.4, §4.8). A token works
-// until it is revoked; it does not depend on the admin who made it staying in the workspace.
+// Admins and responders create agents and their tokens (docs/06-data-model.md §4.4, §4.8). A token works
+// until it is revoked; it does not depend on the person who made it staying in the workspace.
 
 /** What each scope lets an agent do, as the member role with the same permissions. */
 const ROLE_OF_SCOPE: Record<AgentTokenScope, MemberRole> = {
@@ -25,7 +25,7 @@ const ROLE_OF_SCOPE: Record<AgentTokenScope, MemberRole> = {
 // Recording every use would turn every read into a write. The SQL checks this again.
 const TOUCH_INTERVAL_MS = 60_000;
 
-/** Sets up an agent. The admin names it; the agent never names itself. */
+/** Sets up an agent. A person names it; the agent never names itself. */
 export async function createAgent(actor: Actor, input: unknown) {
   const { name } = parse(createAgentSchema, input);
   assertCan(actor, "agents.manage");
@@ -135,7 +135,7 @@ export async function authenticateAgentToken(token: unknown) {
 
 function invalidToken() {
   return new Unauthenticated(
-    "This agent token is not valid: it is wrong, or it was revoked. Ask a workspace admin for a new one.",
+    "This agent token is not valid: it is wrong, or it was revoked. Ask an admin or a responder of the workspace for a new one.",
   );
 }
 

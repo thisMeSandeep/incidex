@@ -443,7 +443,9 @@ test("a viewer reads, and is told who can do the rest", async ({ browser }) => {
   await expect(page.getByRole("list", { name: "Members" })).toBeVisible();
   await expect(page.getByRole("combobox")).toHaveCount(0);
   await page.goto(at("agents"));
-  await expect(page.getByText("Only admins of this workspace")).toBeVisible();
+  await expect(
+    page.getByText("Only admins and responders of this workspace"),
+  ).toBeVisible();
 });
 
 test("an empty workspace says what belongs here", async ({ browser }) => {
