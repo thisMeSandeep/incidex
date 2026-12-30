@@ -16,6 +16,8 @@ export interface Question {
   description?: string;
   /** The button that says yes: a verb, like "Delete". */
   action: string;
+  /** It destroys nothing: the button is not red. */
+  harmless?: boolean;
 }
 
 /**
@@ -80,7 +82,10 @@ export function useConfirm(): {
           <AlertDialogClose render={<Button variant="outline" />}>
             Cancel
           </AlertDialogClose>
-          <Button variant="destructive" onClick={() => close(true)}>
+          <Button
+            variant={question?.harmless ? "default" : "destructive"}
+            onClick={() => close(true)}
+          >
             {question?.action}
           </Button>
         </div>

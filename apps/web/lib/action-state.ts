@@ -16,6 +16,12 @@ export interface ActionState {
   values?: Record<string, string>;
 }
 
+/** What publishing a postmortem returns (step 8.2). */
+export interface PublishState extends ActionState {
+  /** The saved document is behind the page: the same request may work in a moment. */
+  notSavedYet?: boolean;
+}
+
 /** What creating an agent token returns. The one time the token itself is sent anywhere. */
 export interface AgentTokenState extends ActionState {
   created?: {

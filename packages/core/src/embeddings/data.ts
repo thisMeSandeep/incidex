@@ -1,12 +1,25 @@
 // Embedding queries (step 5.3, CLAUDE.md rule 8). Every function filters by workspace_id,
 // except findMissing: the worker's sweep looks across workspaces (no actor, no request), and
 // each job it queues then reads its row by workspace and id.
-import { type Executor, incidents, solutions } from "@incidex/db";
-import { and, eq, isNull, lt, ne, or, type SQL, sql } from "drizzle-orm";
+import {
+  type Executor,
+  incidents,
+  publishedPostmortems,
+  solutions,
+} from "@incidex/db";
+import {
+  type AnyColumn,
+  and,
+  eq,
+  isNull,
+  lt,
+  ne,
+  or,
+  type SQL,
+  sql,
+} from "drizzle-orm";
 
 type SearchTable = typeof solutions | typeof incidents;
-
-export type EmbeddingKind = "solution" | "incident";
 
 /** The text an embedding is made from, and the embedding the row has now. */
 export interface SolutionSource {
@@ -19,6 +32,11 @@ export interface SolutionSource {
 export interface IncidentSource {
   title: string;
   description: string;
+}
+/** A published postmortem (step 8.2). */
+export interface PostmortemSource {
+  title: string;
+  text: string;
 }
 type Current = { embeddingModel: string | null };
 
@@ -111,6 +129,50 @@ export async function storeIncidentEmbedding(
   return rows.length > 0;
 }
 
+export async function findPostmortemSource(
+  db: Executor,
+  workspaceId: string,
+  incidentId: string,
+): Promise<(PostmortemSource & Current) | undefined> {
+  const [row] = await db
+    .select({
+      title: publishedPostmortems.title,
+      text: publishedPostmortems.text,
+      embeddingModel: publishedPostmortems.embeddingModel,
+    })
+    .from(publishedPostmortems)
+    .where(
+      and(
+        eq(publishedPostmortems.workspaceId, workspaceId),
+        eq(publishedPostmortems.incidentId, incidentId),
+      ),
+    );
+  return row;
+}
+
+export async function storePostmortemEmbedding(
+  db: Executor,
+  workspaceId: string,
+  incidentId: string,
+  source: PostmortemSource,
+  embedding: number[],
+  model: string,
+) {
+  const rows = await db
+    .update(publishedPostmortems)
+    .set({ embedding, embeddingModel: model })
+    .where(
+      and(
+        eq(publishedPostmortems.workspaceId, workspaceId),
+        eq(publishedPostmortems.incidentId, incidentId),
+        eq(publishedPostmortems.title, source.title),
+        eq(publishedPostmortems.text, source.text),
+      ),
+    )
+    .returning({ id: publishedPostmortems.incidentId });
+  return rows.length > 0;
+}
+
 /**
  * For an UPDATE's SET: keeps the embedding when `same` (the new text equals the old; SET
  * expressions see the row before the update) and clears it otherwise, so an edited row never
@@ -138,28 +200,38 @@ export async function findMissing(
   quietSeconds: number,
   limit: number,
 ) {
-  const missing = (table: SearchTable) =>
+  const missing = (
+    table: SearchTable | typeof publishedPostmortems,
+    id: AnyColumn,
+    changedAt: AnyColumn,
+  ) =>
     db
-      .select({ workspaceId: table.workspaceId, id: table.id })
+      .select({
+        workspaceId: sql<string>`${table.workspaceId}`,
+        id: sql<string>`${id}`,
+      })
       .from(table)
       .where(
         and(
           or(isNull(table.embeddingModel), ne(table.embeddingModel, model)),
-          lt(
-            table.updatedAt,
-            sql`now() - make_interval(secs => ${quietSeconds})`,
-          ),
+          lt(changedAt, sql`now() - make_interval(secs => ${quietSeconds})`),
         ),
       )
-      .orderBy(table.updatedAt)
+      .orderBy(sql`${changedAt}`)
       .limit(limit);
-  const [solutionRows, incidentRows] = await Promise.all([
-    missing(solutions),
-    missing(incidents),
+  const [solutionRows, incidentRows, postmortemRows] = await Promise.all([
+    missing(solutions, solutions.id, solutions.updatedAt),
+    missing(incidents, incidents.id, incidents.updatedAt),
+    missing(
+      publishedPostmortems,
+      publishedPostmortems.incidentId,
+      publishedPostmortems.publishedAt,
+    ),
   ]);
   return [
     ...solutionRows.map((r) => ({ kind: "solution" as const, ...r })),
     ...incidentRows.map((r) => ({ kind: "incident" as const, ...r })),
+    ...postmortemRows.map((r) => ({ kind: "postmortem" as const, ...r })),
   ];
 }
 
@@ -194,6 +266,24 @@ export interface FusedSearch {
 }
 
 /**
+ * Where a search looks. An incident is also found by its published postmortem (step 8.2): that
+ * is a second text of the same incident, and the better of the two counts.
+ */
+const textsOf = (table: SearchTable) =>
+  table === incidents
+    ? [
+        { from: incidents, id: incidents.id },
+        { from: publishedPostmortems, id: publishedPostmortems.incidentId },
+      ]
+    : [{ from: table, id: table.id }];
+
+const unionAll = (queries: SQL[]) =>
+  sql.join(
+    queries.map((query) => sql`(${query})`),
+    sql` UNION ALL `,
+  );
+
+/**
  * One query: the best keyword matches (GIN, ts_rank) and the nearest embeddings (HNSW, cosine
  * distance) of one workspace, merged by reciprocal rank fusion: each row scores 1/(60 + rank)
  * in each list it is in, and the sums are ranked. Ranks, not scores, are added, so the two
@@ -204,33 +294,42 @@ export function fusedSearchQuery(
   workspaceId: string,
   search: FusedSearch,
 ): SQL {
-  const exclude = search.excludeId
-    ? sql`AND ${table.id} <> ${search.excludeId}`
-    : sql``;
+  const texts = textsOf(table);
+  const most = sql.raw(String(CANDIDATES));
+  const exclude = (id: AnyColumn) =>
+    search.excludeId ? sql`AND ${id} <> ${search.excludeId}` : sql``;
   const keyword = search.text
-    ? sql`SELECT ${table.id} AS id,
-               row_number() OVER (ORDER BY ts_rank(${table.search}, q, 1) DESC, ${table.id} DESC) AS rank
-          FROM ${table}, websearch_to_tsquery('english', ${search.text}) AS q
-          WHERE ${table.workspaceId} = ${workspaceId} AND ${table.search} @@ q ${exclude}
-          ORDER BY rank
-          LIMIT ${sql.raw(String(CANDIDATES))}`
+    ? sql`SELECT id, row_number() OVER (ORDER BY max(score) DESC, id DESC) AS rank
+          FROM (${unionAll(
+            texts.map(
+              ({ from, id }) =>
+                sql`SELECT ${id} AS id, ts_rank(${from.search}, q, 1) AS score
+                    FROM ${from}, websearch_to_tsquery('english', ${search.text}) AS q
+                    WHERE ${from.workspaceId} = ${workspaceId} AND ${from.search} @@ q ${exclude(id)}
+                    ORDER BY score DESC, id DESC
+                    LIMIT ${most}`,
+            ),
+          )}) AS found
+          GROUP BY id`
     : sql`SELECT NULL::uuid AS id, NULL::bigint AS rank WHERE false`;
-  const vector = search.meaning
-    ? sql`${JSON.stringify(search.meaning.vector)}::vector`
-    : undefined;
-  const meaning =
-    search.meaning && vector
-      ? sql`SELECT id, row_number() OVER (ORDER BY distance, id DESC) AS rank, distance
-            FROM (
-              SELECT ${table.id} AS id, ${table.embedding} <=> ${vector} AS distance
-              FROM ${table}
-              WHERE ${table.workspaceId} = ${workspaceId}
-                AND ${table.embeddingModel} = ${search.meaning.model} ${exclude}
-              ORDER BY ${table.embedding} <=> ${vector}
-              LIMIT ${sql.raw(String(CANDIDATES))}
-            ) AS nearest
-            WHERE distance <= ${search.maxDistance}`
-      : sql`SELECT NULL::uuid AS id, NULL::bigint AS rank, NULL::float8 AS distance WHERE false`;
+  const { meaning: query } = search;
+  const vector = query && sql`${JSON.stringify(query.vector)}::vector`;
+  const meaning = query
+    ? sql`SELECT id, row_number() OVER (ORDER BY min(distance), id DESC) AS rank, min(distance) AS distance
+          FROM (${unionAll(
+            texts.map(
+              ({ from, id }) =>
+                sql`SELECT ${id} AS id, ${from.embedding} <=> ${vector} AS distance
+                    FROM ${from}
+                    WHERE ${from.workspaceId} = ${workspaceId}
+                      AND ${from.embeddingModel} = ${query.model} ${exclude(id)}
+                    ORDER BY ${from.embedding} <=> ${vector}
+                    LIMIT ${most}`,
+            ),
+          )}) AS nearest
+          WHERE distance <= ${search.maxDistance}
+          GROUP BY id`
+    : sql`SELECT NULL::uuid AS id, NULL::bigint AS rank, NULL::float8 AS distance WHERE false`;
   const k = sql.raw(String(RRF_K));
   return sql`WITH keyword AS (${keyword}), meaning AS (${meaning})
     SELECT coalesce(keyword.id, meaning.id) AS id,

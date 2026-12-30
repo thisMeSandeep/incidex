@@ -111,6 +111,12 @@ export {
   countOpenIncidents,
   overview,
 } from "./overview/service";
+export {
+  type PublishedPostmortem,
+  publishedPostmortem,
+  publishPostmortem,
+  unpublishPostmortem,
+} from "./postmortem/publish";
 export { type Postmortem, readPostmortem } from "./postmortem/read";
 export {
   type DraftDocument,

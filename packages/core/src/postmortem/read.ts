@@ -69,7 +69,7 @@ export async function readPostmortem(
 type XmlNode = ReturnType<Y.XmlFragment["toArray"]>[number];
 
 /** One line per paragraph; what is in a list item starts with "- ". */
-function blocksText(parent: Y.XmlFragment): string {
+export function blocksText(parent: Y.XmlFragment): string {
   return (parent.toArray() as XmlNode[])
     .map(blockText)
     .filter((text) => text.trim())

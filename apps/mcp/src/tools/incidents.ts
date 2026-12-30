@@ -161,7 +161,7 @@ export function registerIncidentTools(
       name: "search_similar_incidents",
       title: "Search similar incidents",
       description:
-        "Find past or open incidents like this one: the same problem may have happened before, and how it ended tells you where to look. By incidentId (closest in meaning) or by q (keywords and meaning). Returns JSON: items, best first, each with title, description, severity, status, times, how it matched (matchedBy, similarity 0 to 1), and the solutions recorded on it (read them with solution://<id>). Similar is not the same: check before you rely on it.",
+        "Find past or open incidents like this one: the same problem may have happened before, and how it ended tells you where to look. By incidentId (closest in meaning) or by q (keywords and meaning). Returns JSON: items, best first, each with title, description, severity, status, times, how it matched (matchedBy, similarity 0 to 1), the solutions recorded on it (read them with solution://<id>), and hasPublishedPostmortem: if true, what people concluded is in postmortem://<incident id>. A published postmortem is searched too, so an incident can match by its cause. Similar is not the same: check before you rely on it.",
       input: similarInput,
     },
     async (actor, input) => {

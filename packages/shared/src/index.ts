@@ -1165,6 +1165,24 @@ export const draftPostmortemSchema = z.object({
   section: postmortemFieldSchema.optional(),
 });
 
+/** The longest postmortem that can be published, as plain text: seven full sections fit. */
+export const PUBLISHED_POSTMORTEM_MAX = 300_000;
+
+/** What the person sees as published: 0 for nothing. Refused if it is another by now. */
+const publishedVersionSchema = z.coerce.number().int().min(0);
+
+/** `body`: the text the person sees (postmortemBody), so nothing else is published. */
+export const publishPostmortemSchema = z.object({
+  incidentId: z.uuid("incidentId must be a UUID"),
+  version: publishedVersionSchema,
+  body: z.string(),
+});
+
+export const unpublishPostmortemSchema = z.object({
+  incidentId: z.uuid("incidentId must be a UUID"),
+  version: publishedVersionSchema,
+});
+
 /**
  * The postmortem's two marks, as they are saved: attributes on the text in the Yjs document,
  * `eventRef: { eventId }` and `aiGenerated: {}`. The editor and the draft job both write them.

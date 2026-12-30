@@ -32,7 +32,7 @@ import { getDb } from "../db";
 import { databaseEnv, redisEnv } from "../env";
 import { publishSuggestionsChanged } from "../events/service";
 import { usableRedis } from "../redis";
-import type { IncidentSource, SolutionSource } from "./data";
+import type { IncidentSource, PostmortemSource, SolutionSource } from "./data";
 import * as data from "./data";
 
 export type { EmbeddingTarget };
@@ -101,6 +101,22 @@ export async function embedRow(
     );
     return stored ? "stored" : "changed";
   }
+  if (target.kind === "postmortem") {
+    const row = await data.findPostmortemSource(db, workspaceId, id);
+    if (!row) return "gone";
+    if (row.embeddingModel === embedder.model) return "current";
+    const { embeddingModel: _, ...source } = row;
+    const vector = await embedText(embedder, postmortemText(source));
+    const stored = await data.storePostmortemEmbedding(
+      db,
+      workspaceId,
+      id,
+      source,
+      vector,
+      embedder.model,
+    );
+    return stored ? "stored" : "changed";
+  }
   const row = await data.findIncidentSource(db, workspaceId, id);
   if (!row) return "gone";
   if (row.embeddingModel === embedder.model) return "current";
@@ -135,6 +151,11 @@ export function solutionText(s: SolutionSource): string {
 
 export function incidentText(i: IncidentSource): string {
   return [i.title, i.description].filter(Boolean).join("\n\n");
+}
+
+/** Cut to MAX_CHARS like the others: the summary, impact and causes come first. */
+export function postmortemText(p: PostmortemSource): string {
+  return `${p.title}\n\n${p.text}`;
 }
 
 /** Masks secrets, cuts to MAX_CHARS, embeds, and checks the size fits the column. */

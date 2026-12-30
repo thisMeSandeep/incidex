@@ -28,7 +28,8 @@ export interface QueueDefinition<T> {
 }
 
 const embeddingTarget = z.object({
-  kind: z.enum(["solution", "incident"]),
+  // "postmortem": the published copy, by its incident's id (step 8.2).
+  kind: z.enum(["solution", "incident", "postmortem"]),
   workspaceId: z.uuid(),
   id: z.uuid(),
 });

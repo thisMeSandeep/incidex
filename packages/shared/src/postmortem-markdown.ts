@@ -56,6 +56,17 @@ export function postmortemMarkdown(
     `# Postmortem: ${escapeText(facts.title.replace(/\s+/g, " ").trim())}`,
     lines.join("\n"),
   ];
+  return `${[...parts, postmortemBody(section)].join("\n\n")}\n`;
+}
+
+/**
+ * The sections alone. Two documents that read the same give the same text, so this also tells
+ * whether the saved or the published postmortem is what a page shows.
+ */
+export function postmortemBody(
+  section: (field: PostmortemField) => Fragment,
+): string {
+  const parts: string[] = [];
   for (const { field, title } of POSTMORTEM_SECTIONS) {
     const content = section(field);
     const text = blocks(content.toArray());
@@ -66,7 +77,7 @@ export function postmortemMarkdown(
     }
     parts.push(text || "*Nothing written.*");
   }
-  return `${parts.join("\n\n")}\n`;
+  return parts.join("\n\n");
 }
 
 /** "postmortem-2026-12-30-checkout-returns-500.md". Letters of any script stay. */

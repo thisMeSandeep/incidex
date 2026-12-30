@@ -6,6 +6,7 @@ import {
   NotFound,
   postmortemDraftAvailable,
   postmortemState,
+  publishedPostmortem,
 } from "@incidex/core";
 import { documentName } from "@incidex/shared";
 import Link from "next/link";
@@ -25,6 +26,7 @@ import { LiveConnection } from "../live-connection";
 import type { TimelineRow } from "../live-timeline";
 import { ExportButton } from "./export-button";
 import { PostmortemEditor } from "./postmortem-editor";
+import { PublishButton, PublishedNote } from "./publish";
 import type { SuggestionRow } from "./suggestions";
 
 // The incident's postmortem (step 6.3), on its own page: a second shared document, so this page
@@ -48,15 +50,17 @@ async function Postmortem({
   const { actor, user, workspace } = await requireWorkspace(slug);
   const ids = { incidentId: id };
   // Another workspace's incident, an unknown id or a mangled URL: the same 404.
-  const [incident, postmortem, events, suggestions] = await Promise.all([
-    getIncident(actor, ids),
-    postmortemState(actor, ids),
-    listTimelineEvents(actor, ids),
-    listPostmortemSuggestions(actor, ids),
-  ]).catch((error) => {
-    if (error instanceof NotFound) notFound();
-    throw error;
-  });
+  const [incident, postmortem, events, suggestions, published] =
+    await Promise.all([
+      getIncident(actor, ids),
+      postmortemState(actor, ids),
+      listTimelineEvents(actor, ids),
+      listPostmortemSuggestions(actor, ids),
+      publishedPostmortem(actor, ids),
+    ]).catch((error) => {
+      if (error instanceof NotFound) notFound();
+      throw error;
+    });
   const canWrite = can(actor, "incidents.write");
 
   const back = `/w/${slug}/incidents/${incident.id}`;
@@ -66,7 +70,7 @@ async function Postmortem({
     incident.resolvedAt &&
     duration(incident.resolvedAt.getTime() - incident.startedAt.getTime());
 
-  const heading = (action?: ReactNode) => (
+  const heading = (actions?: ReactNode, note?: ReactNode) => (
     <header className="flex flex-col items-start gap-2 pb-4">
       <Link
         href={back}
@@ -78,7 +82,7 @@ async function Postmortem({
         <h1 className="text-[22px] leading-tight font-medium tracking-tight @xl:text-[28px]">
           Postmortem
         </h1>
-        {action}
+        {actions && <div className="flex flex-wrap gap-2">{actions}</div>}
       </div>
       <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[13px] text-muted-foreground">
         <SeverityBadge severity={incident.severity} />
@@ -92,6 +96,7 @@ async function Postmortem({
           </span>
         )}
       </p>
+      {note}
     </header>
   );
 
@@ -136,16 +141,33 @@ async function Postmortem({
       >
         <main data-wide className="@container flex flex-col">
           {heading(
-            <ExportButton
-              facts={{
-                title: incident.title,
-                severity: incident.severity,
-                status: label,
-                startedAt: incident.startedAt,
-                resolvedAt: incident.resolvedAt,
-                duration: took,
-              }}
-            />,
+            <>
+              <ExportButton
+                facts={{
+                  title: incident.title,
+                  severity: incident.severity,
+                  status: label,
+                  startedAt: incident.startedAt,
+                  resolvedAt: incident.resolvedAt,
+                  duration: took,
+                }}
+              />
+              {canWrite && (
+                <PublishButton
+                  slug={slug}
+                  incidentId={incident.id}
+                  published={published}
+                />
+              )}
+            </>,
+            published && (
+              <PublishedNote
+                slug={slug}
+                incidentId={incident.id}
+                published={published}
+                reopened={incident.status !== "resolved"}
+              />
+            ),
           )}
           <PostmortemEditor
             slug={slug}

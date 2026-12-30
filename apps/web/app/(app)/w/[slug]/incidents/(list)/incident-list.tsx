@@ -217,7 +217,8 @@ function IncidentRow({
   search: string;
   now: number;
 }) {
-  const { commanderName, severity, status, excerpt } = incident;
+  const { commanderName, severity, status, excerpt, postmortemExcerpt } =
+    incident;
   const startedAt = new Date(incident.startedAt);
   const lasted =
     incident.resolvedAt &&
@@ -239,6 +240,12 @@ function IncidentRow({
         {excerpt && (
           <p className="mt-0.5 line-clamp-1 text-[13px] wrap-anywhere text-muted-foreground">
             …<Highlight text={excerpt} search={search} />…
+          </p>
+        )}
+        {!excerpt && postmortemExcerpt && (
+          <p className="mt-0.5 line-clamp-2 text-[13px] wrap-anywhere text-muted-foreground">
+            In its postmortem: …
+            <Highlight text={postmortemExcerpt} search={search} />…
           </p>
         )}
         <div className="mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-[13px] text-muted-foreground @3xl:hidden">

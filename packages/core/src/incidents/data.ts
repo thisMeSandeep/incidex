@@ -1,6 +1,11 @@
 // Incident queries (CLAUDE.md rule 8): SQL only, no actor, no permission checks. Every
 // function filters by workspace_id.
-import { type Executor, incidents, users } from "@incidex/db";
+import {
+  type Executor,
+  incidents,
+  publishedPostmortems,
+  users,
+} from "@incidex/db";
 import {
   type IncidentSort,
   type IncidentStatus,
@@ -89,6 +94,16 @@ export async function findIncident(
   return row;
 }
 
+/** The incident's published postmortem, if it has one (step 8.2). At most one row: its key. */
+const itsPostmortem = and(
+  eq(publishedPostmortems.workspaceId, incidents.workspaceId),
+  eq(publishedPostmortems.incidentId, incidents.id),
+);
+
+/** Full text: the incident's own words, or its published postmortem's. */
+const matchesText = (query: SQL) =>
+  sql`(${incidents.search} @@ ${query} OR EXISTS (SELECT 1 FROM ${publishedPostmortems} WHERE ${itsPostmortem} AND ${publishedPostmortems.search} @@ ${query}))`;
+
 interface ListFilters {
   statuses?: IncidentStatus[];
   severities?: Severity[];
@@ -109,9 +124,7 @@ function matching(workspaceId: string, filters: ListFilters): SQL[] {
     // A search of only stop words ("the", "a") parses to an empty query, which matches no
     // row; numnode() = 0 detects that, and the search is ignored instead.
     const query = sql`websearch_to_tsquery('english', ${filters.search})`;
-    conditions.push(
-      sql`(numnode(${query}) = 0 OR ${incidents.search} @@ ${query})`,
-    );
+    conditions.push(sql`(numnode(${query}) = 0 OR ${matchesText(query)})`);
   }
   return conditions;
 }
@@ -177,7 +190,7 @@ function matchingPage(workspaceId: string, filters: PageFilters): SQL[] {
     const parts = and(...words.map((word) => contains(text, word)));
     // Full text as well, for other forms of a word ("failing" finds "fails").
     conditions.push(
-      sql`(${parts} OR ${incidents.search} @@ websearch_to_tsquery('english', ${search}))`,
+      sql`(${parts} OR ${matchesText(sql`websearch_to_tsquery('english', ${search})`)})`,
     );
   }
   return conditions;
@@ -223,6 +236,15 @@ export function listPage(
     (word) =>
       sql`CASE WHEN NOT ${contains(shown, word)} AND ${contains(incidents.description, word)} THEN substring(${incidents.description} from greatest(strpos(lower(${incidents.description}), lower(${word})) - 40, 1) for 160) END`,
   );
+  // Found by its postmortem alone: the place there, as plain text (no tags around the words).
+  const query = sql`websearch_to_tsquery('english', ${filters.search ?? ""})`;
+  const inPostmortem = filters.search
+    ? sql<
+        string | null
+      >`(SELECT ts_headline('english', ${publishedPostmortems.text}, ${query}, 'StartSel="", StopSel="", MaxFragments=1, MinWords=6, MaxWords=14')
+         FROM ${publishedPostmortems}
+         WHERE ${itsPostmortem} AND ${publishedPostmortems.search} @@ ${query} AND NOT ${incidents.search} @@ ${query})`
+    : sql<string | null>`NULL::text`;
   const direction = filters.order === "asc" ? sql`ASC` : sql`DESC`;
   return db
     .select({
@@ -237,6 +259,7 @@ export function listPage(
       excerpt: sql<
         string | null
       >`coalesce(${sql.join([...excerpts, sql`NULL::text`, sql`NULL::text`], sql`, `)})`,
+      postmortemExcerpt: inPostmortem,
     })
     .from(incidents)
     .leftJoin(commander, eq(commander.id, incidents.commanderId))
@@ -417,8 +440,10 @@ export function findIncidentSummaries(
       status: incidents.status,
       startedAt: incidents.startedAt,
       resolvedAt: incidents.resolvedAt,
+      hasPublishedPostmortem: sql<boolean>`${publishedPostmortems.incidentId} IS NOT NULL`,
     })
     .from(incidents)
+    .leftJoin(publishedPostmortems, itsPostmortem)
     .where(
       and(eq(incidents.workspaceId, workspaceId), inArray(incidents.id, ids)),
     );

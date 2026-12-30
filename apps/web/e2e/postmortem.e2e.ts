@@ -268,6 +268,47 @@ test("downloads as Markdown what is on the page, also before it is saved", async
   await setDraft(page, "impact", null);
 });
 
+test("publishing puts the postmortem in search, until it is taken back", async ({
+  browser,
+}) => {
+  const page = await openAs(browser, "hana");
+  const button = (name: string) =>
+    page.getByRole("main").getByRole("button", { name, exact: true });
+  const dialog = page.getByRole("alertdialog");
+  // Asked for right after typing: it waits for the save by itself.
+  await write(page, "rootCauses", "<p>A runaway zeppelin batch</p>");
+  await button("Publish").click();
+  await dialog.getByRole("button", { name: "Publish" }).click();
+  await expect(page.getByText("Published. Search finds it now.")).toBeVisible({
+    timeout: 20_000,
+  });
+  await expect(button("Published")).toBeDisabled();
+  await expect(page.getByText(/^Published .+ by Hana\.$/)).toBeVisible();
+
+  // A viewer sees that it is published, and cannot change that.
+  const jo = await openAs(browser, "jo");
+  await expect(
+    jo.getByText(/^Published .+ by Hana\./).filter({ visible: true }),
+  ).toBeVisible();
+  await expect(jo.getByRole("button", { name: /ublish/ })).toHaveCount(0);
+  await jo.goto(`/w/${seeded().shared}/incidents?q=zeppelins`);
+  await expect(
+    jo
+      .getByText(/In its postmortem: [\s\S]*zeppelin batch/)
+      .filter({ visible: true }),
+  ).toBeVisible();
+
+  await write(page, "rootCauses", "<p>A runaway airship batch</p>");
+  await expect(page.getByText(/Later changes are not published/)).toBeVisible();
+  await expect(button("Publish changes")).toBeEnabled();
+
+  await button("Unpublish").click();
+  await dialog.getByRole("button", { name: "Unpublish" }).click();
+  await expect(button("Publish")).toBeEnabled();
+  await jo.reload();
+  await expect(jo.getByText(/In its postmortem/)).toHaveCount(0);
+});
+
 test("a search that finds nothing, a phone, and a reopened incident", async ({
   browser,
 }) => {

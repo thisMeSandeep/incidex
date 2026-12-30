@@ -769,6 +769,60 @@ export const documents = pgTable(
 );
 
 /**
+ * The published copy of an incident's postmortem (step 8.2, docs/06-data-model.md §4.17): what
+ * search finds. The shared document goes on changing; this row only when someone publishes again.
+ */
+export const publishedPostmortems = pgTable(
+  "published_postmortems",
+  {
+    // A copy of the incident's workspace_id, kept correct by the composite key below.
+    workspaceId: uuid("workspace_id").notNull(),
+    incidentId: uuid("incident_id").notNull(),
+    // Counts up with each publishing, so one from an outdated page can be refused.
+    version: integer("version").notNull().default(1),
+    // The Yjs state as it was published, with its formatting.
+    state: bytea("state").notNull(),
+    // For search: the incident's title at that moment, and the text without formatting.
+    title: text("title").notNull(),
+    text: text("text").notNull(),
+    // A person: agents do not publish. No cascade, like incident authors.
+    publishedByUserId: uuid("published_by_user_id")
+      .notNull()
+      .references(() => users.id),
+    publishedAt: timestamp("published_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    // The title too: every word of a search must match, and "checkout pool" may have one in each.
+    search: tsvector("search").generatedAlwaysAs(
+      (): SQL =>
+        sql`setweight(to_tsvector('english', ${publishedPostmortems.title}), 'A') || setweight(to_tsvector('english', ${publishedPostmortems.text}), 'C')`,
+    ),
+    ...embeddingColumns(),
+  },
+  (t) => [
+    primaryKey({
+      name: "published_postmortems_pkey",
+      columns: [t.workspaceId, t.incidentId],
+    }),
+    foreignKey({
+      name: "published_postmortems_incident_fkey",
+      columns: [t.workspaceId, t.incidentId],
+      foreignColumns: [incidents.workspaceId, incidents.id],
+    }).onDelete("cascade"),
+    check(
+      "published_postmortems_text_check",
+      sql`char_length(${t.text}) BETWEEN 1 AND 300000`,
+    ),
+    embeddingCheck("published_postmortems", t),
+    index("published_postmortems_embedding_idx").using(
+      "hnsw",
+      t.embedding.op("vector_cosine_ops"),
+    ),
+    index("published_postmortems_search_idx").using("gin", t.search),
+  ],
+);
+
+/**
  * Text an agent proposes for a postmortem section (step 6.5, docs/06-data-model.md §4.14). The
  * postmortem itself is a Yjs document, which agents never write: a person adds the text to it,
  * or dismisses it. The row stays, so what was proposed and who decided can be looked up.
