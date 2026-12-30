@@ -1,6 +1,7 @@
 // The postmortem page (step U.7): one toolbar for seven editors, the outline, AI and suggestion
 // states, and event links without a mouse. No model runs: a test writes a draft's state into the
 // shared document itself, where the job would.
+import { readFile } from "node:fs/promises";
 import { type Browser, expect, type Page, test } from "@playwright/test";
 import { loaded, seeded, sessionFile } from "./seeded";
 
@@ -239,6 +240,32 @@ test("a suggestion is added once, labelled as AI text until someone checks it", 
   await hana.getByRole("button", { name: /^Mark as checked/ }).click();
   await expect(item).not.toContainText("AI text to check");
   await expect(ivo.getByText("Written by AI, not checked yet.")).toHaveCount(0);
+});
+
+test("downloads as Markdown what is on the page, also before it is saved", async ({
+  browser,
+}) => {
+  const page = await openAs(browser, "hana");
+  await write(
+    page,
+    "wentWell",
+    "<p>The <strong>rollback</strong> was fast</p>",
+  );
+  const downloading = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Download .md" }).click();
+  const file = await downloading;
+  expect(file.suggestedFilename()).toMatch(
+    /^postmortem-\d{4}-\d\d-\d\d-.+\.md$/,
+  );
+  const text = await readFile(await file.path(), "utf8");
+  expect(text).toMatch(/^# Postmortem: /);
+  expect(text).toContain("## What went well\n\nThe **rollback** was fast\n");
+
+  // A half-written draft is not worth a file.
+  await setDraft(page, "impact", { startedAt: Date.now(), replaces: false });
+  await page.getByRole("button", { name: "Download .md" }).click();
+  await expect(page.getByText(/AI is still writing/)).toBeVisible();
+  await setDraft(page, "impact", null);
 });
 
 test("a search that finds nothing, a phone, and a reopened incident", async ({

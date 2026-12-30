@@ -10,7 +10,7 @@ import {
 import { documentName } from "@incidex/shared";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { Suspense } from "react";
+import { type ReactNode, Suspense } from "react";
 import { EmptyState, PostmortemDrawing } from "@/components/empty-state";
 import { SeverityBadge, StatusGlyph } from "@/components/incident-look";
 import { LocalTime } from "@/components/local-time";
@@ -23,6 +23,7 @@ import { realtimeUrl } from "@/lib/realtime-url";
 import { requireWorkspace } from "@/lib/session";
 import { LiveConnection } from "../live-connection";
 import type { TimelineRow } from "../live-timeline";
+import { ExportButton } from "./export-button";
 import { PostmortemEditor } from "./postmortem-editor";
 import type { SuggestionRow } from "./suggestions";
 
@@ -61,7 +62,11 @@ async function Postmortem({
   const back = `/w/${slug}/incidents/${incident.id}`;
   const { label } = STATUS_CONFIG[incident.status];
 
-  const heading = (
+  const took =
+    incident.resolvedAt &&
+    duration(incident.resolvedAt.getTime() - incident.startedAt.getTime());
+
+  const heading = (action?: ReactNode) => (
     <header className="flex flex-col items-start gap-2 pb-4">
       <Link
         href={back}
@@ -69,9 +74,12 @@ async function Postmortem({
       >
         ← {incident.title}
       </Link>
-      <h1 className="text-[22px] leading-tight font-medium tracking-tight @xl:text-[28px]">
-        Postmortem
-      </h1>
+      <div className="flex w-full flex-wrap items-center justify-between gap-3">
+        <h1 className="text-[22px] leading-tight font-medium tracking-tight @xl:text-[28px]">
+          Postmortem
+        </h1>
+        {action}
+      </div>
       <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[13px] text-muted-foreground">
         <SeverityBadge severity={incident.severity} />
         <span className="flex items-center gap-1.5 font-medium text-foreground">
@@ -80,10 +88,7 @@ async function Postmortem({
         </span>
         {incident.resolvedAt && (
           <span>
-            <LocalTime value={incident.resolvedAt} />, after{" "}
-            {duration(
-              incident.resolvedAt.getTime() - incident.startedAt.getTime(),
-            )}
+            <LocalTime value={incident.resolvedAt} />, after {took}
           </span>
         )}
       </p>
@@ -93,7 +98,7 @@ async function Postmortem({
   if (postmortem === "unavailable") {
     return (
       <main data-wide className="@container flex flex-col">
-        {heading}
+        {heading()}
         <EmptyState
           drawing={<PostmortemDrawing />}
           title="Opens when the incident is resolved"
@@ -130,7 +135,18 @@ async function Postmortem({
         readOnly={!canWrite || postmortem === "locked"}
       >
         <main data-wide className="@container flex flex-col">
-          {heading}
+          {heading(
+            <ExportButton
+              facts={{
+                title: incident.title,
+                severity: incident.severity,
+                status: label,
+                startedAt: incident.startedAt,
+                resolvedAt: incident.resolvedAt,
+                duration: took,
+              }}
+            />,
+          )}
           <PostmortemEditor
             slug={slug}
             incidentId={incident.id}
