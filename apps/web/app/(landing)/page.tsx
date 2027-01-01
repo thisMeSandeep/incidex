@@ -15,7 +15,7 @@ import { Story } from "./story";
 import { TwoTone } from "./two-tone";
 import "./landing.css";
 
-const title = "Incidex: one incident page for your team and its agents";
+const title = "Incidex: one incident page for your team and the agents";
 const description =
   "People and coding agents write one live timeline while they work on an incident, and the fix is saved for the next time it breaks.";
 
@@ -234,7 +234,7 @@ function Hero() {
         className={`${WIDTH} pt-12 pb-59 md:pt-16 md:pb-78 lg:pb-42 [--u:4.6vw] lg:[--u:26px] xl:[--u:30px]`}
       >
         <h1 className="max-w-[17ch] text-[42px] leading-[1.02] font-medium tracking-[-0.04em] text-balance sm:text-[60px] lg:text-[72px] xl:text-[80px]">
-          Your team and its agents,{" "}
+          Your team and the agents,{" "}
           <span className="text-muted-foreground">on the same incident</span>
         </h1>
         <div className="mt-6 grid gap-x-12 lg:mt-11 lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)]">

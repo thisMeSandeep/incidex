@@ -19,8 +19,6 @@ test.describe("a member", () => {
     await link("Members").click();
     await expect(link("Members")).toHaveAttribute("aria-current", "page");
     await expect(link("Incidents")).not.toHaveAttribute("aria-current");
-    // One workspace: its name, and nothing to open.
-    await expect(page.getByRole("button", { name: /Switch/ })).toHaveCount(0);
   });
 
   test("collapsed to icons: names, search and focus still work, and a reload keeps it", async ({
@@ -28,7 +26,8 @@ test.describe("a member", () => {
   }) => {
     await page.goto(seeded().members);
     await loaded(page);
-    const aside = page.locator("aside");
+    // By role: while a page streams in, a hidden second copy is there for a moment.
+    const aside = page.getByRole("complementary");
     const isWide = (px: number) => expect(aside).toHaveCSS("width", `${px}px`);
     await isWide(232);
     await page.getByRole("button", { name: "Collapse sidebar" }).click();
@@ -92,7 +91,8 @@ test.describe("a member", () => {
     await page.setViewportSize({ width: 1024, height: 320 });
     await page.goto(seeded().incident);
     await loaded(page);
-    const aside = page.locator("aside");
+    // By role: while a page streams in, a hidden second copy is there for a moment.
+    const aside = page.getByRole("complementary");
     const scrolled = () => page.evaluate(() => window.scrollY);
     await page.mouse.move(700, 160);
     // Not to the page's end, where half a pixel of its height would show.
@@ -274,6 +274,87 @@ test.describe("in two workspaces", () => {
     await expect(
       sidebar(page).getByRole("link", { name: "Agents" }),
     ).toHaveCount(0);
+
+    // Home, where log-in lands, opens the one used last, and not the first by name.
+    for (const { slug } of [own, other]) {
+      await page.goto(`/w/${slug}`);
+      await loaded(page);
+      await page.goto("/home");
+      await expect(page).toHaveURL(`/w/${slug}`);
+    }
+  });
+});
+
+test.describe("one more workspace", () => {
+  test.use({ storageState: sessionFile("oz") });
+
+  const openForm = async (page: Page) => {
+    await page.getByRole("button", { name: /^Workspace: .* Switch$/ }).click();
+    await page
+      .getByRole("menuitem", { name: "Create or join a workspace" })
+      .click();
+    await expect(
+      page.getByRole("heading", { name: "New workspace" }),
+    ).toBeVisible();
+  };
+
+  test("is created from the switcher; a refused form keeps what was typed", async ({
+    page,
+  }) => {
+    const { crew } = seeded();
+    // New on every run: a URL can be taken only once.
+    const slug = `oz-${Date.now()}`;
+    const title = `On call ${slug}`;
+    await page.goto(`/w/${crew}`);
+    await openForm(page);
+    await expect(page.getByRole("link", { name: /^Back to/ })).toHaveAttribute(
+      "href",
+      `/w/${crew}`,
+    );
+
+    const name = page.getByRole("textbox", { name: "Workspace name" });
+    const create = page.getByRole("button", { name: "Create workspace" });
+    await name.fill(title);
+    await page.getByLabel("URL").fill(seeded().slug);
+    await page.getByLabel("Description").fill("Nights and weekends");
+    await create.click();
+    await expect(page.getByText("That slug is taken")).toBeVisible();
+    await expect(name).toHaveValue(title);
+    await expect(page.getByLabel("Description")).toHaveValue(
+      "Nights and weekends",
+    );
+
+    await page.getByLabel("URL").fill(slug);
+    await create.click();
+    await expect(page).toHaveURL(`/w/${slug}`);
+    // An admin here, and a viewer in the other.
+    await expect(
+      sidebar(page).getByRole("link", { name: "Agents" }),
+    ).toBeVisible();
+
+    // The next one starts empty, though Next.js keeps the page that was left.
+    await openForm(page);
+    await expect(name).toHaveValue("");
+    await expect(page.getByLabel("URL")).toHaveValue("");
+    await page.getByRole("link", { name: `Back to ${title}` }).click();
+    await page
+      .getByRole("button", { name: `Workspace: ${title}. Switch` })
+      .click();
+    // Both are in the list, and this one is marked.
+    await expect(page.getByRole("menuitem", { name: title })).toHaveAttribute(
+      "aria-current",
+      "true",
+    );
+    await page.getByRole("menuitem", { name: /^Workspace \d+$/ }).click();
+    await expect(page).toHaveURL(`/w/${crew}`);
+  });
+
+  test("on a phone, from the drawer", async ({ page }) => {
+    await page.setViewportSize(PHONE);
+    await page.goto(`/w/${seeded().crew}`);
+    await page.getByRole("button", { name: "Menu", exact: true }).click();
+    await openForm(page);
+    await expect(page.getByRole("dialog", { name: "Menu" })).toBeHidden();
   });
 });
 
@@ -288,11 +369,15 @@ test.describe("in no workspace", () => {
     await expect(
       page.getByRole("button", { name: "Accept and join" }),
     ).toBeVisible();
-    await page.getByLabel("Workspace name").fill("Night shift");
+    await page
+      .getByRole("textbox", { name: "Workspace name" })
+      .fill("Night shift");
     await context.setOffline(true);
     await page.getByRole("button", { name: "Create workspace" }).click();
     await expect(page.getByText("This needs a connection")).toBeVisible();
-    await expect(page.getByLabel("Workspace name")).toHaveValue("Night shift");
+    await expect(
+      page.getByRole("textbox", { name: "Workspace name" }),
+    ).toHaveValue("Night shift");
   });
 });
 

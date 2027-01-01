@@ -73,7 +73,12 @@ export function CreateWorkspaceForm({ second = false }: { second?: boolean }) {
           Description{" "}
           <span className="font-normal text-muted-foreground">(optional)</span>
         </span>
-        <textarea name="description" rows={2} className={fieldClass} />
+        <textarea
+          name="description"
+          rows={2}
+          defaultValue={state.values?.description}
+          className={fieldClass}
+        />
       </label>
       <Button
         type="submit"

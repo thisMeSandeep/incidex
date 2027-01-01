@@ -85,7 +85,7 @@ export async function addMember(
   return { user, actor };
 }
 
-/** Adds an existing user, also one who already has a workspace (accepting an invite refuses). */
+/** Adds an existing user directly, without an invite. */
 export async function joinWorkspace(
   workspace: { id: string },
   user: { id: string },

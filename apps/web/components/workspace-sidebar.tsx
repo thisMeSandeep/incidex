@@ -12,6 +12,7 @@ import {
   LogOutIcon,
   MenuIcon,
   PanelLeftIcon,
+  PlusIcon,
   ScrollTextIcon,
   SearchIcon,
   UsersIcon,
@@ -38,6 +39,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { Sheet, SheetContent, SheetTrigger } from "@/components/ui/sheet";
 import { Tooltip, TooltipProvider } from "@/components/ui/tooltip";
+import { rememberWorkspace } from "@/lib/last-workspace";
 import { setSidebarCollapsed, useSidebarCollapsed } from "@/lib/use-sidebar";
 
 interface Workspace {
@@ -66,6 +68,8 @@ const WIDE = "(min-width: 48rem)";
 /** The frame around every workspace page: a sidebar, or on phones a bar with a drawer. */
 export function WorkspaceSidebar(props: SidebarProps) {
   const [open, setOpen] = useState(false);
+  const { slug } = props.current;
+  useEffect(() => rememberWorkspace(slug), [slug]);
 
   // Turning a tablet can hide the drawer's button while the drawer is open: without this, the
   // page behind it would stay locked.
@@ -308,11 +312,10 @@ function NavLink({
   );
 }
 
-const rowClass =
-  "flex w-full min-w-0 items-center gap-2.5 rounded-md px-2 py-1.5 text-left text-sm rail:justify-center rail:px-0";
-const rowButtonClass = `${rowClass} cursor-pointer transition-colors duration-150 ease-quiet select-none hover:bg-secondary aria-expanded:bg-secondary pointer-coarse:min-h-11`;
+const rowButtonClass =
+  "flex w-full min-w-0 cursor-pointer items-center gap-2.5 rounded-md px-2 py-1.5 text-left text-sm transition-colors duration-150 ease-quiet select-none hover:bg-secondary aria-expanded:bg-secondary pointer-coarse:min-h-11 rail:justify-center rail:px-0";
 
-/** With one workspace (all that is allowed today) there is nothing to switch: only its name. */
+/** The other workspaces, and the way to one more. */
 function WorkspaceSwitcher({
   current,
   workspaces,
@@ -322,18 +325,6 @@ function WorkspaceSwitcher({
   workspaces: Workspace[];
   onNavigate?: () => void;
 }) {
-  const name = (
-    <>
-      <WorkspaceMark workspace={current} />
-      <span className="truncate font-medium rail:sr-only">{current.name}</span>
-    </>
-  );
-  if (workspaces.length < 2)
-    return (
-      <div title={current.name} className={rowClass}>
-        {name}
-      </div>
-    );
   return (
     <DropdownMenu>
       <DropdownMenuTrigger
@@ -341,7 +332,10 @@ function WorkspaceSwitcher({
         title={current.name}
         className={rowButtonClass}
       >
-        {name}
+        <WorkspaceMark workspace={current} />
+        <span className="truncate font-medium rail:sr-only">
+          {current.name}
+        </span>
         <ChevronsUpDownIcon
           aria-hidden="true"
           className="ml-auto size-4 shrink-0 text-muted-foreground rail:hidden"
@@ -366,6 +360,17 @@ function WorkspaceSwitcher({
             </DropdownMenuLinkItem>
           ))}
         </DropdownMenuGroup>
+        <DropdownMenuSeparator />
+        <DropdownMenuLinkItem
+          closeOnClick
+          onClick={onNavigate}
+          render={<Link href="/workspaces/new" />}
+        >
+          <span className="flex size-6 shrink-0 items-center justify-center">
+            <PlusIcon aria-hidden="true" />
+          </span>
+          Create or join a workspace
+        </DropdownMenuLinkItem>
       </DropdownMenuContent>
     </DropdownMenu>
   );

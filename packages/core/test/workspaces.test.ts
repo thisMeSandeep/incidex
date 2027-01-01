@@ -34,12 +34,31 @@ describe("createWorkspace", () => {
     expect(error.fieldErrors.slug).toMatch(/lowercase letters/);
   });
 
-  it("refuses a second workspace for the same user (P1: one per user)", async () => {
+  it("a user can have several, listed by name, and is admin of each", async () => {
     const dee = await makeUser("Dee");
-    await makeWorkspace(dee);
-    await expect(
-      createWorkspace(dee, { name: "Second", slug: "dee-second" }),
-    ).rejects.toBeInstanceOf(Conflict);
+    await createWorkspace(dee, { name: "Zeta", slug: "dee-zeta" });
+    await createWorkspace(dee, { name: "Alpha", slug: "dee-alpha" });
+    expect(await listMyWorkspaces(dee)).toEqual([
+      expect.objectContaining({ slug: "dee-alpha", role: "admin" }),
+      expect.objectContaining({ slug: "dee-zeta", role: "admin" }),
+    ]);
+  });
+
+  it("sent twice, it is made once, and the second answer says it is theirs", async () => {
+    const dot = await makeUser("Dot");
+    const input = { name: "Night shift", slug: "dot-night" };
+    const results = await Promise.allSettled([
+      createWorkspace(dot, input),
+      createWorkspace(dot, input),
+    ]);
+    expect(results.map((r) => r.status).sort()).toEqual([
+      "fulfilled",
+      "rejected",
+    ]);
+    const refused = results.find((r) => r.status === "rejected");
+    expect(refused?.reason).toBeInstanceOf(Conflict);
+    expect(refused?.reason).toMatchObject({ reason: "SLUG_YOURS" });
+    expect(await listMyWorkspaces(dot)).toHaveLength(1);
   });
 });
 

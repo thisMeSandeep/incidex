@@ -14,8 +14,16 @@ import {
   revokeInvitation,
 } from "../src/invitations/service";
 import { changeMemberRole } from "../src/members/service";
-import { getWorkspaceContext } from "../src/workspaces/service";
-import { lastInviteToken, makeUser, makeWorkspace } from "./helpers";
+import {
+  getWorkspaceContext,
+  listMyWorkspaces,
+} from "../src/workspaces/service";
+import {
+  joinWorkspace,
+  lastInviteToken,
+  makeUser,
+  makeWorkspace,
+} from "./helpers";
 
 describe("inviting and accepting", () => {
   it("emails a link; the invited user joins with the chosen role", async () => {
@@ -47,6 +55,45 @@ describe("inviting and accepting", () => {
 
     // Single use
     expect((await getInvitationPreview(token)).status).toBe("accepted");
+  });
+
+  it("someone with a workspace joins another, and is sent to the one they joined", async () => {
+    const { actor, workspace } = await makeWorkspace(
+      await makeUser("Abe"),
+      "Zulu",
+    );
+    const bea = await makeUser("Bea");
+    const { workspace: own } = await makeWorkspace(bea, "Alpha");
+    const { id } = await inviteMember(actor, {
+      email: bea.email,
+      role: "viewer",
+    });
+
+    const joined = await acceptInvitation(bea, { invitationId: id });
+
+    // Not the first of the list, which is her own.
+    expect(joined.slug).toBe(workspace.slug);
+    expect(await listMyWorkspaces(bea)).toEqual([
+      expect.objectContaining({ slug: own.slug, role: "admin" }),
+      expect.objectContaining({ slug: workspace.slug, role: "viewer" }),
+    ]);
+  });
+
+  it("someone who is a member by then keeps their role, and the invite is used up", async () => {
+    const { actor, workspace } = await makeWorkspace(await makeUser("Cal"));
+    const dan = await makeUser("Dan");
+    const { id } = await inviteMember(actor, {
+      email: dan.email,
+      role: "viewer",
+    });
+    await joinWorkspace(workspace, dan, "responder");
+
+    const joined = await acceptInvitation(dan, { invitationId: id });
+
+    expect(joined.slug).toBe(workspace.slug);
+    const { actor: member } = await getWorkspaceContext(dan, workspace.slug);
+    expect(member.role).toBe("responder");
+    expect(await listMyInvitations(dan)).toEqual([]);
   });
 
   it("stores only a hash of the token", async () => {

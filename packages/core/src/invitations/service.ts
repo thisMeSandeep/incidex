@@ -239,8 +239,9 @@ export async function listMyInvitations(user: SessionUser) {
 }
 
 /**
- * Accepts an invite: the user joins the workspace with the invited role. User-level (no
- * workspace yet). Only the invited, verified address can accept, once, before expiry.
+ * Accepts an invite: the user joins the workspace with the invited role, beside any they are
+ * already in. User-level (no actor in that workspace yet). Only the invited, verified address
+ * can accept, once, before expiry. Someone who is already a member keeps the role they have.
  */
 export async function acceptInvitation(user: SessionUser, input: unknown) {
   const { invitationId } = parse(invitationIdSchema, input);
@@ -269,23 +270,24 @@ export async function acceptInvitation(user: SessionUser, input: unknown) {
       );
     }
 
-    const mine = await workspacesData.listWorkspacesOfUser(tx, user.id);
-    if (mine.length > 0) {
-      throw new Conflict(
-        "ALREADY_IN_WORKSPACE",
-        "You are already in a workspace. Leave it before joining another.",
-      );
+    const member = await membersData.findMembership(
+      tx,
+      invitation.workspaceId,
+      user.id,
+    );
+    if (!member) {
+      await membersData.insertMember(tx, {
+        workspaceId: invitation.workspaceId,
+        userId: user.id,
+        role: invitation.role,
+      });
     }
-
-    await membersData.insertMember(tx, {
-      workspaceId: invitation.workspaceId,
-      userId: user.id,
-      role: invitation.role,
-    });
     await invitationsData.markInvitationAccepted(tx, invitation.id);
 
-    const workspace = await workspacesData.listWorkspacesOfUser(tx, user.id);
-    return { slug: workspace[0]?.slug ?? "" };
+    const mine = await workspacesData.listWorkspacesOfUser(tx, user.id);
+    const joined = mine.find((w) => w.id === invitation.workspaceId);
+    if (!joined) throw new Error("joined a workspace that is not listed");
+    return { slug: joined.slug };
   });
 }
 

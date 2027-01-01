@@ -9,8 +9,7 @@ import * as workspacesData from "./data";
 
 /**
  * Creates a workspace and makes the user its first admin. User-level: there is no
- * workspace (and so no actor) yet. P1 shows one workspace per user, so a user who already
- * belongs to one cannot create another.
+ * workspace (and so no actor) yet. A user can be in any number of workspaces.
  */
 export async function createWorkspace(user: SessionUser, input: unknown) {
   const values = parse(createWorkspaceSchema, input);
@@ -18,13 +17,6 @@ export async function createWorkspace(user: SessionUser, input: unknown) {
 
   try {
     return await db.transaction(async (tx) => {
-      const existing = await workspacesData.listWorkspacesOfUser(tx, user.id);
-      if (existing.length > 0) {
-        throw new Conflict(
-          "ALREADY_IN_WORKSPACE",
-          "You are already in a workspace.",
-        );
-      }
       const workspace = await workspacesData.insertWorkspace(tx, values);
       await membersData.insertMember(tx, {
         workspaceId: workspace.id,
@@ -35,13 +27,23 @@ export async function createWorkspace(user: SessionUser, input: unknown) {
     });
   } catch (error) {
     if (isUniqueViolation(error, "workspaces_slug_unique")) {
+      // Theirs, e.g. sent twice because the first answer was lost: say so. About anyone else's,
+      // only that it is taken.
+      const mine = await workspacesData.listWorkspacesOfUser(db, user.id);
+      const own = mine.find((w) => w.slug === values.slug);
+      if (own) {
+        throw new Conflict(
+          "SLUG_YOURS",
+          `You are already in a workspace at this URL: ${own.name}.`,
+        );
+      }
       throw new Conflict("SLUG_TAKEN", "That slug is taken. Choose another.");
     }
     throw error;
   }
 }
 
-/** The workspaces the user belongs to (P1: at most one). */
+/** The workspaces the user belongs to, by name. */
 export function listMyWorkspaces(user: SessionUser) {
   return workspacesData.listWorkspacesOfUser(getDb(), user.id);
 }
